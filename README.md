@@ -1,48 +1,57 @@
-# BVT v3.1 — Blackwell-Native Zero-SMEM Circular Viterbi Trellis (`sm_120a` / `sm_121a`)
+# BVT — Blackwell Vernier Trellis
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-Complete, self-contained **BVT v3.1** production source tree — including the PDL-fixed Blackwell `sm_120a` / `sm_121a` CUDA C++ kernels (`bvt_v3_kernels.cu`), GPU Viterbi + Block-32 LDLQ codec, ctypes CUDA runner, FLARE MoE integration (`flare_bvt_v3_moe` + `ds41_custom_moe_megakernel.py` + `hyperflare-recipes` patch), and our multi-GPU `KL-LDLQ` + Coupled `W2` + Joint Gain `b` + `eff_rank`-adaptive PTQ encoder.
+**BVT (Blackwell Vernier Trellis)** is a hardware-co-designed sub-4-bit MoE weight quantizer and CUDA C++ inference kernel suite for NVIDIA Blackwell GPUs (`sm_120a` RTX PRO 6000 / GB202 and `sm_121a` DGX Spark / GB10).
 
-## Requirements & Scope Notes
-- **Blackwell CUDA C++ (`.cu`) standalone stack:** `bvt_v3_kernels.cu` compiles directly via `nvcc -O3 -std=c++17` (`0` register spills, `0 B` stack, `0 B` `.bss`, `0 B` SMEM LUT across all 22 kernels) for PyTorch custom ops and FLARE cores. *(A CuTeDSL wrapper for upstream `b12x` integration is planned on the roadmap.)*
-- **CUDA Toolkit Requirement:** Use **CUDA 13.2+** when compiling for `sm_121a` (NVIDIA DGX Spark GB10) to avoid a `CUDA 13.0` SwiGLU codegen bug at `M >= 32`. On `sm_120a` (RTX PRO 6000 / GB202), CUDA 13.0+ works cleanly.
+`BVT v3.1` is the zero-shared-memory, single-plane (`1× e2m1`) circular trellis core of the BVT family — designed to decode directly into Blackwell `mxf8f6f4` (`e4m3 × e2m1`) tensor-core fragments inside warp registers with **0 bytes of SMEM lookup tables** and **0 register spills** across all 22 kernels. *(The Vernier dual-plane `W_hi + 2⁻² W_lo` superposition for high-sensitivity `4.00 bpw` experts returns in `v3.2`; see [docs/ROADMAP_V32.md](docs/ROADMAP_V32.md).)*
 
-## Directory Layout
+## Design Summary
 
-- `src/trellis_residual/cuda/bvt_v3_kernels.cu` — Production Blackwell (`sm_120a`/`sm_121a`) CUDA kernels (`0 B` SMEM LUT, `0` `LDS`, `0` `.bss`, `0` spills, `100% 1x e2m1` `mxf8f6f4` `e4m3 x e2m1` W4A8 + FP16 low-M decode, pre-fused `H512`, 3-stage `DS41-LAYER-MEGA`, and the `B3_PDL_WAIT()` + `__syncthreads()` PDL barrier fix).
-- `src/trellis_residual/bvt_v3.py` — Exact GPU/PyTorch all-state circular Viterbi + Block-32 LDLQ encoder, `FWHT128`/`FWHT512`, `QMMA_LANE128_TO_H128` static lane permutation, 8-rate menu (`1.75..4.00 bpw`), and exact byte ledger.
-- `src/trellis_residual/bvt_v3_cuda.py` — `nvcc` JIT compiler (`load_bvt3_lib`), coalesced `(N16, K128)` super-block packer (`pack_bvt3_sb_bytes`), and `BVT3MoEBank` benchmark harness.
-- `src/flare_bvt_v3_moe/` — FLARE runtime bindings (`_ext.py`, `_prepared.py`, `_weights.py`, `ds41_custom_moe_megakernel.py`) ready to drop into `hyperflare_recipes/components/`.
-- `flare_patch/` — `bvt_v31_upstream_hyperflare_recipes.patch`, `extract_bvt3_shards_from_core.py`, and FLARE integration notes.
-- `scripts/encode_bvt_v31_coupled_ldlq.py` — Multi-GPU production encoder for `DeepSeek-V4.1-Flash-1214` (40L x 384E) and `NemoChonk-Flash-422B` (36L x 512E): `KL-LDLQ`, Coupled `W2` (`85/15` monotone guard), Joint `E x E` Gain `b`, `eff_rank`-adaptive damping, convex-hull water-filling, and exact `W_ldlq` recovery.
-- `examples/quickstart_bvt3.py` — 1-command runnable demo verifying bit-exact encode/pack/unpack across all 8 rates (CPU or Blackwell GPU).
-- `docs/BVT_V31_PTQ_NOTES.md` — Practical PTQ, statistical calibration, post-PDL verification, and QAD handoff notes.
-- `docs/ROADMAP_V32.md` — Public `BVT v3.2` engineering roadmap (`R400_DUAL2` `2× e2m1` dual-plane `shift=2`, optional `2-bit delta-UE8M0` per-32 `sfb`, `half2` CUDA Viterbi, low-RAM QAD, and FLARE graph-fusion recipes).
-- `tests/test_bvt_v3_package.py` — Standalone verification suite.
+- **Zero-SMEM register decode (`1 IMAD + 2 PRMT`):** Maps each `L`-bit trellis window (`L ∈ [12, 16]`) to 4 signed `e2m1` nibbles using a 32-bit Korobov-Weyl hash and a 16-entry Gaussian-shaped magnitude palette pinned in two constant registers (`0 B` SMEM LUT, `0` `LDS`, `0` `SHFL`, `0` `POPC`).
+- **32-weight circular lane tiles:** Weights are pre-permuted offline into Blackwell `m16n8k32` B-fragment order so each warp lane owns one self-contained 32-weight circular trellis tile across `K = 128`.
+- **8 mixed bitrates, zero padding:** `1.75 / 2.00 / 2.25 / 2.50 / 2.75 / 3.00 / 3.50 / 4.00 bpw` packed into 64B-aligned `(N=16, K=128)` super-blocks (`0 B` pad, `0%` mixed-rate bandwidth penalty).
+- **W4A8 + low-M FP16:** Uses fused FP16 activations at low batch (`M = 1..8`, including a 3-stage `DS41-LAYER-MEGA` decode path with pre-fused `W2_rot = H512 @ W2`) and native `mxf8f6f4` (`e4m3 × e2m1`, constant `sfb = 127` + FP16 per-row scale `s0`) at `M >= 16`.
+- **Pure-PTQ calibration:** GPU all-state circular Viterbi + Block-32 LDLQ, activation-aware `W1/W2` bit allocation, `eff_rank`-adaptive Hessian damping, and coupled `W2` compensation (`0` QAD steps required).
 
 ## Quick Start
 
 ```bash
-# 1. Verify package integrity
-sha256sum -c SHA256SUMS.txt
-
-# 2. Run 1-command encode/pack/unpack demo (CPU or GPU)
+# 1. Verify bit-exact encode/pack/unpack across all 8 rates (CPU or GPU)
 python3 examples/quickstart_bvt3.py
 
-# 3. Run standalone codec + PTQ self-tests (CPU or GPU)
+# 2. Run standalone test suite
 PYTHONPATH=. pytest -v tests/test_bvt_v3_package.py
 
-# 4. Compile libbvt_v3.so directly on Blackwell (SM120a / SM121a)
+# 3. Compile libbvt_v3.so for Blackwell (sm_120a or sm_121a)
 nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
   --ptxas-options=-v,-warn-spills \
   -gencode=arch=compute_120a,code=sm_120a \
   src/trellis_residual/cuda/bvt_v3_kernels.cu -o libbvt_v3_sm120a.so
 ```
 
-## License
-Licensed under the **Apache License, Version 2.0** — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+> **Requirements:** Standalone CUDA C++ (`.cu`) for PyTorch and FLARE (`CuTeDSL` wrapper planned). On **`sm_121a` (DGX Spark)**, compile with **CUDA 13.2+** to avoid a CUDA 13.0 SwiGLU codegen issue at `M >= 32`.
 
-## Architecture Notes
-- The W4A8 MMA helper is `b3_mma_4x_sfb127` in `src/trellis_residual/cuda/bvt_v3_kernels.cu` (`mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32.row.col.f32.e4m3.e2m1.f32.ue8m0`, passing constant `kSfb = 127u`).
-- The Korobov-Weyl pure-int register unpackers (`bvt3_load_lane_r<RATE>` + `bvt3_unpack4_p16` / `b3_presplit_to_qmma`) and low-M FP16 decode kernels (`k_bvt3_dec_*`) are completely self-contained in the same `.cu` file — straightforward to extend with dual-plane `shift=2` (`R400_DUAL2`) or per-32 block scales.
+## Repository Layout
+
+| Path | Description |
+|---|---|
+| `src/trellis_residual/cuda/bvt_v3_kernels.cu` | Production `sm_120a`/`sm_121a` CUDA kernels (22/22 `0`-spill, PDL-safe) |
+| `src/trellis_residual/bvt_v3.py` | Reference PyTorch/GPU circular Viterbi + Block-32 LDLQ codec |
+| `src/trellis_residual/bvt_v3_cuda.py` | `nvcc` JIT wrapper, `(N16, K128)` super-block packer, benchmark harness |
+| `src/flare_bvt_v3_moe/` | FLARE MoE runtime bindings & 3-stage decode megakernel |
+| `flare_patch/` | `hyperflare-recipes` integration patch & shard extractor |
+| `scripts/encode_bvt_v31_coupled_ldlq.py` | Multi-GPU PTQ encoder for frontier MoEs (40L×384E, 36L×512E) |
+| `examples/quickstart_bvt3.py` | 1-command encode/decode verification across all 8 bitrates |
+| `docs/BVT_V31_PTQ_NOTES.md` | PTQ methodology, negative results, and PDL barrier notes |
+| `docs/ROADMAP_V32.md` | `BVT v3.2` roadmap (`R400_DUAL2` Vernier dual-plane, `half2` Viterbi, CuTeDSL) |
+| `tests/test_bvt_v3_package.py` | Standalone verification tests |
+
+## Pre-Built FLARE Cores
+
+- `eidonix/DeepSeek-V4.1-Flash-1214-BVT3-2.42bpw-TP2-FLARE` (`@gb202`, `@gb10`)
+- `eidonix/NemoChonk-Flash-422B-A24B-Preview-BVT3-2.50bpw-TP2-FLARE` (`@gb202`, `@gb10`)
+
+## License
+
+Licensed under the **Apache License, Version 2.0**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
