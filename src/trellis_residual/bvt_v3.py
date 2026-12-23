@@ -168,7 +168,7 @@ def fwht512_torch(x: torch.Tensor) -> torch.Tensor:
     orig = x.shape
     D = orig[-1]
     assert D % 512 == 0, f"Expected last dim % 512 == 0, got {D}"
-    y = x.reshape(-1, D // 512, 512).contiguous()
+    y = x.float().reshape(-1, D // 512, 512).contiguous()
     for step in (1, 2, 4, 8, 16, 32, 64, 128, 256):
         y = y.reshape(-1, 512 // (2 * step), 2, step)
         a = y[:, :, 0, :]
@@ -385,7 +385,7 @@ def _try_get_cuda_enc_lib() -> Any:
     if not _CUDA_ENC_TRIED:
         _CUDA_ENC_TRIED = True
         try:
-            from src.trellis_residual.bvt_v3_cuda import load_bvt3_lib
+            from .bvt_v3_cuda import load_bvt3_lib
 
             _CUDA_ENC_LIB = load_bvt3_lib()
         except Exception:

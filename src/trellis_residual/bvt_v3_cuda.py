@@ -17,12 +17,12 @@ from typing import Any, Dict, List, Optional, Sequence
 import numpy as np
 import torch
 
-from src.trellis_residual.bvt_v3 import detect_cuda_arch
-from src.trellis_residual.bvt_v3 import (
+from .bvt_v3 import (
     BVT3_RATE_SPECS,
     RATE_ID_MAP,
     RATE_ID_TO_B,
     RATE_ID_TO_NAME,
+    detect_cuda_arch,
     encode_bvt3_matrix,
     pack_u_steps_to_tile_words_np,
     rate_sb_bytes,
