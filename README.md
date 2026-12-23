@@ -13,6 +13,7 @@
 - **8 mixed bitrates, zero padding:** `1.75 / 2.00 / 2.25 / 2.50 / 2.75 / 3.00 / 3.50 / 4.00 bpw` packed into 64B-aligned `(N=16, K=128)` super-blocks (`0 B` pad, `0%` mixed-rate bandwidth penalty).
 - **W4A8 + low-M FP16:** Uses fused FP16 activations at low batch (`M = 1..8`, including a 3-stage `DS41-LAYER-MEGA` decode path with pre-fused `W2_rot = H512 @ W2`) and native `mxf8f6f4` (`e4m3 × e2m1`, constant `sfb = 127` + FP16 per-row scale `s0`) at `M >= 16`.
 - **Pure-PTQ calibration:** GPU all-state circular Viterbi + Block-32 LDLQ, activation-aware `W1/W2` bit allocation, `eff_rank`-adaptive Hessian damping, and coupled `W2` compensation (`0` QAD steps required).
+- **QAD-ready tooling:** Includes the native `0`-spill CUDA circular Viterbi re-encoder (`k_bvt3_viterbi_encode_blk32`), continuous pre-snap `W_ldlq` warm-start export (`--save-w-ldlq-dir`, bit-exact Step-0 parity without Voronoi dead-zone), and documented changed-sub-block flip hysteresis (`τ = 0.05`) for downstream QAD loops.
 
 ## Quick Start
 
