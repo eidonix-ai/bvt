@@ -1,0 +1,827 @@
+\ifdefined\pdfoutput\pdfoutput=1\fi
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage[letterpaper,top=.50in,bottom=.50in,left=.60in,right=.60in,columnsep=.22in,headheight=13pt,headsep=6pt]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,newtxtext,newtxmath,microtype,booktabs,caption,fancyhdr,titlesec,float,dblfloatfix}
+\usepackage[scaled=.86]{inconsolata}
+\usepackage{tikz,pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage{hyperref}
+\definecolor{navy}{HTML}{153451}
+\definecolor{teal}{HTML}{00685F}
+\definecolor{rust}{HTML}{98421C}
+\definecolor{slate}{HTML}{41556C}
+\definecolor{pale}{HTML}{E7EDF2}
+\definecolor{gold}{HTML}{A66D00}
+\definecolor{softbg}{HTML}{F5F8FA}
+\hypersetup{colorlinks=true,linkcolor=navy,citecolor=teal,urlcolor=teal,
+  pdftitle={Block-Scaled Vernier Trellis: Mixed-Rate Register-Native Quantization for Mixture-of-Experts Models},
+  pdfauthor={Derek Yates},
+  pdfsubject={Block-Scaled Vernier Trellis (BVT)}}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\bfseries Block-Scaled Vernier Trellis: Mixed-Rate Register-Native Quantization for MoE Models}
+\fancyhead[R]{\small Derek Yates}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{.45pt}
+\fancypagestyle{first}{\fancyhead{}\renewcommand{\headrulewidth}{0pt}}
+\titleformat{\section}{\large\bfseries\color{navy}}{\thesection.}{.45em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{.5em}{}
+\titlespacing*{\section}{0pt}{5.5pt}{2pt}
+\titlespacing*{\subsection}{0pt}{4pt}{1.2pt}
+\titlespacing*{\paragraph}{0pt}{3pt}{.4em}
+\captionsetup{font=small,labelfont=bf,labelsep=period,skip=3pt}
+\setlength{\tabcolsep}{3.0pt}
+\setlength{\parindent}{1em}
+\setlength{\emergencystretch}{1.6em}
+\setlength{\intextsep}{4.5pt}
+\setlength{\textfloatsep}{4.8pt}
+\setlength{\dbltextfloatsep}{4.8pt}
+\renewcommand{\arraystretch}{1.01}
+\newcommand{\KL}{D_{\mathrm{KL}}}
+\newcommand{\code}[1]{\texttt{#1}}
+\raggedbottom
+\renewenvironment{abstract}{{\centering\bfseries Abstract\par}\vspace{3pt}\setlength{\parskip}{3.5pt}\noindent}{\par\vspace{6pt}\hrule height .4pt\vspace{7pt}}
+
+\begin{document}
+\twocolumn[{
+{\centering
+\hrule height 1pt
+\vspace{5pt}
+{\fontsize{14.2}{18}\selectfont\bfseries Block-Scaled Vernier Trellis: Mixed-Rate Register-Native\\
+Quantization for Mixture-of-Experts Models\par}
+\vspace{5pt}
+\hrule height .55pt
+\vspace{6pt}
+{\large\bfseries Derek Yates\par}
+\vspace{1.5pt}
+{\small\color{slate}\href{mailto:derek.yates@eidonix.com}{\texttt{derek.yates@eidonix.com}}\par}
+\vspace{1.5pt}
+{\small\color{slate}December 23, 2026\par}}
+\vspace{5pt}
+\begin{abstract}
+Serving large Mixture-of-Experts (MoE) language models is fundamentally constrained by weight memory and decompression overhead. Higher-density weight encodings are expensive to decode and must be co-designed with the target hardware to balance accuracy, memory capacity, and throughput. Existing quantization approaches struggle with this trade-off: scalar formats degrade sharply below 4~bits per weight, while prior lattice and trellis methods either stall matrix-multiply hardware with on-chip lookup tables, incur bandwidth penalties across mixed bitrates, or rely on costly quantization-aware distillation to recover accuracy.
+
+We introduce \textbf{Block-Scaled Vernier Trellis (BVT)}, a hardware-co-designed mixed-rate quantization format and GPU kernel suite evaluated from $1.75$ to $4.00$~bits per weight and extendable beyond $6.0$~bits per weight. Optimized for NVIDIA Blackwell silicon, BVT unpacks weights directly in registers into native 4-bit floating-point operands on decode without shared-memory lookup tables or cross-thread communication. For the most sensitive experts, a \textbf{Vernier dual-plane} mode reuses this same decode path to combine two coarse trellis planes at scales $1$ and $1/4$ inside the same accumulator with no additional scale storage, nearly halving 4-bit quantization error. Together with an accompanying calibration procedure and dataset for static post-training quantization (PTQ), BVT achieves near-optimal quality for a given information rate.
+
+Evaluated across large MoE architectures using static PTQ, BVT matches or exceeds higher-bitrate post-training baselines across seven reasoning benchmarks without the expense of full distillation, while enabling high multi-concurrency throughput and substantially larger in-memory key--value caches across both discrete and unified-memory GPU systems.
+\end{abstract}
+}]
+\thispagestyle{first}
+
+\section{Introduction}
+
+Sparse Mixture-of-Experts (MoE) language models decouple total parameter count from per-token compute by activating only a small subset of feed-forward network (FFN) experts per token. Across modern sparse MoE architectures spanning consumer-GPU to multi-GPU scales, over $90\%$ of GPU-resident parameters sit inside these routed experts, as illustrated in Table~\ref{tab:moe_weights}. Consequently, MoE inference across the NVIDIA Blackwell family, from consumer GPUs such as the RTX~5090 to workstation GPUs and unified-memory desktop systems such as DGX~Spark, is fundamentally bottlenecked by weight memory capacity and memory bandwidth.
+
+\begin{table}[h!]
+\centering
+\caption{\textbf{Routed-expert weight concentration across sparse MoE models.} Over $90\%$ of GPU weights reside in routed FFN experts.}
+\label{tab:moe_weights}
+\footnotesize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Model & Active & MoE $L \times E$ & Routed FFN & GPU Share$^\dagger$ \\
+\midrule
+Qwen4-35B-A3B~\cite{qwen2026qwen4} & 3B & $40 \times 256$ & 32.2B & 92\% \\
+NemoChonk-Flash-422B~\cite{mistral2026nemochonk} & 24B & $36 \times 512$ & 405.9B & 96\% \\
+DeepSeek-V4.1-Flash~\cite{deepseek2026v41} & 15B & $40 \times 384$ & 543.6B & 97\% \\
+\bottomrule
+\end{tabular}\par
+\vspace{2pt}
+{\scriptsize $^\dagger$Share of GPU-resident weights excluding host-offloaded n-gram/Engram embedding tables.\par}
+\end{table}
+
+Existing low-bit quantization methods expose a sharp trade-off between memory footprint, hardware speed, and model quality:
+\begin{itemize}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
+  \item \textbf{Microscaled 4-bit formats}, such as \code{MXFP4}~\cite{rouhani2023mx} and \code{NVFP4}~\cite{micikevicius2025nvfp4}, execute natively on Blackwell Tensor Cores, but store more than 4~bits per weight (bpw) once block scales are included, constraining the memory available for long-context key--value (KV) caches and concurrent requests.
+  \item \textbf{Prior sub-4-bit vector, lattice, and trellis quantizers}, such as AQLM~\cite{egiazarian2024aqlm}, QuIP\#~\cite{tseng2024quip}, and QTIP~\cite{tseng2024qtip}, approach the theoretical rate--distortion limit, but decode through lookup tables in on-chip shared memory (SMEM), causing bank conflicts and register pressure, or rely on costly quantization-aware distillation (QAD) to preserve reasoning accuracy.
+\end{itemize}
+
+Achieving practical sub-4-bit MoE serving on Blackwell therefore requires solving three problems jointly:
+\begin{enumerate}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
+  \item \textbf{Register-native decompression:} Weights must unpack strictly in warp registers with zero shared-memory lookup tables and zero register spills so decompression remains hidden inside the memory-bandwidth shadow.
+  \item \textbf{Direct tensor-core alignment and uniform precision:} Unpacked weights must land directly in Blackwell's native 4-bit floating-point \code{e2m1} operand layout (1~sign, 2~exponent, and 1~mantissa bit) without cross-lane warp shuffles or 16-bit up-conversion, while maintaining a uniform 4-bit weight, 8-bit activation (W4A8) precision contract across both low-batch decode and high-batch prefill.
+  \item \textbf{High-fidelity post-training quantization (PTQ):} Models must retain multi-step reasoning, instruction following, tool use, and long-context coherence directly from PTQ without requiring distillation.
+\end{enumerate}
+
+We present \textbf{Block-Scaled Vernier Trellis (BVT)}, released under Apache-2.0 at \href{https://github.com/eidonix-ai/bvt}{\code{github.com/eidonix-ai/bvt}}. BVT combines a register-decoded circular trellis across $1.75$--$3.50\,\text{bpw}$ with a zero-scale-overhead \textbf{Vernier dual-plane} representation at $4.00\,\text{bpw}$ for the most sensitive experts, all running inside a single mixed-rate kernel pipeline targeting discrete \code{sm\_120} and unified-memory \code{sm\_121} NVIDIA Blackwell GPUs.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw=navy!80, fill=softbg, rounded corners=2pt, inner sep=4.5pt, align=center, minimum height=1.12cm},
+  kbox/.style={draw=teal!90, fill=teal!8, rounded corners=2pt, inner sep=4.5pt, align=center, minimum height=1.12cm},
+  vbox/.style={draw=rust!85, fill=rust!8, rounded corners=2pt, inner sep=4.5pt, align=center, minimum height=1.12cm},
+  arr/.style={-{Stealth[length=2.2mm]}, thick, navy!80}
+]
+\pgfdeclarelayer{bg}\pgfsetlayers{bg,main}
+  \node[box, text width=2.70cm] (sb) {\textbf{64B Super-Block}\\$N{=}16,\;K{=}128$\\$32\cdot B$ bytes, $0\,\text{B}$ pad\\$1.75\text{--}4.00\,\text{bpw}$};
+  \node[kbox, right=0.30cm of sb, text width=3.10cm] (lane) {\textbf{1 Lane = 32w Circular Tile}\\Pre-permuted MMA order\\$8\text{ steps}\times 4\text{ weights}$\\No shuffles or SMEM};
+  \node[kbox, right=0.30cm of lane, text width=3.20cm] (prmt) {\textbf{Register Unpack}\\\code{h = s\_win * kMix + kAdd}\\2 multiply-adds + 2 permutes\\2-reg Gaussian \code{e2m1} LUT};
+  \node[vbox, right=0.30cm of prmt, text width=3.50cm] (mma) {\textbf{Blackwell W4A8 Compute}\\\code{e4m3 $\times$ e2m1} (\code{mxf8f6f4})\\Scale \code{127} (1-plane) · \code{127/125} (Vernier)\\Uniform \code{MXFP8} across all $M$};
+  \node[box, right=0.30cm of mma, text width=2.40cm] (epi) {\textbf{Fused Epilogue}\\FP16 row scale $s_0$\\Pre-fused output\\Hadamard on $W_2$};
+
+  \draw[arr] (sb) -- (lane);
+  \draw[arr] (lane) -- (prmt);
+  \draw[arr] (prmt) -- (mma);
+  \draw[arr] (mma) -- (epi);
+\begin{pgfonlayer}{bg}
+  \draw[draw=black, fill=white, line width=0.5pt]
+    ([xshift=-4pt,yshift=-4pt]current bounding box.south west) rectangle
+    ([xshift=4pt,yshift=4pt]current bounding box.north east);
+\end{pgfonlayer}
+\end{tikzpicture}
+\caption{\textbf{Block-Scaled Vernier Trellis (BVT) inference pipeline.} Each warp lane unpacks a pre-permuted 32-weight circular trellis tile directly in registers into Blackwell \code{mxf8f6f4} Tensor Core operands with zero shared-memory lookup tables or register spills.}
+\label{fig:arch}
+\end{figure*}
+
+\section{Quantization Format \& Hardware Co-Design}
+
+\subsection{Uniform W4A8 Activation Precision}
+NVIDIA Blackwell provides native block-scaled matrix multiply-accumulate (MMA) instructions for 8-bit by 4-bit (\code{mxf8f6f4}, \code{e4m3$\times$e2m1}) and 4-bit by 4-bit (\code{mxf4nvf4}) operands~\cite{nvidia2025blackwell}, but no native FP16$\times$FP4 Tensor Core instruction. Up-converting 4-bit weights to FP16 for W4A16 halves peak Tensor Core throughput during batched decode and prefill. Conversely, quantizing routed activations to 4~bits for W4A4 causes a severe accuracy drop.
+
+Table~\ref{tab:regimes} quantifies this trade-off on Kullback--Leibler divergence (KLD) and 99th-percentile per-token KLD ($p_{99}$) across all 40~MoE layers of Qwen4-35B-A3B~\cite{qwen2026qwen4} using identical Hadamard-rotated 4-bit weights. Here, W4A8 quantizes activations online into \code{MXFP8}~\cite{rouhani2023mx}, which pairs \code{e4m3} values with one unsigned power-of-two \code{UE8M0} scale per 32~elements across both the gate/up ($W_1$) and down ($W_2$) FFN projections. Relative to W4A16, uniform W4A8 matches Top-1 agreement and lowers tail KLD while doubling peak Tensor Core math throughput. By contrast, W4A4 increases KLD by $+51.8\%$ relative to W4A16.
+
+BVT therefore standardizes on a uniform W4A8 contract across all batch sizes, while adapting the compute schedule to the arithmetic intensity of the batch. Memory-bandwidth-bound low-batch requests ($R = M \cdot k_{\text{top}} \le 24$ routed token-expert pairs) execute a direct-indexed decode kernel in registers to avoid wasting 16-row Tensor Core MMA tiles on sparse single-token experts, whereas compute-bound larger batches ($R > 24$) switch to grouped \code{mxf8f6f4} Tensor Core MMA to amortize weight loads across tokens. Applying identical \code{MXFP8} quantization across both regimes eliminates batch-size quality drift and tightens decode-to-prefill numerical parity by $5.5\times$ to $7.3\times$ ($\cos \ge 0.999990$). In practice, single-user decode and heavily batched inference deliver consistent output quality while each runs on its fastest hardware path.
+
+\begin{table}[h!]
+\centering
+\caption{\textbf{End-to-end activation precision ablation} on 40-layer Qwen4-35B-A3B ($12{,}276$ held-out positions, full-vocab FP64 KLD, all $10{,}240$ experts in rotated \code{e2m1}). Uniform W4A8 preserves W4A16 quality at native Tensor Core throughput.}
+\label{tab:regimes}
+\footnotesize
+\begin{tabular}{@{}llrrrl@{}}
+\toprule
+Contract & Activations & KLD ($\downarrow$) & Top-1 & $p_{99}$ & MMA Rate \\
+\midrule
+W4A16 & FP16 & 0.0510 & 92.17\% & 0.678 & $0.5\times$ (FP16) \\
+\textbf{W4A8} & \textbf{\code{MXFP8} (\code{e4m3})} & \textbf{0.0531} & \textbf{92.19\%} & \textbf{0.656} & \textbf{$1.0\times$ native} \\
+W4A4 & \code{MXFP4} (\code{e2m1}) & 0.0775 & 90.58\% & 0.974 & $2.0\times$ native \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Register-Only Trellis Unpacker}
+Each 4-weight trellis step maps an $L$-bit sliding window $s_{\text{win}}$ with $L \in [12,16]$ to four signed \code{e2m1} weights via a 32-bit Weyl/Korobov integer hash:
+\begin{equation}
+  h = \bigl(s_{\text{win}} \cdot \texttt{0x9E3779B1} + \texttt{0x85EBCA6B}\bigr) \bmod 2^{32}.
+\end{equation}
+The upper 16~bits of $h$ index four 4-bit magnitudes while four lower bits carry the signs. Because the 16-entry Gaussian-shaped \code{e2m1} magnitude palette
+\[
+  \mathcal{P}_{16} = \{0,\,0.5,\,0.5,\,1,\,1,\,1,\,1.5,\,1.5,\,2,\,2,\,2,\,3,\,3,\,4,\,4,\,6\}
+\]
+fits inside just 8~bytes, it lives permanently in \textbf{two 32-bit immediate registers}. Two byte-permute instructions (\code{PRMT.B32}) gather all four magnitudes in parallel while a second integer multiply-add scatters the four sign bits into nibble positions. Decoding four weights requires \textbf{two integer multiply-adds and two permutes} (about $2.5$ integer ALU operations per weight), with zero shared-memory lookup tables, zero warp shuffles, and zero population-count chains.
+
+Prior trellis quantizers on GPU architectures face a sharp hardware trade-off during decompression. Lookup-based decoders such as QTIP~\cite{tseng2024qtip} store multi-kilobyte codebooks in shared memory, consuming staging capacity and risking bank conflicts under irregular hash accesses, while compute-based decoders reconstruct floating-point weights through longer bit-manipulation or approximation sequences before converting operands for matrix multiplication. Because BVT's entire 16-entry \code{e2m1} magnitude palette occupies only 8~bytes, it remains resident in two registers per thread and emits native 4-bit \code{e2m1} nibbles directly in Blackwell's \code{mxf8f6f4} operand layout, avoiding both shared-memory lookup traffic and intermediate FP16 conversion.
+
+\subsection{Circular 32-Weight Lane Tiles \& Rate Menu}
+Following Hadamard incoherence rotation~\cite{tseng2024quip,ashkboos2024quarot,liu2025spinquant}, weights are rotated along the inner dimension $K$ by a block-128 Fast Walsh--Hadamard Transform (\code{FWHT128}), then statically permuted offline directly into Blackwell \code{m16n8k32} B-fragment register order. Each $N{=}16, K{=}128$ super-block holds $512$ weights distributed evenly across 32 warp lanes: \textbf{each lane owns one self-contained 32-weight circular trellis tile} spanning 8~four-weight steps that wrap smoothly from step~7 back to step~0 with zero tail bits.
+
+Global expert-level mixed-precision allocation has been shown to outperform uniform quantization in MoE models (e.g., GEMQ~\cite{deng2026gemq}); BVT makes per-expert mixed bitrates fast at inference time by packing all nine rates into a single 64B-aligned kernel pipeline without format-switching overhead. Table~\ref{tab:rates} summarizes the mixed-rate menu from $1.75$ to $4.00\,\text{bpw}$. Because every super-block occupies exactly $32\cdot B$ bytes, an exact multiple of 64~bytes, per-expert mixed-rate assignments execute inside one kernel launch with zero padding and zero mixed-rate bandwidth penalty.
+
+\begin{table}[h!]
+\centering
+\caption{\textbf{BVT mixed-rate menu} for 64B-aligned $N{=}16, K{=}128$ super-blocks ($B$: bytes per 32-weight lane tile; SB: super-block bytes; $k$: bits per 4-weight step; $L$: window width; $S{=}2^{L-k}$: trellis states) and unit-Gaussian $N(0,1)$ mean squared error (MSE). Rate~8 is the Vernier dual-plane slot.}
+\label{tab:rates}
+\footnotesize
+\begin{tabular}{@{}clrrrrr@{}}
+\toprule
+ID & Mode & bpw & $B$ & SB (B) & $(k,L,S)$ & $N(0,1)$ MSE \\
+\midrule
+0 & Single-plane & 1.75 & 14 & 448 & $(7,12,32)$ & 0.10886 \\
+1 & Single-plane & 2.00 & 16 & 512 & $(8,13,32)$ & 0.07790 \\
+2 & Single-plane & 2.25 & 18 & 576 & $(9,13,16)$ & 0.05837 \\
+3 & Single-plane & 2.50 & 20 & 640 & $(10,14,16)$ & 0.04249 \\
+4 & Single-plane & 2.75 & 22 & 704 & $(11,15,16)$ & 0.03084 \\
+5 & Single-plane & 3.00 & 24 & 768 & $(12,16,16)$ & 0.02312 \\
+6 & Single-plane & 3.50 & 28 & 896 & $(14,16,4)$ & 0.01562 \\
+7 & Raw 4-bit \code{e2m1} & 4.00 & 32 & 1024 & raw 4b & 0.01190 \\
+\midrule
+8 & \textbf{Vernier Dual-Plane} & \textbf{4.00} & 32 & 1024 & $2\times$\code{2.00} & \textbf{0.00628}$^\dagger$ \\
+\bottomrule
+\end{tabular}\par
+\vspace{3pt}
+{\scriptsize $^\dagger$On DeepSeek-V4.1 routed expert weights, Vernier dual-plane reduces MSE by $1.98\times$ relative to raw 4-bit \code{e2m1} ($0.00789$ vs.\ $0.01565$).\par}
+\end{table}
+
+\subsection{Vernier Dual-Plane Superposition at 4.00~bpw}
+Single-plane 4-bit \code{e2m1} represents only 15 non-uniform values, $\{0, \pm 0.5, \pm 1, \pm 1.5, \pm 2, \pm 3, \pm 4, \pm 6\}$, leaving large gaps between $2$, $3$, $4$, and $6$ and creating an MSE floor near $0.0156$ on sensitive MoE experts. BVT's \textbf{Vernier dual-plane} mode replaces raw 4-bit storage on the hottest $4\%$--$10\%$ of matrices with two superposed $2.00\,\text{bpw}$ trellis planes at the exact same $4.00\,\text{bpw}$ byte footprint:
+\begin{equation}
+  W \approx s_0 \cdot \Bigl(W_{\text{hi}} + \tfrac{1}{4}\, W_{\text{lo}}\Bigr).
+\end{equation}
+Analogous to a physical Vernier scale pairing a coarse division of $1$ with a fine offset division of $1/4$, $W_{\text{hi}}$ captures the coarse dynamic range while $W_{\text{lo}}$ refines the inter-level gaps at $4\times$ finer resolution. On Blackwell Tensor Cores, both planes reuse the exact same register unpacker and FP8$\times$FP4 MMA instruction: because \code{UE8M0} scale byte $127$ equals $2^0 = 1.0$ and byte $125$ equals $2^{-2} = 0.25$, the kernel passes scale $127$ for $W_{\text{hi}}$ and scale $125$ for $W_{\text{lo}}$ directly into the \textbf{same FP32 accumulator}, requiring zero additional scale storage and zero rescaling arithmetic.
+
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}
+\pgfdeclarelayer{bg}\pgfsetlayers{bg,main}
+\begin{axis}[
+  width=0.92\linewidth, height=3.0cm,
+  ymode=log,
+  xlabel={Bitrate (bpw)},
+  ylabel={Normalized MSE (log)},
+  xmin=1.60, xmax=6.15,
+  ymin=0.00018, ymax=0.22,
+  xtick={2,3,4,5,6},
+  grid=both, grid style={line width=.2pt, draw=slate!20},
+  legend style={
+    at={(0.5,1.03)}, anchor=south,
+    legend columns=2,
+    /tikz/every even column/.append style={column sep=6pt},
+    font=\scriptsize, fill=white, draw=slate!40, inner sep=2pt
+  },
+  tick label style={font=\scriptsize},
+  label style={font=\footnotesize}
+]
+  \addplot[navy, thick, mark=*, mark size=1.8pt] coordinates {
+    (1.75, 0.10886) (2.00, 0.07790) (2.25, 0.05837) (2.50, 0.04249)
+    (2.75, 0.03084) (3.00, 0.02312) (3.50, 0.01562) (4.00, 0.01190)
+  };
+  \addlegendentry{BVT single-plane (\code{e2m1})}
+
+  \addplot[rust, thick, mark=star, mark size=3.0pt] coordinates {
+    (3.50, 0.01266) (4.00, 0.00628) (4.50, 0.00362)
+    (5.00, 0.00210) (5.50, 0.00110) (6.00, 0.00060)
+  };
+  \addlegendentry{Vernier dual-plane}
+
+  \addplot[teal, dashed, thick, domain=1.75:6.00, samples=40] {2^(-2*x)};
+  \addlegendentry{Shannon bound $2^{-2R}$}
+\end{axis}
+\begin{pgfonlayer}{bg}
+  \draw[draw=black, fill=white, line width=0.5pt]
+    ([xshift=-5pt,yshift=-4pt]current bounding box.south west) rectangle
+    ([xshift=5pt,yshift=4pt]current bounding box.north east);
+\end{pgfonlayer}
+\end{tikzpicture}
+\vspace{-4pt}
+\caption{\textbf{Rate--distortion scaling on $N(0,1)$.} Single-plane BVT approaches the 4-bit \code{e2m1} floor near 4\,bpw, whereas Vernier dual-plane superposition breaks below it and scales smoothly to 6\,bpw.}
+\label{fig:rd}
+\vspace{-4pt}
+\end{figure}
+
+\subsection{FP16 Per-Row Scaling Under Hadamard Rotation}
+Standard Blackwell microscaled formats such as \code{MXFP4}~\cite{rouhani2023mx} and \code{NVFP4}~\cite{micikevicius2025nvfp4} store a dedicated scale factor for every 16 or 32 weights to tame weight outliers. Because \code{mxf8f6f4} natively accepts per-32 \code{UE8M0} scales, it is natural to ask whether fixing BVT's hardware block scale to a constant \code{127} ($1.0$) leaves accuracy on the table.
+
+After FWHT rotation~\cite{ashkboos2024quarot,liu2025spinquant}, outliers are spread evenly across each row, so a single continuous FP16 row scale $s_0$ ($0.0067\,\text{bpw}$ across DeepSeek-V4.1 routed experts) already captures cross-row dynamic range. Across 60 FWHT-rotated experts from layers \code{L00}, \code{L01}, and \code{L10}, within-row 32-weight block RMS varies by only \textbf{0.182--0.185 octaves}, with $95.68\%$ of blocks selecting the exact same power-of-two exponent and only $4.32\%$ falling one octave away ($2.29\%$ at $0.5\times$, $2.03\%$ at $2\times$, and $0.00\%$ beyond $2\times$).
+
+\textbf{Measured benefit vs.\ trade-off.} At a matched $2.50\,\text{bpw}$ budget across those 60 experts (Figure~\ref{fig:scale_ablation}), omitting 2-bit per-32 block scales saves $0.0625\,\text{bpw}$ ($2.12\,\text{GB}$ across 40 layers) and redirects those bits into trellis codewords, cutting mixed-distribution layer error by \textbf{$-8.40\%$} ($0.05411 \to 0.04956$) and in-distribution error by \textbf{$-8.84\%$} ($0.07204 \to 0.06567$). In same-process \code{sm\_120a} benchmarks, avoiding per-32 scale loads and bit-unpacking also eliminates \textbf{$1.8\%$--$3.8\%$} kernel latency overhead across decode batch sizes $M = 4\text{--}128$, while leaving the hardware \code{UE8M0} scale byte free for Vernier dual-plane (\code{127} vs.\ \code{125}). The trade-off is that this simplification requires FWHT rotation plus the continuous FP16 row scale $s_0$ and accepts a one-octave scaling mismatch on that $4.32\%$ block tail in exchange for higher code density everywhere else. For un-rotated architectures lacking within-row homogeneity, per-32 2-bit scales remain available as an optional compile-time mode.
+
+\begin{figure}[h!]
+\vspace{3pt}
+\centering
+\begin{tikzpicture}
+\pgfdeclarelayer{bg}\pgfsetlayers{bg,main}
+\begin{axis}[
+  xbar,
+  width=0.62\linewidth, height=3.35cm,
+  bar width=6pt,
+  xmin=0.044, xmax=0.0645,
+  xtick={0.045,0.050,0.055,0.060},
+  xticklabel style={/pgf/number format/fixed, /pgf/number format/fixed zerofill, /pgf/number format/precision=3},
+  scaled x ticks=false,
+  axis x line*=bottom,
+  axis y line*=left,
+  axis line style={draw=slate!65},
+  ytick style={draw=none},
+  xtick style={draw=slate!65},
+  xlabel={\scriptsize Normalized Layer Error ($\downarrow$)},
+  xlabel style={yshift=1pt},
+  symbolic y coords={RowS0,Raw4b,Per32,Base242},
+  ytick={RowS0,Raw4b,Per32,Base242},
+  yticklabels={%
+    \textbf{2.50 Vernier (row $s_0$)},%
+    2.50 Single + raw 4b,%
+    2.50 Vernier + per-32,%
+    2.42 Baseline (row $s_0$)%
+  },
+  enlarge y limits=0.25,
+  xmajorgrids=true, grid style={line width=.25pt, draw=slate!22},
+  tick label style={font=\scriptsize},
+  bar shift=0pt
+]
+  \addplot[fill=slate!35, draw=slate!70, nodes near coords, nodes near coords style={font=\tiny, anchor=west, xshift=2pt}, point meta=explicit symbolic] coordinates {
+    (0.05665,Base242) [0.0567]
+  };
+  \addplot[fill=slate!65, draw=slate!90, nodes near coords, nodes near coords style={font=\tiny, anchor=west, xshift=2pt}, point meta=explicit symbolic] coordinates {
+    (0.05411,Per32) [0.0541 ($-4.5\%$)]
+  };
+  \addplot[fill=teal!65, draw=teal, nodes near coords, nodes near coords style={font=\tiny, anchor=west, xshift=2pt}, point meta=explicit symbolic] coordinates {
+    (0.05074,Raw4b) [0.0507 ($-10.4\%$)]
+  };
+  \addplot[fill=rust!85, draw=rust, nodes near coords, nodes near coords style={font=\tiny, anchor=west, xshift=2pt, color=rust}, point meta=explicit symbolic] coordinates {
+    (0.04956,RowS0) [\textbf{0.0496 ($-12.5\%$)}]
+  };
+\end{axis}
+\begin{pgfonlayer}{bg}
+  \draw[draw=black, fill=white, line width=0.5pt]
+    ([xshift=-5pt,yshift=-4pt]current bounding box.south west) rectangle
+    ([xshift=5pt,yshift=4pt]current bounding box.north east);
+\end{pgfonlayer}
+\end{tikzpicture}
+\vspace{-2pt}
+\caption{\textbf{60-expert DeepSeek-V4.1 block-scale ablation.} At matched $2.50\,\text{bpw}$, devoting the bit budget to trellis codes with a single FP16 row scale outperforms storing per-32 block scales.}
+\label{fig:scale_ablation}
+\end{figure}
+
+\section{PTQ Calibration Pipeline}
+\label{sec:ptq}
+
+Full-weight quantization-aware distillation (QAD) on 400B--550B MoE models requires multi-node GPU clusters and hundreds of GPU-hours to store master weights, optimizer states, and teacher activations. Static post-training quantization (PTQ) eliminates backpropagation and optimizer memory by calibrating one layer at a time on a single workstation, but keeps the underlying weights locked and relies on single-row scaling fitted to local calibration statistics. This offers narrower adaptability than end-to-end training, yet a Hessian-weighted calibration pipeline is shown to yield a strong statistical fit at a fraction of the compute cost of full QAD.
+
+Our calibration pipeline is built specifically for static PTQ around BVT's register-local circular trellis encoder. Because each 32-weight tile is an independent 8-step circular trellis with 16--32 states, every GPU thread solves exact all-state Viterbi dynamic programming strictly in registers in parallel, running up to \textbf{$462\times$ faster} than 16-bit trellis encoders on the same Blackwell GPU. Within our PTQ workflow, this enables Hessian-weighted error compensation and iterative rate allocation across all 40 layers of 543.6B DeepSeek-V4.1 in \textbf{76 minutes} on four RTX PRO 6000 GPUs ($\sim$5 GPU-hours). The same fast re-encoder also removes the trellis-packing bottleneck when multi-node compute is available for optional QAD polish (Section~\ref{sec:qad}). All PTQ refinements below fold directly into trellis codes and FP16 per-row scales with zero extra runtime bytes.
+
+\subsection{Block-32 LDLQ \& GPU Circular Viterbi}
+Quantizing weight blocks independently minimizes raw weight error $\|W - \hat{W}\|_F^2$, but ignores which input directions carry activation energy. \textbf{LDLQ} (LDL-factorized quantization, introduced in QuIP and closely related to GPTQ~\cite{chee2023quip,frantar2023gptq}) instead minimizes activation-weighted output error $\|(W - \hat{W}) X\|_F^2$ using the calibration Hessian $H = X^\top X + \lambda I$. Factoring $H = L D L^\top$ produces a causal feedback matrix that propagates the rounding error of each quantized block forward into the remaining unquantized blocks of the row, adjusting their targets before encoding so later weights cancel earlier errors along high-variance activation directions.
+
+We evaluated four quantization strategies before selecting \textbf{Block-32 LDLQ in static hardware order}:
+\begin{itemize}\setlength{\itemsep}{1.5pt}\setlength{\parskip}{0pt}
+  \item \textbf{Data-free encoding ($H = I$):} Quantizes each 32-weight tile independently with no Hessian feedback. It requires no calibration data, but leaves substantial output error along dominant activation directions.
+  \item \textbf{Activation-ordered permutation (\code{act-order}):} Reordering columns by Hessian diagonal helps un-rotated scalar quantizers, but breaks static 32-weight tile alignment and forces runtime activation gathers. Because FWHT rotation already equalizes column variance across each 128-weight group, static order eliminates runtime permutation overhead.
+  \item \textbf{Per-column scalar feedback:} Standard column-by-column GPTQ updates do not match a 32-weight circular trellis tile, where all 32 weights are solved jointly by one Viterbi pass.
+  \item \textbf{Block-32 LDLQ with exact circular Viterbi (selected):} Processes weights in native 32-column chunks aligned directly to BVT's lane tiles and Blackwell's \code{m16n8k32} geometry. Each step runs exact all-state circular Viterbi dynamic programming in GPU registers, propagates the resulting 32-weight error into downstream tiles via the block-32 LDL factor, and concludes with two closed-form iterations of FP16 row-scale refinement ($s_0$). This preserves exact static hardware column order while capturing second-order Hessian error cancellation across the full row.
+\end{itemize}
+
+\subsection{Uncoupled Post-Activation LDLQ \& OOD Guardrails}
+Quantizing $W_1$ and $W_2$ independently ignores how $W_1$ quantization shifts the intermediate activations $A_q = \operatorname{act}(\hat{W}_1 X_0)$. While directly remapping $W_2$ toward a coupled least-squares target $W_2 (A_0^\top A_q)(A_q^\top A_q + \lambda I)^{-1}$ lowers in-distribution layer MSE, end-to-end 40-layer evaluation shows that explicit weight remapping overfits calibration subspaces and degrades out-of-distribution (OOD) code and prose KLD. BVT instead quantizes the original $W_2$ directly under the quantized post-activation Hessian:
+\begin{equation}
+  H_{\text{mid}} = A_q^\top A_q + \lambda_{\text{eff}} I, \qquad \text{eff\_rank} = \frac{(\operatorname{tr} H)^2}{\operatorname{tr}(H^2)},
+\end{equation}
+preserving the pre-trained weight manifold while adapting LDLQ error compensation to the actual quantized activation covariance.
+
+Beyond uncoupled $W_2$ calibration, three practical failure modes arise when quantizing deep MoE models layer by layer: routing drift across quantized layers, bitrate starvation of $W_1$ projections under uneven layer importance, and amplified $W_1$ error in architectures with squared activations such as \code{clamped\_relu2}. Table~\ref{tab:calib} summarizes the four guardrails we use to prevent these failures and their measured impact. Collecting calibration activations in parallel from the unquantized teacher prevents multi-layer router drift, per-layer normalized allocation keeps $W_1$ and $W_2$ bit budgets balanced, and activation-aware weighting shifts precision toward $W_1$ when the nonlinearity amplifies upstream error.
+
+\begin{table}[h!]
+\centering
+\caption{\textbf{Key PTQ calibration guardrails and measured impact.} Explicit routing and OOD guardrails are necessary to prevent calibration drift, subspace overfitting, and expert bitrate starvation.}
+\label{tab:calib}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Guardrail & Model & Setting & Measured Impact \\
+\midrule
+Parallel inputs & Qwen4 & Avoids $100\%\!\to\!83.9\%$ drift & $-20.9\%$ KLD \\
+Uncoupled $H_{\text{mid}}$ & DS41 & No remap / $\beta_e$ fit & $-10.7\%$ OOD ($5.7\times$ Py) \\
+Per-layer norm & DS41 & Balanced $W_1/W_2$ floor & $+1{,}003$ $W_1$ rescued \\
+Act.-aware $W_1/W_2$ & Flash & $\gamma_2{=}0.35$ on $\operatorname{ReLU}^2$ & $-14.4\%$ \code{ctrl32} KLD \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Calibration Case Study}
+To isolate the effect of calibration under aggressive compression, Figure~\ref{fig:ptq_before_after} compares uncalibrated ($H=I$, uniform bitrate) and calibrated BVT when compressing a native 16-bit BF16 model (40-layer Qwen4-35B-A3B) by $6.4\times$ down to $2.50\,\text{bpw}$ under identical Uniform W4A8 activations.
+
+\begin{figure}[H]
+\vspace{2pt}
+\centering
+\begin{tikzpicture}
+\pgfdeclarelayer{bg}\pgfsetlayers{bg,main}
+\begin{axis}[
+  xbar,
+  width=0.62\linewidth, height=4.45cm,
+  bar width=4.2pt,
+  xmin=0.0, xmax=0.355,
+  xtick={0.0,0.10,0.20,0.30},
+  xticklabel style={/pgf/number format/fixed, /pgf/number format/fixed zerofill, /pgf/number format/precision=2},
+  scaled x ticks=false,
+  axis x line*=bottom,
+  axis y line*=left,
+  axis line style={draw=slate!65},
+  ytick style={draw=none},
+  xtick style={draw=slate!65},
+  xlabel={\scriptsize Full-Vocab FP64 KLD ($\downarrow$)},
+  xlabel style={yshift=1pt},
+  symbolic y coords={Code,Legal,AsstTok,Math,RawText,PanelV1},
+  ytick={Code,Legal,AsstTok,Math,RawText,PanelV1},
+  yticklabels={Code,Legal,Asst.\ Gen.,Math,Raw Text,\code{panel-v1}},
+  enlarge y limits=0.14,
+  xmajorgrids=true, grid style={line width=.25pt, draw=slate!22},
+  tick label style={font=\scriptsize},
+  legend style={
+    at={(0.46,1.03)}, anchor=south,
+    legend columns=2,
+    /tikz/every even column/.append style={column sep=6pt},
+    font=\scriptsize, fill=white, draw=none, inner sep=1pt
+  }
+]
+  \addplot[fill=slate!45, draw=slate!80, bar shift=2.5pt] coordinates {
+    (0.1006,PanelV1)
+    (0.1114,RawText)
+    (0.1268,Math)
+    (0.1361,AsstTok)
+    (0.2522,Legal)
+    (0.2842,Code)
+  };
+  \addlegendentry{Uncalibrated ($H{=}I$)}
+
+  \addplot[fill=rust!85, draw=rust, bar shift=-2.5pt, nodes near coords, nodes near coords style={font=\tiny, anchor=west, xshift=2pt, color=rust}, point meta=explicit symbolic] coordinates {
+    (0.0937,PanelV1) [\textbf{$-6.9\%$}]
+    (0.1020,RawText) [\textbf{$-8.4\%$}]
+    (0.0945,Math) [\textbf{$-25.5\%$}]
+    (0.1246,AsstTok) [\textbf{$-8.5\%$}]
+    (0.1946,Legal) [\textbf{$-22.8\%$}]
+    (0.2320,Code) [\textbf{$-18.4\%$}]
+  };
+  \addlegendentry{Calibrated (PTQ)}
+\end{axis}
+\begin{pgfonlayer}{bg}
+  \draw[draw=black, fill=white, line width=0.5pt]
+    ([xshift=-5pt,yshift=-4pt]current bounding box.south west) rectangle
+    ([xshift=5pt,yshift=4pt]current bounding box.north east);
+\end{pgfonlayer}
+\end{tikzpicture}
+\vspace{-2pt}
+\caption{\textbf{Uncalibrated vs.\ calibrated BVT on 40-layer Qwen4-35B-A3B} ($2.50\,\text{bpw}$, Uniform W4A8). Static PTQ consistently lowers full-vocabulary KLD across generation-only and domain benchmarks without extra runtime bytes.}
+\label{fig:ptq_before_after}
+\end{figure}
+
+\textbf{Key findings.} Static PTQ improves every benchmark simultaneously while using $63\,\text{MB}$ fewer weight bytes than the uniform uncalibrated baseline ($2.500$ vs.\ $2.516$ effective bpw). The largest error reductions occur on structured, precision-sensitive workloads such as mathematical reasoning, legal text, and code, where Block-32 LDLQ and importance-weighted bit allocation concentrate precision on the specialized experts carrying symbolic and syntactic structure. Standard language-modeling windows (\code{panel-v1}), raw prose, and assistant completions also improve consistently, lifting overall top-1 next-token agreement by $+1.28\,\text{pp}$ ($85.4\% \to 86.7\%$). Crucially, single-style ablations (Section~\ref{sec:eidocal}) show that calibration coverage matters: calibrating on raw text alone degrades chat, tool use, and out-of-distribution generalization relative to uncalibrated BVT, whereas balanced multi-style calibration improves all eight domains together.
+
+\textbf{Generality across architectures.} The same static PTQ pipeline generalizes directly across every MoE family and scale we have evaluated, from 35B native BF16 (Qwen4-35B-A3B) to 422B (NemoChonk-Flash-422B) and 543.6B (DeepSeek-V4.1-Flash-1214), where BVT v3.2 reaches $0.0470$ 15-document OOD KLD at $2.42\,\text{bpw}$ alongside the v3.1 7-suite checkpoint evaluated in Section~\ref{sec:results}. Across all tested models, static PTQ provides a reliable, architecture-agnostic way to recover quantization quality on a single workstation without backpropagation.
+
+\subsection{PTQ Warm-Start for Optional QAD (Future Work)}
+\label{sec:qad}
+Although all models evaluated in Section~\ref{sec:results} are calibrated using our static PTQ pipeline, initializing optional quantization-aware distillation (QAD) from a calibrated PTQ checkpoint rather than from uncalibrated weights has the potential to shorten QAD schedules and cut cluster GPU-hour requirements substantially.
+
+\textbf{Encoding efficiency vs.\ 16-bit trellis formats.} Conventional trellis formats such as QTIP~\cite{tseng2024qtip}, EXL3~\cite{turboderp2025exl3}, and TrellisMX / TR3~\cite{lil2026trellismx} use 16-bit trellis states ($S = 65{,}536$) across 256-weight or full-row tiles. On an RTX PRO 6000 Blackwell (\code{sm\_120a}), exact $L=16$ TR3 Viterbi encoding takes \textbf{$6.42$--$7.93\,\text{s}$} for a single $3584 \times 1536$ ($5.5\,\text{M}$-weight) expert matrix ($0.70$--$0.86\,\text{M}$ weights/s across $2.25$--$3.50\,\text{bpw}$), making frequent inner-loop re-encoding during QAD expensive. By partitioning each row into independent 8-step, 32-weight circular tiles with only \textbf{$S \in \{4, 16, 32\}$ states}, BVT solves exact Viterbi dynamic programming on the same GPU and matrix in \textbf{$13.9\,\text{ms}$} at $2.25\,\text{bpw}$ ($395.7\,\text{M}$ weights/s, \textbf{up to $462\times$ faster} than TR3) and $25.8\,\text{ms}$ at $2.50\,\text{bpw}$ ($270\times$ faster), scaling smoothly with window width $L \in [13,16]$ ($44.6\,\text{ms}$ for $4.00\,\text{bpw}$ Vernier dual-plane). End-to-end 40-layer PTQ of 543.6B DeepSeek-V4.1 (including Block-32 LDLQ) completes in \textbf{$71$--$76$ minutes} on four RTX PRO 6000 GPUs ($\sim 5$ GPU-hours), removing the trellis-packing bottleneck for downstream QAD as well.
+
+\textbf{Avoiding the Voronoi dead-zone (\code{W\_ldlq}).} Starting QAD cleanly from PTQ requires care in initializing continuous master weights. Starting from the original unquantized weights discards LDLQ's second-order error compensation and degrades Step-0 loss, whereas starting from snapped PTQ weights $\hat{W}_{\text{cal}}$ places every weight at the center of its trellis Voronoi cell. That creates a Voronoi dead-zone in which early straight-through estimator (STE) updates must push weights across a full cell radius before any discrete code can flip. Our encoder avoids both failure modes by optionally exporting continuous pre-snap \code{W\_ldlq} masters that satisfy $Q(W_{\text{ldlq}}) = \hat{W}_{\text{cal}}$ bit-exact ($0.0$ Step-0 discrepancy) while preserving nonzero residuals across $100\%$ of weights (median cell ratio $0.984$).
+
+\textbf{Preliminary stabilization results.} In preliminary QAD tests on a block-quantized E8 lattice prototype of Qwen4-35B-A3B initialized from $W_{\text{LDLQ}}$, standard STE updates ($\tau = 0$) exhibit \textbf{$24.1\%$ boundary ping-pong chatter} ($12.6\%$--$12.7\%$ immediate reversals), and reducing the learning rate by $16\times$ to match flip rates still leaves $24.1\%$ chatter. Adding a zero-memory Schmitt-trigger flip hysteresis on changed sub-blocks at threshold $\tau = 0.05$ eliminates chatter ($24.1\% \to 0.0\%$) and improves both in-distribution KLD ($0.0730 \to 0.0719$) and unseen held-out KLD ($0.1271 \to 0.1255$) over the flip-rate-matched $\tau = 0$ control. Full-scale PTQ-warm-started QAD evaluation on BVT's circular trellis is left to future work.
+
+\section{Production Serving Results}
+\label{sec:results}
+
+\subsection{Experimental Setup}
+We evaluate BVT end-to-end on two large MoE models in the 400B--550B parameter range: DeepSeek-V4.1-Flash-1214 (DS41, 543.6B routed parameters~\cite{deepseek2026v41}) and NemoChonk-Flash-422B-A24B-Preview (Flash-422B, 422B total parameters~\cite{mistral2026nemochonk}). In 16-bit precision these models require roughly $840$--$1{,}100\,\text{GB}$ of memory, and even in native 4-bit \code{MXFP4} they exceed $225$--$300\,\text{GB}$, requiring four-GPU nodes. Using BVT at $2.42$--$2.50\,\text{bpw}$, both models load \textbf{fully resident in $192\,\text{GiB}$ of VRAM} across two RTX PRO 6000 GPUs (or two DGX Spark desktops) with ample memory remaining for multi-million-token KV caches.
+
+Both models are calibrated using our static PTQ pipeline (Section~\ref{sec:ptq}) and deployed live under unmodified releases (\code{0.7.7}--\code{0.7.8}) of \textbf{FLARE}, NVIDIA's open-source HyperFlare local inference engine~\cite{nvidia2026hyperflare}. Table~\ref{tab:hardware} summarizes the Blackwell hardware platforms used for calibration, reference scoring, and live tensor-parallel-2 (TP2) serving. Unless noted otherwise, all KLD measurements disable multi-token prediction (MTP-$k$, proposing $k$ speculative draft tokens per step; No-MTP sets $k{=}0$) and score against frozen native MXFP4 tensor-parallel-4 teachers.
+
+\begin{table}[h!]
+\centering
+\caption{\textbf{Blackwell hardware testbeds} used across static PTQ calibration, teacher scoring, and live TP2 serving under stock FLARE.}
+\label{tab:hardware}
+\scriptsize
+\setlength{\tabcolsep}{1.8pt}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Platform & Arch / Die & Memory & Power / Link & Role \\
+\midrule
+$2\times$ RTX PRO 6000 Server & \code{sm\_120a}/\code{gb202} & 192\,GiB GDDR7 & 600\,W / PCIe\,5 & Peak TP2 \\
+$2\times$ RTX PRO 6000 Max-Q & \code{sm\_120a}/\code{gb202} & 192\,GiB GDDR7 & 300\,W / PCIe\,5 & Max-Q TP2 \\
+$2\times$ DGX Spark & \code{sm\_121a}/\code{gb10} & 256\,GiB unified & Dual RoCEv2 & Desk.\ TP2 \\
+$4\times$ RTX PRO 6000 Max-Q & \code{sm\_120a}/\code{gb202} & 384\,GiB GDDR7 & 300\,W / PCIe\,5 & PTQ / TP4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Downstream Reasoning Quality}
+Appendix Table~\ref{tab:7suite} reports full 7-suite \code{llm-tasks-v1} results across all $2{,}258$ evaluation items for both models under static PTQ. On \textbf{DeepSeek-V4.1-Flash-1214} ($2.42\,\text{bpw}$), BVT shows no measurable quality erosion relative to a higher-bitrate ($2.52\,\text{bpw}$) pseudo-random vector-quantization baseline (PRQ-TP2~\cite{neseem2026prq}), matching or exceeding it across all seven suites spanning competition math, scientific reasoning, general knowledge, long-context retrieval, factual recall, and instruction following (with the widest gain on strict IFBench). Incorporating Vernier dual-plane ($4.00\,\text{bpw}$), Uniform W4A8, and uncoupled $H_{\text{mid}}$ LDLQ in BVT v3.2 at the same $2.42\,\text{bpw}$ budget further reduces held-out OOD and single-step decode KLD without trading away KV capacity.
+
+On \textbf{NemoChonk-Flash-422B} ($2.50\,\text{bpw}$), BVT similarly preserves downstream accuracy relative to a $2.55\,\text{bpw}$ computed-path trellis coding baseline (CPTC), matching or exceeding it on math, general knowledge, and instruction following with a modest $2.0\,\text{pp}$ trade-off on GPQA Diamond, while completing the full evaluation suite nearly $3\times$ faster ($2\text{h}\,23\text{m}$ vs.\ $7\text{h}\,04\text{m}$) due to register-native decompression.
+
+\subsection{Throughput, KV Capacity \& Hardware Scaling}
+Figure~\ref{fig:scaling} plots live multi-concurrency scaling across our workstation and desktop testbeds, with complete prefill, decode, and KV-capacity telemetry reported in Appendix Table~\ref{tab:serving}. Across all deployments, throughput scales smoothly up to $24$--$32$ concurrent requests while keeping multi-million-token KV caches fully resident in device memory.
+
+\begin{figure}[H]
+\vspace{2pt}
+\centering
+\begin{tikzpicture}
+\pgfdeclarelayer{bg}\pgfsetlayers{bg,main}
+\begin{axis}[
+  width=0.92\linewidth, height=3.1cm,
+  xlabel={Active Concurrent Requests ($C$)},
+  ylabel={Real-Chat tok/s (comm)},
+  xmin=0, xmax=34,
+  ymin=0, ymax=1520,
+  xtick={1,4,8,16,24,32},
+  axis x line*=bottom,
+  axis y line*=left,
+  axis line style={draw=slate!65},
+  grid=both, grid style={line width=.2pt, draw=slate!20},
+  legend style={
+    at={(0.5,1.03)}, anchor=south,
+    legend columns=2,
+    /tikz/every even column/.append style={column sep=5pt},
+    font=\scriptsize, fill=white, draw=none, inner sep=1pt
+  },
+  tick label style={font=\scriptsize},
+  label style={font=\footnotesize}
+]
+  \addplot[navy, thick, mark=*, mark size=1.8pt] coordinates {
+    (1, 254.7) (2, 330.6) (4, 464.0) (8, 720.8) (16, 1026.5) (32, 1399.9)
+  };
+  \addlegendentry{DS41 \code{gb202} 300W (MTP-7)}
+
+  \addplot[teal, thick, mark=square*, mark size=1.7pt] coordinates {
+    (1, 132.1) (2, 217.5) (4, 343.1) (8, 447.8) (16, 505.9) (24, 741.6)
+  };
+  \addlegendentry{Flash-422B \code{gb202} (MTP-5)}
+
+  \addplot[rust, thick, dashed, mark=triangle*, mark size=2pt] coordinates {
+    (1, 47.1) (16, 193.3) (32, 313.1)
+  };
+  \addlegendentry{DS41 \code{gb10} Spark (MTP-7)}
+\end{axis}
+\begin{pgfonlayer}{bg}
+  \draw[draw=black, fill=white, line width=0.5pt]
+    ([xshift=-4pt,yshift=-3pt]current bounding box.south west) rectangle
+    ([xshift=4pt,yshift=3pt]current bounding box.north east);
+\end{pgfonlayer}
+\end{tikzpicture}
+\vspace{-2pt}
+\caption{\textbf{Live multi-concurrency scaling under stock FLARE.} Throughput scales cleanly up to $C{=}24$--$32$ concurrent real-chat streams across both workstation (\code{gb202}) and desktop (\code{gb10}) platforms.}
+\label{fig:scaling}
+\end{figure}
+
+\textbf{Same-hardware controls.} Because 422B--543B models in \code{NVFP4} or \code{MXFP8} exceed $192\,\text{GiB}$ of VRAM, we anchor decode speed at the single-GPU kernel level on identical \code{sm\_120a} silicon ($2304 \times 5120$ DeepSeek-V4.1 expert projection, $M=1$): BVT ($2.42\,\text{bpw}$) executes \textbf{$1.33\times$ faster than \code{NVFP4}} ($46.8$ vs.\ $62.2\,\mu\text{s}$) and \textbf{$2.27\times$ faster than \code{MXFP8}} ($106.2\,\mu\text{s}$), tracking weight-byte reduction closely and confirming that register-native unpacking stays hidden inside the memory-bandwidth shadow. End-to-end on identical live two-node hardware, BVT exceeds prior trellis baselines across every workload: on $2\times$ DGX~Spark, Flash-422B BVT delivers \textbf{$+45\%$--$56\%$ faster prefill} and \textbf{$+69\%$--$90\%$ higher decode throughput} than a $2.55\,\text{bpw}$ computed-trellis baseline (CPTC); on the same $300\,\text{W}$ $2\times$ RTX PRO 6000 workstation, DeepSeek-V4.1 BVT outperforms $2.35\,\text{bpw}$ TrellisMX on matched $C=1$ coding decode ($+8.6\%$) and 32K prefill ($+4.2\%$) while carrying a higher weight bitrate.
+
+\section{EidoCal-PTQ Calibration Corpus}
+\label{sec:eidocal}
+
+\subsection{Corpus Origin, Licensing \& Structure}
+Most post-training quantization workflows calibrate on small raw-text web corpora or informal internal mixes with unclear provenance. As shown in Section~\ref{sec:recipe_char}, raw-text-only calibration systematically harms chat, tool calling, and reasoning termination on sparse MoE models. To provide a clean, reproducible public standard, we release \textbf{EidoCal-PTQ v1.0} (\href{https://huggingface.co/datasets/eidonix/eidocal-ptq}{\code{eidonix/eidocal-ptq}}): \textbf{7,680} examples partitioned into $6{,}144$ calibration rows, $384$ development rows, and $1{,}152$ sealed confirmation rows.
+
+The corpus is stratified across a \textbf{$3 \times 8$ style-by-domain grid}: three interaction styles (\code{raw\_text}, \code{assistant}, and \code{agentic\_reasoning}), eight domains (\code{code}, \code{math}, \code{science}, \code{legal}, \code{tech\_docs}, \code{general\_prose}, \code{grounded\_chat}, and \code{structured\_tools}), and three length tiers ($2\text{k}$: $76.4\%$, $4\text{k}$: $15.1\%$, and $8\text{k}$: $8.4\%$, providing $23.6\%$ long-context coverage). Every row is drawn from \textbf{38 revision-pinned public repositories} vetted against an eight-license permissive SPDX allowlist (\code{Public-Domain}, \code{CC0-1.0}, \code{MIT}, \code{Apache-2.0}, \code{Apache-2.0 WITH LLVM-exception}, \code{BSD-3-Clause}, \code{CC-BY-4.0}, and \code{CC-BY-SA-4.0}), excluding database-only (\code{ODC-BY}), custom (\code{OpenMDW}), copyleft, non-commercial, closed-API, and private datasets. Major upstream foundations include EleutherAI's Common Pile v0.1~\cite{kandpal2025commonpile}, NVIDIA's HelpSteer2/3 and Nemotron collections~\cite{wang2024helpsteer2,ahmad2025opencodereasoning}, BigCode (\code{CommitPackFT}, \code{The Stack}, \code{BigCodeBench})~\cite{muennighoff2023octopack,lozhkov2024stackv2}, UltraChat~\cite{ding2023ultrachat}, OpenR1-Math and NuminaMath~\cite{li2024numinamath}, OpenAssistant (\code{OASST2})~\cite{kopf2023oasst}, and standard domain corpora (LexGLUE, GSM8K, HotpotQA, SQuAD, PubMedQA, SWE-agent, and SWE-smith). Appendix~B lists all 38 pinned sources and per-license row counts.
+
+Nineteen repositories are globally held out exclusively for out-of-distribution evaluation (\code{eval\_ood\_source}, appearing zero times in calibration), and all calibration rows are decontaminated against every evaluation split and all $2{,}258$ items of our 7-suite reasoning benchmark with zero exact, 16-word, or 96-character overlaps.
+
+\subsection{On-Policy Trace Sidecars \& Declarative Recipes}
+Because \code{assistant} and \code{agentic\_reasoning} calibration must match the target model's native chat template, tool schema, and reasoning style, the master \code{EidoCal-PTQ} corpus stores verified prompts only. Each target model generates lightweight, \textbf{Apache-2.0 on-policy trace sidecars} from its unquantized teacher, validated for exact chat-template prefix parity prior to calibration.
+
+Rather than maintaining separate static calibration files per model, calibration mixes are declared as compact JSON recipes sampled from the master pool (\code{sample\_recipe.py}). Because recipe weights directly govern which experts and activation subspaces receive Hessian weight and mixed-rate precision allocation, practitioners can steer calibration toward specialized sub-domains and workloads, such as legal analysis, software engineering, multi-step reasoning, tool calling, or long-context retrieval, simply by adjusting domain, style, and length-tier quotas without rebuilding the corpus. Crucially, recipes are matched by \textbf{active token budget} rather than raw sequence count so long multi-thousand-token reasoning traces do not crowd out shorter styles.
+
+\subsection{Empirical Recipe Characterization}
+\label{sec:recipe_char}
+To quantify how calibration composition governs sparse MoE quantization quality, we ran a controlled six-arm comparison on 40-layer Qwen4-35B-A3B ($2.500\,\text{bpw}$, BVT v3.2, Uniform W4A8, matched at exactly $89{,}560$ active calibration tokens per arm) comparing three single-style ablations ($100\%$ raw, $100\%$ assistant, $100\%$ agentic) and three multi-style blends ($34/33/33$, $50/25/25$, and $20/40/40$) against the uncalibrated ($H=I$) control on exact 248K-vocabulary FP64 KLD (Figure~\ref{fig:recipe_shootout}).
+
+\begin{figure}[H]
+\vspace{2pt}
+\centering
+\begin{tikzpicture}
+\pgfdeclarelayer{bg}\pgfsetlayers{bg,main}
+\begin{axis}[
+  xbar,
+  width=0.60\linewidth, height=4.45cm,
+  bar width=6.2pt,
+  xmin=0.18, xmax=0.295,
+  xtick={0.18,0.21,0.24,0.27},
+  xticklabel style={/pgf/number format/fixed, /pgf/number format/fixed zerofill, /pgf/number format/precision=2},
+  scaled x ticks=false,
+  axis x line*=bottom,
+  axis y line*=left,
+  axis line style={draw=slate!65},
+  ytick style={draw=none},
+  xtick style={draw=slate!65},
+  xlabel={\scriptsize \code{eval\_dev\_384} Full-Vocab FP64 KLD ($\downarrow$)},
+  xlabel style={yshift=1pt},
+  symbolic y coords={MixB,MixA,MixC,Agnt100,Asst100,Uncal,Raw100},
+  ytick={MixB,MixA,MixC,Agnt100,Asst100,Uncal,Raw100},
+  yticklabels={%
+    \textbf{50/25/25 Blend},%
+    34/33/33 Blend,%
+    20/40/40 Blend,%
+    100\% Agentic,%
+    100\% Assistant,%
+    Uncalibrated ($H{=}I$),%
+    100\% Raw Text%
+  },
+  enlarge y limits=0.13,
+  xmajorgrids=true, grid style={line width=.25pt, draw=slate!22},
+  tick label style={font=\scriptsize},
+  bar shift=0pt
+]
+  \addplot[fill=slate!65, draw=slate!90, nodes near coords, nodes near coords style={font=\tiny, anchor=west, xshift=2pt}, point meta=explicit symbolic] coordinates {
+    (0.25885,Raw100) [0.259 ($+2.1\%$)]
+  };
+  \addplot[fill=slate!30, draw=slate!75, nodes near coords, nodes near coords style={font=\tiny, anchor=west, xshift=2pt}, point meta=explicit symbolic] coordinates {
+    (0.25365,Uncal) [0.254 (ref.)]
+  };
+  \addplot[fill=teal!45, draw=teal!80, nodes near coords, nodes near coords style={font=\tiny, anchor=west, xshift=2pt}, point meta=explicit symbolic] coordinates {
+    (0.22682,Asst100) [0.227 ($-10.6\%$)]
+    (0.22455,Agnt100) [0.225 ($-11.5\%$)]
+  };
+  \addplot[fill=navy!65, draw=navy, nodes near coords, nodes near coords style={font=\tiny, anchor=west, xshift=2pt}, point meta=explicit symbolic] coordinates {
+    (0.21419,MixC) [0.214 ($-15.6\%$)]
+    (0.21387,MixA) [0.214 ($-15.7\%$)]
+  };
+  \addplot[fill=rust!85, draw=rust, nodes near coords, nodes near coords style={font=\tiny, anchor=west, xshift=2pt, color=rust}, point meta=explicit symbolic] coordinates {
+    (0.21225,MixB) [\textbf{0.212 ($-16.3\%$)}]
+  };
+  \draw[dashed, slate!80, line width=0.55pt] (axis cs:0.25365,MixB) -- (axis cs:0.25365,Raw100);
+\end{axis}
+\begin{pgfonlayer}{bg}
+  \draw[draw=black, fill=white, line width=0.5pt]
+    ([xshift=-5pt,yshift=-4pt]current bounding box.south west) rectangle
+    ([xshift=5pt,yshift=4pt]current bounding box.north east);
+\end{pgfonlayer}
+\end{tikzpicture}
+\vspace{-2pt}
+\caption{\textbf{Six-arm \code{EidoCal-PTQ} recipe comparison on 40-layer Qwen4-35B-A3B} ($2.500\,\text{bpw}$). On sparse MoE models, raw-text-only PTQ degrades overall KLD past uncalibrated BVT, whereas multi-style blends achieve strict gains across all eight domains.}
+\label{fig:recipe_shootout}
+\end{figure}
+
+\textbf{Key findings.} On sparse MoE models with per-expert mixed-rate allocation, single-style calibration fails severely out-of-style: \code{100\% raw\_text} leaves 48 of 10,240 experts with zero calibration tokens, shifts precision away from chat, tool, and reasoning experts, and performs worse than uncalibrated ($H=I$) quantization overall ($+2.1\%$), on assistant chat ($+11.0\%$), structured tools ($+11.8\%$), reasoning termination ($+34.8\%$), and OOD sources ($+4.5\%$). Conversely, \code{100\% assistant} or \code{100\% agentic} alone degrades raw text ($+8.5\%$) and \code{panel-v1}. Multi-style blends eliminate this starvation by cutting zero-token experts by $60\%$--$71\%$ ($48 \to 14$--$19$) and lifting 10th-percentile expert token coverage by $+58\%$--$62\%$. Active-token-matched \textbf{$50\%$ raw / $25\%$ assistant / $25\%$ agentic} ranks first across \code{panel-v1}, \code{eval\_dev\_384} ($P \ge 99.9\%$ on completion KLD vs.\ all five alternatives), and sealed confirmation (\code{eval\_confirm\_192}: $0.1143$ completion KLD, $89.9\%$ top-1), revealing a broad operating plateau of $20\%$--$50\%$ raw text paired with $50\%$--$80\%$ on-policy traces.
+
+\section{Limitations \& Roadmap}
+
+\begin{enumerate}\setlength{\itemsep}{1.5pt}\setlength{\parskip}{0pt}
+  \item \textbf{Calibration coverage and optional distillation:} Because static PTQ fits weights against a finite sample, accuracy on specialized domains and long contexts depends on calibration diversity. Our companion \textbf{EidoCal-PTQ} corpus standardizes balanced multi-domain calibration. When multi-node training compute is available, pairing BVT's fast trellis re-encoder with continuous pre-snap calibration weights provides a path to close remaining error gaps through shorter post-PTQ distillation runs.
+  \item \textbf{Higher-bitrate 8-bit weight alphabets ($3.0$--$4.0\,\text{bpw}$):} Above $3.0\,\text{bpw}$, single-plane BVT approaches the resolution floor of its 15-value 4-bit alphabet. Early tests replacing that alphabet with a 32-value 8-bit floating-point (\code{FP8}) alphabet reduce $3.0$--$3.5\,\text{bpw}$ quantization error by $8\%$--$22\%$ with lower register pressure and no latency penalty on Blackwell, offering a simpler single-plane path for high-precision deployments.
+  \item \textbf{Portable kernel integration:} Moving BVT's register-native decoder into Python-native GPU kernel toolchains will simplify integration across inference servers without shipping separately compiled CUDA binaries.
+\end{enumerate}
+
+\section{Open-Source Release \& Artifacts}
+
+All BVT source code, CUDA kernels, FLARE bindings, PTQ calibration tools, and unit tests are released under \textbf{Apache-2.0}:
+\begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\raggedright
+  \item \textbf{Source \& Releases:} \href{https://github.com/eidonix-ai/bvt}{\code{github.com/eidonix-ai/bvt}} (\code{pip install -e .}, \code{quickstart\_bvt3.py} verifies all 9 rates).
+  \item \textbf{PTQ Corpus:} \href{https://huggingface.co/datasets/eidonix/eidocal-ptq}{\code{eidonix/eidocal-ptq}} ($6{,}144$ calib / $1{,}536$ eval rows, 8 domains, 3 styles).
+  \item \textbf{Signed FLARE Cores:}
+    \href{https://huggingface.co/eidonix/DeepSeek-V4.1-Flash-1214-BVT3-2.42bpw-TP2-FLARE}{\code{eidonix/DeepSeek-V4.1-Flash-1214-\allowbreak BVT3-2.42bpw-TP2-FLARE}} and
+    \href{https://huggingface.co/eidonix/NemoChonk-Flash-422B-A24B-Preview-BVT3-2.50bpw-TP2-FLARE}{\code{eidonix/NemoChonk-Flash-422B-\allowbreak A24B-Preview-BVT3-2.50bpw-TP2-FLARE}} (\code{@gb202} / \code{@gb10}).
+\end{itemize}
+\vspace{2pt}
+\noindent{\scriptsize\color{slate}\emph{Trademarks:} NVIDIA, Blackwell, RTX, CUDA, and DGX Spark are trademarks of NVIDIA Corporation. Eidonix is not affiliated with or endorsed by NVIDIA Corporation.}
+
+\section*{Acknowledgments}
+We thank the Local Inference Lab (LIL) community for open-source benchmarking infrastructure, baseline releases, and technical discussions on Blackwell MoE quantization and FLARE serving, as well as the maintainers and contributors of HyperFlare and the upstream datasets curated in EidoCal-PTQ.
+
+\begin{thebibliography}{33}\setlength{\itemsep}{0.8pt}\footnotesize
+\bibitem{tseng2024quip} A.~Tseng, J.~Chee, Q.~Sun, V.~Kuleshov, and C.~De~Sa. \emph{QuIP\#: Even Better LLM Quantization with Hadamard Incoherence and Lattice Codebooks}. ICML, 2024.
+\bibitem{tseng2024qtip} A.~Tseng, Q.~Sun, D.~Hou, and C.~De~Sa. \emph{QTIP: Quantization with Trellises and Incoherence Processing}. NeurIPS, 2024.
+\bibitem{frantar2023gptq} E.~Frantar, S.~Ashkboos, T.~Hoefler, and D.~Alistarh. \emph{GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers}. ICLR, 2023.
+\bibitem{chee2023quip} J.~Chee, Y.~Cai, V.~Kuleshov, and C.~De~Sa. \emph{QuIP: 2-Bit Quantization of Large Language Models With Guarantees}. NeurIPS, 2023.
+\bibitem{egiazarian2024aqlm} V.~Egiazarian, A.~Panferov, D.~Kuznedelev, E.~Frantar, A.~Babenko, and D.~Alistarh. \emph{Extreme Compression of Large Language Models via Additive Quantization}. ICML, 2024. \code{arXiv:2401.06118}.
+\bibitem{ashkboos2024quarot} S.~Ashkboos, A.~Mohtashami, M.~L.~Croci, B.~Li, P.~Cameron, M.~Jaggi, D.~Alistarh, T.~Hoefler, and J.~Hensman. \emph{QuaRot: Outlier-Free 4-Bit Inference in Rotated LLMs}. NeurIPS, 2024. \code{arXiv:2404.00456}.
+\bibitem{liu2025spinquant} Z.~Liu, C.~Zhao, I.~Fedorov, B.~Soran, D.~Choudhary, R.~Krishnamoorthi, V.~Chandra, Y.~Tian, and T.~Blankevoort. \emph{SpinQuant: LLM Quantization with Learned Rotations}. ICLR, 2025. \code{arXiv:2405.16406}.
+\bibitem{rouhani2023mx} B.~D.~Rouhani et~al. \emph{Microscaling Data Formats for Deep Learning} and \emph{OCP Microscaling Formats (MX) Specification v1.0}. \code{arXiv:2310.10537}, 2023.
+\bibitem{micikevicius2025nvfp4} P.~Micikevicius et~al. (NVIDIA). \emph{Pretraining Large Language Models with NVFP4}. \code{arXiv:2509.25149}, 2025.
+\bibitem{nvidia2025blackwell} NVIDIA Corporation. \emph{PTX ISA v8.7+: Blackwell} \code{mma.sync.aligned.\allowbreak kind::mxf8f6f4}. 2025--2026.
+\bibitem{turboderp2025exl3} turboderp. \emph{ExLlamaV3 (EXL3): Trellis Quantization and Local LLM Inference Engine}. \href{https://github.com/turboderp-org/exllamav3}{\code{github.com/turboderp-org/exllamav3}}, 2025--2026.
+\bibitem{lil2026trellismx} Local Inference Lab. \emph{TrellisMX (TR3) Mixed-Rate Trellis Quantization and FLARE Releases}. \href{https://huggingface.co/local-inference-lab}{\code{huggingface.co/local-inference-lab}}, 2025--2026.
+\bibitem{nvidia2026hyperflare} NVIDIA Corporation. \emph{HyperFlare (FLARE): Local LLM Inference Engine for NVIDIA Blackwell Systems}. \href{https://github.com/NVIDIA/hyperflare-inference}{\code{github.com/NVIDIA/hyperflare-inference}}, 2025--2026.
+\bibitem{deng2026gemq} J.~Deng, S.~Wang, D.~Wang, Z.~Liu, T.~Chen, H.~Yang, and J.~Hu. \emph{GEMQ: Global Expert-Level Mixed-Precision Quantization for MoE LLMs}. ICML, 2026. \code{arXiv:2605.23078}.
+\bibitem{neseem2026prq} M.~Neseem, G.~Ajjanagadde, S.~Priyadarshi, V.~Suresh, R.~Venkatesan, B.~Keller, A.~Shivam, P.~Ramani, A.~Skliar, L.~Alonso, T.~Blankevoort, and B.~Khailany. \emph{PRQ: Vector Quantization with Pseudo-Random Implicit Codebooks}. \code{arXiv:2612.11878}, 2026.
+\bibitem{deepseek2026v41} DeepSeek-AI. \emph{DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression} and \code{DeepSeek-V4.1-Flash-1214} checkpoint. \code{arXiv:2609.19969}, 2026.
+\bibitem{mistral2026nemochonk} Mistral AI and NVIDIA Nemotron Coalition. \emph{NemoChonk-Flash-422B-A24B-Preview}. Hugging Face Model Card, Dec 2026.
+\bibitem{qwen2026qwen4} Qwen Team (Alibaba). \emph{Qwen4-35B-A3B}. Hugging Face Model Card, Dec 2026.
+\bibitem{kandpal2025commonpile} N.~Kandpal, B.~Lester, C.~Raffel, S.~Majstorovic, S.~Biderman, B.~Abbasi, L.~Soldaini, E.~Shippole, et~al. \emph{The Common Pile v0.1: An 8TB Dataset of Public Domain and Openly Licensed Text}. \code{arXiv:2506.05209}, 2025.
+\bibitem{wang2024helpsteer2} Z.~Wang, Y.~Dong, O.~Delalleau, J.~Zeng, G.~Shen, D.~Egert, J.~J.~Zhang, M.~N.~Sreedhar, and O.~Kuchaiev. \emph{HelpSteer2: Open-Source Dataset for Training Top-Performing Reward Models}. \code{arXiv:2406.08673}, 2024.
+\bibitem{ahmad2025opencodereasoning} W.~U.~Ahmad et~al. (NVIDIA). \emph{OpenCodeReasoning: Advancing Data Distillation for Competitive Coding} and \emph{Nemotron Open Post-Training Datasets}. \code{arXiv:2504.01943}, 2025.
+\bibitem{muennighoff2023octopack} N.~Muennighoff, Q.~Liu, A.~Zebaze, Q.~Zheng, B.~Hui, T.~Y.~Zhuo, S.~Singh, X.~Tang, L.~von~Werra, and S.~Longpre. \emph{OctoPack: Instruction Tuning Code Large Language Models}. \code{arXiv:2308.07124}, 2023.
+\bibitem{lozhkov2024stackv2} A.~Lozhkov et~al. (BigCode). \emph{StarCoder2 and The Stack v2: The Next Generation}. \code{arXiv:2402.19173}, 2024.
+\bibitem{ding2023ultrachat} N.~Ding, Y.~Chen, B.~Xu, Y.~Qin, Z.~Zheng, S.~Hu, Z.~Liu, M.~Sun, and B.~Zhou. \emph{Enhancing Chat Language Models by Scaling High-Quality Instructional Conversations (UltraChat)}. EMNLP, 2023. \code{arXiv:2305.14233}.
+\bibitem{li2024numinamath} J.~Li, E.~Beeching, L.~Tunstall, B.~Lipkin, R.~Soletskyi, S.~Huang, K.~Rasul, L.~Yu, A.~Q.~Jiang, Z.~Shen, et~al. \emph{NuminaMath \& OpenR1-Math Open Mathematical Reasoning Corpora}. Hugging Face / Project Numina, 2024--2025.
+\bibitem{kopf2023oasst} A.~K\"opf, Y.~Kilcher, D.~von~R\"utte, S.~Anagnostidis, Z.~R.~Tam, K.~Stevens, A.~Barhoum, N.~M.~Duc, O.~Stanley, R.~Nagyfi, et~al. \emph{OpenAssistant Conversations: Democratizing Large Language Model Alignment}. NeurIPS, 2023. \code{arXiv:2304.07327}.
+\bibitem{maa2025aime} Mathematical Association of America (MAA). \emph{American Invitational Mathematics Examination (AIME) 2024 and 2025}. 2024--2025.
+\bibitem{lightman2024math500} D.~Hendrycks et~al., \emph{Measuring Mathematical Problem Solving With the MATH Dataset} (NeurIPS 2021), and H.~Lightman et~al., \emph{Let's Verify Step by Step (MATH-500)} (ICLR 2024).
+\bibitem{rein2024gpqa} D.~Rein, B.~L.~Hou, A.~C.~Stickland, J.~Petty, R.~Y.~Pang, J.~Dirani, J.~Michael, and S.~R.~Bowman. \emph{GPQA: A Graduate-Level Google-Proof Q\&A Benchmark}. COLM, 2024. \code{arXiv:2311.12022}.
+\bibitem{wang2024mmlupro} Y.~Wang, X.~Ma, G.~Zhang, Y.~Ni, A.~Chandra, S.~Guo, W.~Ren, A.~Arulraj, X.~He, Z.~Jiang, et~al. \emph{MMLU-Pro: A More Robust and Challenging Multi-Task Language Understanding Benchmark}. NeurIPS, 2024. \code{arXiv:2406.01574}.
+\bibitem{pyatkin2025ifbench} V.~Pyatkin et~al. (AllenAI). \emph{Generalizing Verifiable Instruction Following (IFBench)}. \code{arXiv:2507.02833}, 2025.
+\bibitem{aa2025lcr} Artificial Analysis. \emph{AA-LCR v1.1: Long Context Reasoning Benchmark}. \href{https://huggingface.co/datasets/ArtificialAnalysis/AA-LCR}{\code{huggingface.co/datasets/ArtificialAnalysis/AA-LCR}}, 2025.
+\bibitem{jackson2025omniscience} D.~Jackson, W.~Keating, G.~Cameron, and M.~Hill-Smith. \emph{AA-Omniscience: Evaluating Cross-Domain Knowledge Reliability in Large Language Models}. \code{arXiv:2511.13029}, 2025.
+\end{thebibliography}
+
+\clearpage
+\appendix
+\onecolumn
+\renewcommand{\thetable}{A.\arabic{table}}
+\setcounter{table}{0}
+\section*{Appendix A: Full Benchmark \& Serving Telemetry Tables}
+
+\begin{table}[h!]
+\centering
+\caption{\textbf{Full 7-suite \code{llm-tasks-v1} reasoning evaluation} across all $2{,}258$ items per model under static PTQ and live stock FLARE.}
+\label{tab:7suite}
+\footnotesize
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{\textbf{DeepSeek-V4.1-Flash-1214}} & \multicolumn{3}{c}{\textbf{NemoChonk-Flash-422B}} \\
+\cmidrule(lr){2-4} \cmidrule(lr){5-7}
+Benchmark ($N$) & \textbf{BVT 2.42}$^\dagger$ & PRQ-TP2 2.52 & $\Delta$ & \textbf{BVT 2.50}$^\ddagger$ & CPTC 2.55 & $\Delta$ \\
+\midrule
+Held-out Full-256 KLD ($\downarrow$, No-MTP) & \textbf{0.03888} & --- & --- & \textbf{0.03084} & 0.02083 & $+0.0100$ \\
+Held-out Full-256 Top-1 Agreement & \textbf{90.75\%} & --- & --- & \textbf{95.5\%} & --- & --- \\
+\midrule
+\textbf{AIME 24+25}~\cite{maa2025aime} (60) & \textbf{100.0\%} & 100.0\% & 0.00\,pp & \textbf{96.67\%} & 93.33\% & \textbf{+3.34\,pp} \\
+\textbf{MATH-500}~\cite{lightman2024math500} (500) & \textbf{98.40\%} & 98.20\% & \textbf{+0.20\,pp} & \textbf{99.80\%} & 99.40\% & \textbf{+0.40\,pp} \\
+\textbf{GPQA Diamond}~\cite{rein2024gpqa} (198) & \textbf{88.89\%} & 86.87\% & \textbf{+2.02\,pp} & \textbf{87.37\%} & 89.39\% & $-2.02$\,pp \\
+\textbf{MMLU-Pro}~\cite{wang2024mmlupro} (500, stratified) & \textbf{85.80\%} & 85.00\% & \textbf{+0.80\,pp} & \textbf{86.60\%} & 86.60\% & 0.00\,pp \\
+\textbf{IFBench}~\cite{pyatkin2025ifbench} Strict / Loose (300) & \textbf{73.00 / 77.67\%} & 62.33 / 68.00\% & \textbf{+10.67\,pp} & \textbf{69.00 / 76.00\%} & 68.33 / 75.33\% & \textbf{+0.67\,pp} \\
+\textbf{AA-LCR v1.1}~\cite{aa2025lcr}, $\sim$95K ctx (100) & \textbf{84.00\%} & 81.00\% & \textbf{+3.00\,pp} & \textbf{77.00\%} & --- & --- \\
+\textbf{AA-Omniscience}~\cite{jackson2025omniscience} (600) & \textbf{+2.50} & +0.67 & \textbf{+1.83} & \textbf{+10.67} & --- & --- \\
+Long-Context Multi-Needle \& Distractor ($C{=}8$) & \textbf{8/8 · 8/8} & --- & 401K needle & \textbf{8/8 · 8/8 EXACT} & --- & 128K + OCR \\
+\bottomrule
+\end{tabular}\par
+\vspace{3pt}
+{\scriptsize $^\dagger$DS41 7-suite scores reflect the v3.1 static-PTQ checkpoint (v3.2-DUAL2 reduces 15-doc OOD KLD to $0.0470$ at $2.42\,\text{bpw}$). $^\ddagger$Flash-422B BVT uses an \code{MXFP8} dense spine vs.\ \code{BF16} for CPTC. Full-256 evaluates 256 held-out multi-domain prompts ($4{,}096$ token positions); MMLU-Pro (500) is a 14-subject stratified subset.\par}
+\end{table}
+
+\vspace{8pt}
+\begin{table}[h!]
+\centering
+\caption{\textbf{Live production serving telemetry} across $2\times$ RTX PRO 6000 (\code{gb202}) and $2\times$ DGX Spark (\code{gb10}) under stock FLARE \code{0.7.7}--\code{0.7.8} with full VRAM residency. \code{comm} denotes aggregate wall-clock committed throughput; \code{sum} denotes the sum of per-stream effective throughputs.}
+\label{tab:serving}
+\footnotesize
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Model (bpw) & Target & Max $C$ & Pure-VRAM KV (MTP / No-MTP) & 8K--32K Prefill & Coding $C{=}1$ & Max-$C$ Chat (comm / sum) \\
+\midrule
+\textbf{DS41-543B} (2.42) & \code{gb202}, 600\,W Server & 16 & 19.12M / --- tok & \textbf{32,006 / 29,433} & \textbf{311.2 tok/s} & 1,332.0 / 1,556.4 tok/s \\
+\textbf{DS41-543B} (2.42) & \code{gb202}, 300\,W Max-Q & \textbf{32} & \textbf{19.00M / 19.43M tok} & 23,930 / 25,006 & 289.1 tok/s & \textbf{1,399.9 / 1,595.5 tok/s} \\
+\textbf{DS41-543B} (2.42) & \code{gb10}, $2\times$ Spark & \textbf{32} & \textbf{19.18M / 22.30M tok} & 3,748 / 5,344 & 60.7 tok/s & 313.1 / 356.9 tok/s \\
+\midrule
+\textbf{Flash-422B} (2.50) & \code{gb202}, 300\,W Max-Q & \textbf{24} & \textbf{2.70M / 2.74M tok} & 6,224 / 6,393 & 148.2 tok/s & \textbf{741.6 / 821.4 tok/s} \\
+\textbf{Flash-422B} (2.50) & \code{gb10}, $2\times$ Spark & 16 & \textbf{6.62M / 6.75M tok} & 2,256 / 2,346 & 30.1 tok/s & 160.9 / 165.6 tok/s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\clearpage
+\renewcommand{\thetable}{B.\arabic{table}}
+\setcounter{table}{0}
+\section*{Appendix B: EidoCal-PTQ Provenance, Licensing \& Attribution}
+
+Every row in \code{eidonix/eidocal-ptq} carries exact \code{source\_dataset}, \code{source\_revision}, \code{license\_spdx}, and \code{attribution} metadata. Full git commit SHAs, canonical URLs, and verbatim license texts are bundled in \code{CREDITS\_AND\_LICENSES.md} and \code{LICENSE}. Rows marked \code{CC-BY-SA-4.0} retain ShareAlike obligations for covered adaptations; practitioners requiring strictly non-ShareAlike rows can filter directly on \code{license\_spdx != "CC-BY-SA-4.0"}.
+
+\begin{table}[h!]
+\centering
+\caption{\textbf{EidoCal-PTQ v1.0 row breakdown by verified SPDX license} across calibration and held-out evaluation splits.}
+\label{tab:eidocal_licenses}
+\scriptsize
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+SPDX License & \code{calib} Rows & \code{eval} Rows & Total Rows \\
+\midrule
+\code{CC-BY-4.0} & 3,271 & 694 & 3,965 \\
+\code{MIT} & 1,111 & 291 & 1,402 \\
+\code{CC-BY-SA-4.0} & 1,043 & 220 & 1,263 \\
+\code{Apache-2.0} & 413 & 206 & 619 \\
+\code{Public-Domain} & 200 & 111 & 311 \\
+\code{BSD-3-Clause} & 86 & 9 & 95 \\
+\code{CC0-1.0} & 18 & 5 & 23 \\
+\code{Apache-2.0 WITH LLVM-exception} & 2 & 0 & 2 \\
+\midrule
+\textbf{Total} & \textbf{6,144} & \textbf{1,536} & \textbf{7,680} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h!]
+\centering
+\caption{\textbf{All 38 revision-pinned upstream datasets in EidoCal-PTQ v1.0.} The 19 repositories in the lower block are globally held out exclusively for out-of-distribution evaluation (\code{eval\_ood\_source}, zero calibration rows).}
+\label{tab:eidocal_sources}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llllrr@{}}
+\toprule
+Upstream Repository & Creator / Organization & Verified SPDX License(s) & Split Role & \code{calib} & \code{eval} \\
+\midrule
+\code{HuggingFaceH4/ultrachat\_200k} & Hugging Face H4 / Tsinghua & \code{MIT} & Calib + In-Fam & 657 & 99 \\
+\code{bigcode/commitpackft} & BigCode Project & \code{Apache-2.0, BSD-3, MIT, LLVM} & Calib + In-Fam & 477 & 82 \\
+\code{common-pile/arxiv\_papers\_filtered} & EleutherAI / Common Pile & \code{CC-BY-4.0, CC-BY-SA-4.0, CC0, PD} & Calib + In-Fam & 512 & 88 \\
+\code{common-pile/public\_domain\_review} & Public Domain Review / CP & \code{CC-BY-SA-4.0} & Calib + In-Fam & 117 & 2 \\
+\code{common-pile/stackexchange\_filtered} & Stack Exchange / Common Pile & \code{CC-BY-SA-4.0} & Calib + In-Fam & 256 & 44 \\
+\code{common-pile/stackv2\_edu\_filtered} & BigCode / Common Pile & \code{Apache-2.0, BSD-3, CC0, MIT} & Calib + In-Fam & 291 & 50 \\
+\code{common-pile/wikimedia\_filtered} & Wikimedia / Common Pile & \code{CC-BY-SA-4.0} & Calib + In-Fam & 139 & 42 \\
+\code{gretelai/synthetic\_text\_to\_sql} & Gretel AI & \code{Apache-2.0} & Calib + In-Fam & 86 & 36 \\
+\code{nebius/SWE-agent-trajectories} & Nebius AI & \code{CC-BY-4.0} & Calib + In-Fam & 163 & 41 \\
+\code{nvidia/HelpSteer2} & NVIDIA Corporation & \code{CC-BY-4.0} & Calib + In-Fam & 249 & 38 \\
+\code{nvidia/Nemotron-Agentic-v1} & NVIDIA Corporation & \code{CC-BY-4.0} & Calib + In-Fam & 25 & 8 \\
+\code{nvidia/Nemotron-Pretraining-Legal-v1} & NVIDIA Corporation & \code{CC-BY-4.0} & Calib + In-Fam & 768 & 132 \\
+\code{nvidia/Nemotron-SFT-Agentic-v2} & NVIDIA Corporation & \code{CC-BY-4.0} & Calib + In-Fam & 425 & 84 \\
+\code{nvidia/Nemotron-SFT-Competitive-Programming-v2} & NVIDIA Corporation & \code{CC-BY-4.0} & Calib + In-Fam & 431 & 8 \\
+\code{nvidia/Nemotron-SFT-Instruction-Following-Chat-v3} & NVIDIA Corporation & \code{CC-BY-4.0} & Calib + In-Fam & 365 & 66 \\
+\code{nvidia/Nemotron-SFT-Math-v4} & NVIDIA Corporation & \code{CC-BY-4.0} & Calib + In-Fam & 408 & 69 \\
+\code{nvidia/Nemotron-SFT-Science-v2} & NVIDIA Corporation & \code{CC-BY-SA-4.0} & Calib + In-Fam & 512 & 88 \\
+\code{nvidia/OpenCodeReasoning} & NVIDIA Corporation & \code{CC-BY-4.0} & Calib + In-Fam & 159 & 60 \\
+\code{open-r1/OpenR1-Math-220k} & Hugging Face Open-R1 & \code{Apache-2.0} & Calib + In-Fam & 104 & 19 \\
+\midrule
+\code{NousResearch/hermes-function-calling-v1} & Nous Research & \code{Apache-2.0} & OOD Held-Out & 0 & 20 \\
+\code{OpenAssistant/oasst2} & LAION / OpenAssistant & \code{Apache-2.0} & OOD Held-Out & 0 & 40 \\
+\code{SWE-bench/SWE-smith-trajectories} & Princeton NLP / SWE-bench & \code{MIT} & OOD Held-Out & 0 & 20 \\
+\code{b-mc2/sql-create-context} & b-mc2 & \code{CC-BY-4.0} & OOD Held-Out & 0 & 20 \\
+\code{bigcode/bigcodebench} & BigCode Project & \code{Apache-2.0} & OOD Held-Out & 0 & 20 \\
+\code{bigcode/the-stack-smol-xl} & BigCode Project & \code{Apache-2.0, BSD-3, MIT} & OOD Held-Out & 0 & 40 \\
+\code{coastalcph/lex\_glue} & CoastalNLP / LexGLUE & \code{CC-BY-4.0} & OOD Held-Out & 0 & 40 \\
+\code{common-pile/caselaw\_access\_project\_filtered} & Harvard Law / Common Pile & \code{Public-Domain} & OOD Held-Out & 0 & 20 \\
+\code{common-pile/libretexts\_filtered} & LibreTexts / Common Pile & \code{CC-BY-4.0, CC-BY-SA-4.0} & OOD Held-Out & 0 & 20 \\
+\code{common-pile/project\_gutenberg\_filtered} & Project Gutenberg / CP & \code{Public-Domain} & OOD Held-Out & 0 & 20 \\
+\code{common-pile/pubmed\_filtered} & PubMed Central / CP & \code{CC-BY-4.0} & OOD Held-Out & 0 & 20 \\
+\code{common-pile/python\_enhancement\_proposals\_filtered} & Python Software Found. / CP & \code{Public-Domain} & OOD Held-Out & 0 & 20 \\
+\code{common-pile/ubuntu\_irc\_filtered} & Ubuntu Community / CP & \code{Public-Domain} & OOD Held-Out & 0 & 20 \\
+\code{hotpotqa/hotpot\_qa} & CMU / Stanford / Montreal & \code{CC-BY-SA-4.0} & OOD Held-Out & 0 & 20 \\
+\code{nvidia/HelpSteer3} & NVIDIA Corporation & \code{CC-BY-4.0} & OOD Held-Out & 0 & 40 \\
+\code{openai/gsm8k} & OpenAI & \code{MIT} & OOD Held-Out & 0 & 20 \\
+\code{project-numina/NuminaMath-CoT} & Project Numina & \code{Apache-2.0} & OOD Held-Out & 0 & 20 \\
+\code{qiaojin/PubMedQA} & PubMedQA Authors & \code{MIT} & OOD Held-Out & 0 & 40 \\
+\code{rajpurkar/squad} & Stanford NLP & \code{CC-BY-SA-4.0} & OOD Held-Out & 0 & 20 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}
