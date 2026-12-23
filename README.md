@@ -1,8 +1,8 @@
-# BVT — Blackwell Vernier Trellis
+# BVT — Block-Scaled Vernier Trellis
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**BVT (Blackwell Vernier Trellis)** is a hardware-co-designed sub-4-bit MoE weight quantizer and CUDA C++ inference kernel suite for NVIDIA Blackwell GPUs (`sm_120a` RTX PRO 6000 / GB202 and `sm_121a` DGX Spark / GB10).
+**BVT (Block-Scaled Vernier Trellis)** is a hardware-co-designed mixed-rate MoE weight quantizer and CUDA C++ inference kernel suite targeting block-scaled tensor cores on NVIDIA Blackwell GPUs (`sm_120a` and `sm_121a`).
 
 `BVT v3.1` is the zero-shared-memory, single-plane (`1× e2m1`) circular trellis core of the BVT family — designed to decode directly into Blackwell `mxf8f6f4` (`e4m3 × e2m1`) tensor-core fragments inside warp registers with **0 bytes of SMEM lookup tables** and **0 register spills** across all 22 kernels. *(The Vernier dual-plane `W_hi + 2⁻² W_lo` superposition for high-sensitivity `4.00 bpw` experts returns in `v3.2`; see [docs/ROADMAP_V32.md](docs/ROADMAP_V32.md).)*
 
@@ -45,7 +45,7 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
 | `src/trellis_residual/bvt_v3_cuda.py` | `nvcc` JIT wrapper, `(N16, K128)` super-block packer, benchmark harness |
 | `src/flare_bvt_v3_moe/` | FLARE MoE runtime bindings & 3-stage decode megakernel |
 | `flare_patch/` | `hyperflare-recipes` integration patch & shard extractor |
-| `scripts/encode_bvt_v31_coupled_ldlq.py` | Multi-GPU PTQ encoder for frontier MoEs (40L×384E, 36L×512E) |
+| `scripts/encode_bvt_v31_coupled_ldlq.py` | Multi-GPU PTQ encoder for large sparse MoE models |
 | `examples/quickstart_bvt3.py` | 1-command encode/decode verification across all 8 bitrates |
 | `docs/BVT_V31_PTQ_NOTES.md` | PTQ methodology, negative results, and PDL barrier notes |
 | `docs/ROADMAP_V32.md` | `BVT v3.2` roadmap (`R400_DUAL2` Vernier dual-plane, `half2` Viterbi, CuTeDSL) |
@@ -56,6 +56,8 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
 - `eidonix/DeepSeek-V4.1-Flash-1214-BVT3-2.42bpw-TP2-FLARE` (`@gb202`, `@gb10`)
 - `eidonix/NemoChonk-Flash-422B-A24B-Preview-BVT3-2.50bpw-TP2-FLARE` (`@gb202`, `@gb10`)
 
-## License
+## License & Trademarks
 
 Licensed under the **Apache License, Version 2.0**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+*NVIDIA, Blackwell, CUDA, and DGX Spark are trademarks of NVIDIA Corporation. Eidonix is not affiliated with or endorsed by NVIDIA Corporation.*
