@@ -9,7 +9,7 @@ This document summarizes the post-training quantization (PTQ) and statistical ca
 
 ## 1. Quick Context: What `BVT v3.1` Is Doing Under the Hood
 
-- **Zero-SMEM Blackwell-native circular Viterbi trellis (`sm_120a` / `sm_121a`):** `0 B` SMEM LUT, `0` `LDS`, `0` `POPC`, `0` `SHFL`, `0` `.bss`, `0` register spills (`22/22` kernels).
+- **Register-native circular Viterbi trellis (`sm_120a` / `sm_121a`):** `0 B` SMEM LUT, `0` `LDS`, `0` `POPC`, `0` `SHFL`, `0` `.bss`, `0` register spills (`22/22` kernels).
 - **100% `1× e2m1` with constant `sfb = 127`:** No `SFB` scale loads; FP16 per-row scales apply once in the epilogue.
 - **4 weights/step Korobov-Weyl `1-IMAD + 3-PRMT` decode (~2.5 ops/w):** Pre-permuted directly into Blackwell `m16n8k32` B-fragment lane order (each lane owns one 32-weight circular tile across `K=128`).
 - **Per-expert mixed bitrates (`0 B` pad, 64B-aligned superblocks):** `1.75 / 2.00 / 2.25 / 2.50 / 2.75 / 3.00 / 3.50 / 4.00 bpw`.

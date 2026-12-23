@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "bvt"
 version = "3.1.0"
-description = "BVT (Blackwell Vernier Trellis): Zero-SMEM sub-4-bit MoE quantization and CUDA kernels for NVIDIA Blackwell (sm_120a / sm_121a)"
+description = "BVT (Block-Scaled Vernier Trellis): Mixed-rate register-native MoE quantization and CUDA kernels for block-scaled GPU tensor cores"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
