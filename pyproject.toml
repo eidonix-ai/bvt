@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bvt"
-version = "3.2.0.dev0"
+version = "3.2.0"
 description = "BVT (Block-Scaled Vernier Trellis): Mixed-rate register-native MoE quantization and CUDA kernels for block-scaled GPU tensor cores"
 readme = "README.md"
 license = { text = "Apache-2.0" }
