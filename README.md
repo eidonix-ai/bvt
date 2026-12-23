@@ -18,13 +18,16 @@
 ## Quick Start
 
 ```bash
-# 1. Verify bit-exact encode/pack/unpack across all 8 rates (CPU or GPU)
+# 1. Install editable (or pinned from GitHub: pip install git+https://github.com/eidonix-ai/bvt.git@v3.1.0)
+pip install -e .
+
+# 2. Verify bit-exact encode/pack/unpack across all 8 rates (CPU or GPU)
 python3 examples/quickstart_bvt3.py
 
-# 2. Run standalone test suite
+# 3. Run standalone test suite
 PYTHONPATH=. pytest -v tests/test_bvt_v3_package.py
 
-# 3. Compile libbvt_v3.so for Blackwell (sm_120a or sm_121a)
+# 4. Compile libbvt_v3.so for Blackwell (sm_120a or sm_121a)
 nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
   --ptxas-options=-v,-warn-spills \
   -gencode=arch=compute_120a,code=sm_120a \

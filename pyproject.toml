@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bvt"
+version = "3.1.0"
+description = "BVT (Blackwell Vernier Trellis): Zero-SMEM sub-4-bit MoE quantization and CUDA kernels for NVIDIA Blackwell (sm_120a / sm_121a)"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+authors = [{ name = "Derek Yates (Eidonix)" }]
+dependencies = [
+    "numpy>=1.24",
+    "torch>=2.4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.urls]
+Homepage = "https://github.com/eidonix-ai/bvt"
+Repository = "https://github.com/eidonix-ai/bvt"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["trellis_residual*", "flare_bvt_v3_moe*", "flare_bvt_v32_moe*"]
+
+[tool.setuptools.package-data]
+trellis_residual = ["cuda/*.cu", "cuda/*.cuh"]
