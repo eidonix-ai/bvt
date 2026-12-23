@@ -1,0 +1,232 @@
+diff --git a/hyperflare_recipes/components/moe.py b/hyperflare_recipes/components/moe.py
+index 33c78b14..8a8afc6e 100644
+--- a/hyperflare_recipes/components/moe.py
++++ b/hyperflare_recipes/components/moe.py
+@@ -134,6 +134,11 @@ def _p8_state_supports_skip_zero_scatter(variant, state) -> bool:
+ 
+ def record_routed_expert_tensors(experts) -> None:
+     """Classify b12x routed-expert weight and CSF scale payloads as numeric checkpoint data."""
++    from hyperflare_recipes.components.bvt_v3_moe import BVTv3MoEWeights, record_bvt_v3_expert_tensors
++
++    if isinstance(experts, BVTv3MoEWeights):
++        record_bvt_v3_expert_tensors(experts)
++        return
+     impl = getattr(experts, "_impl", experts)
+     if impl is None:
+         return
+@@ -494,8 +499,11 @@ class PreparedRoutedExperts:
+         # offloaded NVFP4 scales execute through the shared tiered staging runtime.
+         # Unpickling, as compiler workers do with a forward's metadata, creates the
+         # instance without arguments.
++        from hyperflare_recipes.components.bvt_v3_moe import BVTv3MoEWeights, PreparedBVTv3MoE
+         from hyperflare_recipes.components.moe_sm103 import Sm103Experts, Sm103RoutedExperts
+ 
++        if isinstance(experts, BVTv3MoEWeights):
++            return PreparedBVTv3MoE(source, experts, *args, **kwargs)
+         if isinstance(experts, Sm103Experts):
+             return Sm103RoutedExperts(source, experts, *args, **kwargs)
+         if getattr(experts, "_is_offloaded_layer_scales", False):
+diff --git a/hyperflare_recipes/recipes/deepseek41/bootstrap.py b/hyperflare_recipes/recipes/deepseek41/bootstrap.py
+index 75ae69de..1b65f5fe 100644
+--- a/hyperflare_recipes/recipes/deepseek41/bootstrap.py
++++ b/hyperflare_recipes/recipes/deepseek41/bootstrap.py
+@@ -2520,6 +2520,12 @@ def prepare_rank(snapshot, config, *, rank, group, progress=None, core_storage=N
+     from hyperflare_recipes.components.tiered_moe_offload import TieredMoeAttachment
+     from .exl3 import is_exl3_quantization
+     from .trellismx import resolve_trellismx_source, trellismx_predictor_model_tag
++    import os as _bvt_os
++    _bvt_dir = getattr(config, "bvt_experts_dir", None) or _bvt_os.environ.get("BVT_V3_EXPERTS_DIR")
++    if _bvt_dir:
++        from hyperflare_recipes.components.bvt_v3_moe import detect_bvt_v3_shard_dir, prepare as prepare_bvt_v31
++        if detect_bvt_v3_shard_dir(_bvt_dir):
++            prepare_bvt_v31(config.kernel_cache)
+ 
+     is_exl3 = config.is_exl3
+     if not is_exl3:
+diff --git a/hyperflare_recipes/recipes/deepseek41/decoder.py b/hyperflare_recipes/recipes/deepseek41/decoder.py
+index 99dcb7ad..4369481f 100644
+--- a/hyperflare_recipes/recipes/deepseek41/decoder.py
++++ b/hyperflare_recipes/recipes/deepseek41/decoder.py
+@@ -60,6 +60,9 @@ from hyperflare_recipes.components.ds41_mxfp4_megakernel import (
+     PreparedDS41Mxfp4Megakernel,
+     link_cute_megakernel_post_norm_layers as _link_cute_megakernel_post_norm_layers,
+ )
++from hyperflare_recipes.components.ds41_custom_moe_megakernel import (
++    PreparedDS41CustomMoELayerMegakernel,
++)
+ from hyperflare_recipes.components.ds41_trellismx_megakernel import (
+     PreparedDS41TrellisMXLayerMegakernel,
+ )
+@@ -3740,10 +3743,31 @@ class PreparedLayer:
+                 max_rows=_mega_max_rows,
+             )
+         )
++        _mega_fits_custom_layer = (
++            _mega_enabled
++            and not _mega_fits_full_layer
++            and not _mega_fits_trellis_layer
++            and bool(decode_pol.cute_megakernel_full_layer)
++            and boundary is None
++            and mode != "draft"
++            and PreparedDS41CustomMoELayerMegakernel.fits(
++                s.ffn_hc.normalized,
++                weights,
++                top_k=s.router.ids.shape[1],
++                score_func=text["scoring_func"],
++                renormalize=text["norm_topk_prob"],
++                swiglu_limit=text["swiglu_limit"],
++                world_size=shard.world_size,
++                allreduce_peer_ptrs=push_v2_peer_ptrs,
++                enabled=True,
++                max_rows=_mega_max_rows,
++            )
++        )
+         _mega_fits_ffn = (
+             _mega_enabled
+             and not _mega_fits_full_layer
+             and not _mega_fits_trellis_layer
++            and not _mega_fits_custom_layer
+             and PreparedDS41Mxfp4Megakernel.fits(
+                 s.ffn_hc.normalized,
+                 weights.experts,
+@@ -3968,7 +3992,7 @@ class PreparedLayer:
+             pin_small_qproj=bool(decode_pol.pin_small_qproj and mode != "prefill"),
+             pin_mid_qkv_norm=bool(decode_pol.pin_mid_qkv_norm and mode != "prefill"),
+             a16_qkv=bool(decode_pol.a16_qkv),
+-            external_tail=bool(_mega_fits_full_layer or _mega_fits_trellis_layer),
++            external_tail=bool(_mega_fits_full_layer or _mega_fits_trellis_layer or _mega_fits_custom_layer),
+         )
+         if self.split_mhc and hasattr(self.attention, "projections") and "qkv_a" in self.attention.projections:
+             if self.attention_hc is not None:
+@@ -5472,6 +5496,45 @@ class PreparedLayer:
+                 self.shared = None
+                 self.concurrent_shared = None
+                 self.mlp_reduce = None
++            elif _mega_fits_custom_layer:
++                self.attention_reduce = None
++                self.router_projection = None
++                self.router = None
++                self.experts = PreparedRoutedExperts(
++                    s.ffn_hc.normalized,
++                    weights.experts.routed,
++                    s.router.ids,
++                    s.router.weights,
++                    s.routed,
++                    session=session,
++                    name=name + ".experts",
++                    workspace=workspace,
++                    router_plan=None,
++                    reserve_sms=0 if reserve_sms is None else reserve_sms,
++                )
++                self.cute_megakernel = PreparedDS41CustomMoELayerMegakernel(
++                    s.ffn_hc.normalized,
++                    weights,
++                    routed_experts=self.experts,
++                    session=session,
++                    top_k=s.router.ids.shape[1],
++                    routed_scaling_factor=text["routed_scaling_factor"],
++                    swiglu_limit=text["swiglu_limit"],
++                    has_image_mask=(self.image_mask is not None),
++                    has_valid_tokens=self.has_valid_tokens,
++                    rank=getattr(shard, "rank", 0),
++                    world_size=shard.world_size,
++                    allreduce_peer_ptrs=push_v2_peer_ptrs,
++                    norm_eps=text["rms_norm_eps"],
++                    hc_eps=text["hc_eps"],
++                    score_func=text["scoring_func"],
++                    use_pdl=True,
++                )
++                self.cute_megakernel_full_layer = True
++                self.ffn_hc = None
++                self.shared = None
++                self.concurrent_shared = None
++                self.mlp_reduce = None
+             else:
+                 if use_ffn_fused_mhc:
+                     self.attention_reduce = None
+diff --git a/hyperflare_recipes/recipes/deepseek41/weights.py b/hyperflare_recipes/recipes/deepseek41/weights.py
+index 3c8bb8b9..50ff93c6 100644
+--- a/hyperflare_recipes/recipes/deepseek41/weights.py
++++ b/hyperflare_recipes/recipes/deepseek41/weights.py
+@@ -815,6 +815,14 @@ class DeepSeekWeightLoader(BlockFP8WeightLoader):
+                     device=self.device,
+                     logical_loader=lambda: self.load_logical_experts(expert_prefixes, interval),
+                 )
++        elif not draft and (getattr(self, "bvt_experts_dir", None) or __import__("os").environ.get("BVT_V3_EXPERTS_DIR")):
++            import os as _bvt_os
++            from hyperflare_recipes.components.bvt_v3_moe import detect_bvt_v3_shard_dir, load_bvt_v3_layer_from_dir
++            _bvt_dir = getattr(self, "bvt_experts_dir", None) or _bvt_os.environ.get("BVT_V3_EXPERTS_DIR")
++            if detect_bvt_v3_shard_dir(_bvt_dir):
++                experts = load_bvt_v3_layer_from_dir(_bvt_dir, layer, shard.rank, self.device)
++            else:
++                raise ValueError(f"BVT_V3_EXPERTS_DIR={_bvt_dir!r} does not contain valid BVT v3.1 shards")
+         else:
+             # Single-slab (non-canonical) shared extents pack uncompressed 4-tensor slabs
+             # and therefore bypass CSF scale compression; canonical LCM resident sharing
+diff --git a/hyperflare_recipes/recipes/mistral5/bootstrap.py b/hyperflare_recipes/recipes/mistral5/bootstrap.py
+index b3234c2e..b5a79fc7 100644
+--- a/hyperflare_recipes/recipes/mistral5/bootstrap.py
++++ b/hyperflare_recipes/recipes/mistral5/bootstrap.py
+@@ -1987,21 +1987,30 @@ def prepare_rank(
+             include_vision=not config.language_model_only,
+         )
+ 
+-    with phase(progress, "Load model weights"), transient_storage_context(core_storage):
+-        weights = Mistral5Weights.load(
+-            manifest,
+-            device,
+-            shard=shard,
+-            include_mtp=config.mtp,
+-            prepare_b12x_moe=True,
+-            draft_head_quantization=config.draft_head_quantization,
+-            progress=progress,
+-        )
++    import os as _bvt_os
++    _bvt_dir = getattr(config, "bvt_experts_dir", None) or _bvt_os.environ.get("BVT_V3_EXPERTS_DIR")
++    if _bvt_dir:
++        from hyperflare_recipes.components.bvt_v3_moe import detect_bvt_v3_shard_dir, prepare as prepare_bvt_v31
++        if detect_bvt_v3_shard_dir(_bvt_dir):
++            prepare_bvt_v31(config.kernel_cache)
++
++    with phase(progress, "Load model weights"):
++        with transient_storage_context(core_storage):
++            weights = Mistral5Weights.load(
++                manifest,
++                device,
++                shard=shard,
++                include_mtp=config.mtp,
++                prepare_b12x_moe=True,
++                draft_head_quantization=config.draft_head_quantization,
++                progress=progress,
++            )
++        torch.cuda.empty_cache()
+         if config.language_model_only:
+             vision_weights = None
+         else:
+             vision_spec = PixtralVisionSpec.from_config(snapshot / "params.json")
+-            with DirectWeightLoader(
++            with transient_storage_context(core_storage), DirectWeightLoader(
+                 manifest,
+                 device,
+                 prefixes=VISION_WEIGHT_PREFIXES,
+diff --git a/hyperflare_recipes/recipes/mistral5/weights.py b/hyperflare_recipes/recipes/mistral5/weights.py
+index 2eac2dff..3efd1da7 100644
+--- a/hyperflare_recipes/recipes/mistral5/weights.py
++++ b/hyperflare_recipes/recipes/mistral5/weights.py
+@@ -840,8 +840,15 @@ class Mistral5WeightLoader(DirectWeightLoader):
+         prepare_b12x: bool = True,
+         temporary: bool = False,
+     ) -> PreparedExperts | RoutedMXFP4Weights:
+-        """Load packed MXFP4 routed experts sharded along ``expert_hidden_dim / tp``."""
++        """Load packed MXFP4 (or BVT v3.1 when BVT_V3_EXPERTS_DIR is set) routed experts."""
+         self._require_open()
++        import os as _bvt_os
++        _bvt_dir = getattr(self, "bvt_experts_dir", None) or _bvt_os.environ.get("BVT_V3_EXPERTS_DIR")
++        if _bvt_dir and not prefix.startswith("mtp"):
++            from hyperflare_recipes.components.bvt_v3_moe import detect_bvt_v3_shard_dir, load_bvt_v3_layer_from_dir
++            if detect_bvt_v3_shard_dir(_bvt_dir):
++                _layer_idx = int(prefix.split(".")[1])
++                return load_bvt_v3_layer_from_dir(_bvt_dir, _layer_idx, self.shard.rank, self.device)
+         moe_cfg = self.config.moe
+         ids = tuple(range(moe_cfg.num_experts)) if expert_ids is None else tuple(expert_ids)
+         if not ids:

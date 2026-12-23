@@ -1,0 +1,6 @@
+BVT v3 (Blackwell Vector Trellis)
+Copyright 2026 Derek Yates (Eidonix)
+
+This product includes software developed by Derek Yates (Eidonix / yatesdr)
+for Blackwell-native (sm_120a / sm_121a) zero-SMEM circular Viterbi trellis
+quantization, PTQ calibration, and FLARE MoE inference.
