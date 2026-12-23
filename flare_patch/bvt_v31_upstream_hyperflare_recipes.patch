@@ -157,7 +157,7 @@ index 3c8bb8b9..50ff93c6 100644
 +            from hyperflare_recipes.components.bvt_v3_moe import detect_bvt_v3_shard_dir, load_bvt_v3_layer_from_dir
 +            _bvt_dir = getattr(self, "bvt_experts_dir", None) or _bvt_os.environ.get("BVT_V3_EXPERTS_DIR")
 +            if detect_bvt_v3_shard_dir(_bvt_dir):
-+                experts = load_bvt_v3_layer_from_dir(_bvt_dir, layer, shard.rank, self.device)
++                experts = load_bvt_v3_layer_from_dir(_bvt_dir, layer, rank=shard.rank, device=self.device)
 +            else:
 +                raise ValueError(f"BVT_V3_EXPERTS_DIR={_bvt_dir!r} does not contain valid BVT v3.1 shards")
          else:
@@ -226,7 +226,7 @@ index 2eac2dff..3efd1da7 100644
 +            from hyperflare_recipes.components.bvt_v3_moe import detect_bvt_v3_shard_dir, load_bvt_v3_layer_from_dir
 +            if detect_bvt_v3_shard_dir(_bvt_dir):
 +                _layer_idx = int(prefix.split(".")[1])
-+                return load_bvt_v3_layer_from_dir(_bvt_dir, _layer_idx, self.shard.rank, self.device)
++                return load_bvt_v3_layer_from_dir(_bvt_dir, _layer_idx, rank=self.shard.rank, device=self.device)
          moe_cfg = self.config.moe
          ids = tuple(range(moe_cfg.num_experts)) if expert_ids is None else tuple(expert_ids)
          if not ids:

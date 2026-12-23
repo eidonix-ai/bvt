@@ -41,7 +41,7 @@ import torch
 import torch.multiprocessing as mp
 import torch.nn.functional as F
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
@@ -1007,8 +1007,9 @@ def encode_single_layer_tp2(
                 w2c = (wc * wc).unsqueeze(-1)
                 num_b += float((y_pre_c * y_ref_c * w2c).sum(dtype=torch.float64).item())
                 den_b += float((y_pre_c * y_pre_c * w2c).sum(dtype=torch.float64).item())
-            reg_b = 0.10 if act_source != "real_layer_bank" else 0.05
-            lo_b, hi_b = (0.90, 1.10) if act_source != "real_layer_bank" else (0.70, 1.35)
+            is_real_bank = act_source.startswith("real_layer_bank")
+            reg_b = 0.05 if is_real_bank else 0.10
+            lo_b, hi_b = (0.70, 1.35) if is_real_bank else (0.90, 1.10)
             beta_e = float(np.clip((num_b + reg_b * den_b) / ((1.0 + reg_b) * den_b + 1e-12), lo_b, hi_b)) if den_b > 1e-12 else 1.0
             for tp_r in (0, 1):
                 r_w2_scales[tp_r][e] = (r_w2_scales[tp_r][e].astype(np.float32) * beta_e).astype(np.float16)

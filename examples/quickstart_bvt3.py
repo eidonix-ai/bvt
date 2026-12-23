@@ -11,10 +11,11 @@ import numpy as np
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+SRC_DIR = ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
 
-from src.trellis_residual.bvt_v3 import (
+from trellis_residual.bvt_v3 import (
     BVT3_RATE_SPECS,
     encode_bvt3_matrix,
     unpack_tile_words_to_f32_np,

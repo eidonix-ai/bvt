@@ -8,10 +8,10 @@
 
 ## Design Summary
 
-- **Zero-SMEM register decode (`1 IMAD + 2 PRMT`):** Maps each `L`-bit trellis window (`L ∈ [12, 16]`) to 4 signed `e2m1` nibbles using a 32-bit Korobov-Weyl hash and a 16-entry Gaussian-shaped magnitude palette pinned in two constant registers (`0 B` SMEM LUT, `0` `LDS`, `0` `SHFL`, `0` `POPC`).
+- **Zero-SMEM register decode (`2 IMAD + 2 PRMT`):** Maps each `L`-bit trellis window (`L ∈ [12, 16]`) to 4 signed `e2m1` nibbles using a 32-bit Korobov-Weyl hash (`IMAD`), two `PRMT.B32` gathers from a 16-entry Gaussian-shaped magnitude palette pinned in two constant registers, and a sign-scatter `IMAD` (`0 B` SMEM LUT, `0` `LDS`, `0` `SHFL`, `0` `POPC`).
 - **32-weight circular lane tiles:** Weights are pre-permuted offline into Blackwell `m16n8k32` B-fragment order so each warp lane owns one self-contained 32-weight circular trellis tile across `K = 128`.
 - **8 mixed bitrates, zero padding:** `1.75 / 2.00 / 2.25 / 2.50 / 2.75 / 3.00 / 3.50 / 4.00 bpw` packed into 64B-aligned `(N=16, K=128)` super-blocks (`0 B` pad, `0%` mixed-rate bandwidth penalty).
-- **W4A8 + low-M FP16:** Uses fused FP16 activations at low batch (`M = 1..8`, including a 3-stage `DS41-LAYER-MEGA` decode path with pre-fused `W2_rot = H512 @ W2`) and native `mxf8f6f4` (`e4m3 × e2m1`, constant `sfb = 127` + FP16 per-row scale `s0`) at `M >= 16`.
+- **W4A8 execution (`mxf8f6f4` + low-route decode):** Runs direct-indexed decode kernels at low route counts (`R = M · top_k <= 24`, including pre-fused `W2_rot = H512 @ W2` for DS41) and native `mxf8f6f4` (`e4m3 × e2m1`, constant `sfb = 127` + FP16 per-row scale `s0`) at `R > 24`. *(Uniform `W4A8` alignment across all regimes lands in `v3.2`.)*
 - **Pure-PTQ calibration:** GPU all-state circular Viterbi + Block-32 LDLQ, activation-aware `W1/W2` bit allocation, `eff_rank`-adaptive Hessian damping, and coupled `W2` compensation (`0` QAD steps required).
 - **QAD-ready tooling:** Includes the native `0`-spill CUDA circular Viterbi re-encoder (`k_bvt3_viterbi_encode_blk32`), continuous pre-snap `W_ldlq` warm-start export (`--save-w-ldlq-dir`, bit-exact Step-0 parity without Voronoi dead-zone), and documented changed-sub-block flip hysteresis (`τ = 0.05`) for downstream QAD loops.
 

@@ -156,7 +156,7 @@ def prepare(kernel_cache: Any = None, *, cu_path: Path | str | None = None) -> c
         raise RuntimeError("BVT v3.1 CUDA extension requires a Blackwell CUDA GPU")
     major, minor = torch.cuda.get_device_capability()
     resolved_cu = resolve_kernels_cu_path(cu_path)
-    if kernel_cache is not None and hasattr(kernel_cache, "root"):
+    if kernel_cache is not None and not isinstance(kernel_cache, (str, Path)) and hasattr(kernel_cache, "root"):
         cache_dir = Path(kernel_cache.root) / "bvt_v3_moe"
     elif kernel_cache is not None and isinstance(kernel_cache, (str, Path)):
         cache_dir = Path(kernel_cache) / "bvt_v3_moe"
