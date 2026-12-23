@@ -39,7 +39,7 @@ import torch
 import torch.multiprocessing as mp
 import torch.nn.functional as F
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
@@ -57,6 +57,7 @@ from src.trellis_residual.bvt_v32 import (
     K32_PERM,
     QMMA_LANE128_TO_H128,
     encode_bvt32_matrix,
+    fuse_w2_h512_left,
     fwht128_torch,
     fwht512_torch,
     permute_h128_to_lane128,
@@ -385,9 +386,17 @@ def compute_eff_rank_adaptive_damp(
 
 
 def _unpack_d2_nk32(d2_packed_nk: torch.Tensor) -> torch.Tensor:
-    """Unpack `[N, K//128]` packed 2-bit delta2 -> `[N, K//32]` uint8 in `{0,1,2,3}`."""
+    """Unpack `[N, K//128]` packed 2-bit delta2 -> `[N, K//32]` uint8 in `{0,1,2,3}` (`[n_k128, 4_ks]`)."""
     N, n_k128 = d2_packed_nk.shape
     return torch.stack([(d2_packed_nk >> (2 * ks)) & 3 for ks in range(4)], dim=-1).reshape(N, n_k128 * 4).to(torch.uint8)
+
+
+def _d2_nk32_to_lane128_mult(delta2_nk32: torch.Tensor, dev: torch.device) -> torch.Tensor:
+    """Broadcast `[N, K//32]` (`[N, K//128, 4_ks]`) delta2 -> `[N, K]` in `lane128` (`[n_k128, 4_t, 4_ks, 8_j]`) order."""
+    N, n_k32 = delta2_nk32.shape
+    n_k128 = n_k32 // 4
+    d2_f = torch.exp2(delta2_nk32.to(device=dev, dtype=torch.float32)).reshape(N, n_k128, 1, 4, 1)
+    return d2_f.expand(N, n_k128, 4, 4, 8).reshape(N, n_k128 * 128)
 
 
 @torch.no_grad()
@@ -400,6 +409,7 @@ def recover_bvt32_w_ldlq_exact(
     rate_id: int,
     *,
     gain_total: float = 1.0,
+    fuse_w2_h512: bool = False,
     bisect_steps: int = 6,
     boundary_backoff: float = 0.96,
     max_resid_abs: float = 4.0,
@@ -408,10 +418,11 @@ def recover_bvt32_w_ldlq_exact(
     dev = W_target.device
     M, K = W_target.shape
     rs_f32 = rs_final_fp16.to(device=dev, dtype=torch.float16).float().clamp(min=1e-6)
-    d2_mult = torch.exp2(delta2_nk32.to(device=dev, dtype=torch.float32)).repeat_interleave(32, dim=1)
+    d2_mult = _d2_nk32_to_lane128_mult(delta2_nk32, dev)
     eff_scale = rs_f32[:, None] * d2_mult
 
-    W_enc = permute_h128_to_lane128(fwht128_torch(W_target.float()))
+    W_work = fuse_w2_h512_left(W_target.float()) if fuse_w2_h512 else W_target.float()
+    W_enc = permute_h128_to_lane128(fwht128_torch(W_work))
     x_0 = (W_enc * float(gain_total)) / eff_scale.clamp(min=1e-12)
     q_cal = Q_eff_lane.to(device=dev, dtype=torch.float32)
 
@@ -439,7 +450,8 @@ def recover_bvt32_w_ldlq_exact(
             step_b = torch.linalg.lstsq(H_reg, G[:, c0:c1].T).solution.T
         r_ldlq[:, c0:c1] = (-step_b).clamp(-max_resid_abs, max_resid_abs)
 
-    W_hat_cal = fwht128_torch(unpermute_lane128_to_h128(q_cal * eff_scale)).to(torch.bfloat16)
+    W_hat_work = fwht128_torch(unpermute_lane128_to_h128(q_cal * eff_scale))
+    W_hat_cal = (fuse_w2_h512_left(W_hat_work) if fuse_w2_h512 else W_hat_work).to(torch.bfloat16)
     h_unit = torch.ones((32,), device=dev, dtype=torch.float32)
     is_dual = BVT32_RATE_SPECS[int(rate_id)].is_dual2
 
@@ -453,8 +465,10 @@ def recover_bvt32_w_ldlq_exact(
 
     def _eval_alpha(alpha_blk: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         a_exp = alpha_blk.repeat_interleave(32, dim=1)
-        w_cand = fwht128_torch(unpermute_lane128_to_h128((q_cal + a_exp * r_ldlq) * eff_scale)).to(torch.bfloat16)
-        v_cand = permute_h128_to_lane128(fwht128_torch(w_cand.float())) / eff_scale.clamp(min=1e-12)
+        w_cand_work = fwht128_torch(unpermute_lane128_to_h128((q_cal + a_exp * r_ldlq) * eff_scale))
+        w_cand = (fuse_w2_h512_left(w_cand_work) if fuse_w2_h512 else w_cand_work).to(torch.bfloat16)
+        w_cand_in = fuse_w2_h512_left(w_cand.float()) if fuse_w2_h512 else w_cand.float()
+        v_cand = permute_h128_to_lane128(fwht128_torch(w_cand_in)) / eff_scale.clamp(min=1e-12)
         q_chk = _quant_check(v_cand.reshape(-1, 32))
         ok = (q_chk.reshape(M, n_blk32, 32) == q_cal.reshape(M, n_blk32, 32)).all(dim=2)
         return w_cand, ok
@@ -866,7 +880,7 @@ def encode_single_layer_tp2_v32(
             d2_mats += 1
             if w_ldlq_enabled:
                 d2_u8 = _unpack_d2_nk32(enc1["d2_packed_nk"])
-                d2_m = torch.exp2(d2_u8.to(device=device, dtype=torch.float32)).repeat_interleave(32, dim=1)
+                d2_m = _d2_nk32_to_lane128_mult(d2_u8, device)
                 w1_q_r_pair.append((enc1["Q_eff"].to(device) / d2_m).to(torch.float16).cpu())
                 w1_d2_r_pair.append(d2_u8.cpu())
             w1_wnse_num += float((w1_hat - w1_r).pow(2).sum(dtype=torch.float64).item())
@@ -894,7 +908,7 @@ def encode_single_layer_tp2_v32(
                 enc2 = res2["enc_chosen"]
                 if w_ldlq_enabled:
                     d2_u8 = _unpack_d2_nk32(enc2["d2_packed_nk"])
-                    d2_m = torch.exp2(d2_u8.to(device=device, dtype=torch.float32)).repeat_interleave(32, dim=1)
+                    d2_m = _d2_nk32_to_lane128_mult(d2_u8, device)
                     w2_q_r_pair.append((enc2["Q_eff"].to(device) / d2_m).to(torch.float16).cpu())
                     w2_d2_r_pair.append(d2_u8.cpu())
                     w2_tgt_r_pair.append((res2["D_star"] if res2["accepted"] else w2_r).to(torch.bfloat16).cpu())
@@ -932,7 +946,7 @@ def encode_single_layer_tp2_v32(
                 )
                 if w_ldlq_enabled:
                     d2_u8 = _unpack_d2_nk32(enc2["d2_packed_nk"])
-                    d2_m = torch.exp2(d2_u8.to(device=device, dtype=torch.float32)).repeat_interleave(32, dim=1)
+                    d2_m = _d2_nk32_to_lane128_mult(d2_u8, device)
                     w2_q_r_pair.append((enc2["Q_eff"].to(device) / d2_m).to(torch.float16).cpu())
                     w2_d2_r_pair.append(d2_u8.cpu())
                     w2_tgt_r_pair.append(w2_r.to(torch.bfloat16).cpu())
@@ -1089,7 +1103,7 @@ def encode_single_layer_tp2_v32(
         down_hat_out = torch.empty_like(down_ldlq)
         gate_rs_out = torch.empty((n_exp, cfg.inter_full), dtype=torch.float16, device="cpu")
         up_rs_out = torch.empty((n_exp, cfg.inter_full), dtype=torch.float16, device="cpu")
-        down_rs_out = torch.empty((n_exp, cfg.hidden_in), dtype=torch.float16, device="cpu")
+        down_rs_out = torch.empty((n_exp, 2, cfg.hidden_in), dtype=torch.float16, device="cpu")
         gate_d2_out = torch.empty((n_exp, cfg.inter_full, cfg.hidden_in // 32), dtype=torch.uint8, device="cpu")
         up_d2_out = torch.empty((n_exp, cfg.inter_full, cfg.hidden_in // 32), dtype=torch.uint8, device="cpu")
         down_d2_out = torch.empty((n_exp, cfg.hidden_in, cfg.inter_full // 32), dtype=torch.uint8, device="cpu")
@@ -1124,14 +1138,13 @@ def encode_single_layer_tp2_v32(
                     w2_q_cache_ldlq[e][tp_r].to(device),
                     rs2_e, d2_2,
                     w2_h_cache_ldlq[e][tp_r].to(device),
-                    rid2, gain_total=beta_e * b_e,
+                    rid2, gain_total=beta_e * b_e, fuse_w2_h512=cfg.fuse_w2_h512,
                 )
                 total_mm += st2["mismatches"]
                 down_ldlq[e, :, i0:i1] = w2_l.cpu()
                 down_hat_out[e, :, i0:i1] = w2_h.cpu()
                 down_d2_out[e, :, i0 // 32 : i1 // 32] = d2_2.cpu()
-                if tp_r == 0:
-                    down_rs_out[e] = rs2_e.cpu()
+                down_rs_out[e, tp_r] = rs2_e.cpu()
         w_ldlq_path = save_w_ldlq_dir / f"layer_{layer_idx:02d}_w_ldlq.pt"
         torch.save(
             {
@@ -1481,7 +1494,7 @@ def main() -> None:
     ap.add_argument("--damp-down", type=float, default=0.05)
     ap.add_argument("--beta-clip", default="0.92,1.08")
     ap.add_argument("--joint-gain-damp", type=float, default=0.05)
-    ap.add_argument("--eff-rank-adaptive-damp", action="store_true", default=True)
+    ap.add_argument("--eff-rank-adaptive-damp", action=argparse.BooleanOptionalAction, default=True)
     ap.add_argument("--save-w-ldlq-dir", type=Path, default=None)
     ap.add_argument("--scale-iters", type=int, default=2)
     ap.add_argument("--n-syn-tokens", type=int, default=8192)
@@ -1543,17 +1556,28 @@ def main() -> None:
         rc_all = None
         if eb_imp is None and args.route_counts_path and args.route_counts_path.is_file():
             rc_all = torch.load(args.route_counts_path, map_location="cpu", weights_only=True).numpy().astype(np.float64)
+        alloc_csv_map: Optional[Dict[Tuple[int, int], float]] = None
+        if eb_imp is None and rc_all is None and args.alloc_csv and args.alloc_csv.is_file():
+            alloc_csv_map = {}
+            with args.alloc_csv.open("r", encoding="utf-8") as f:
+                for row in csv.DictReader(f):
+                    alloc_csv_map[(int(row["layer"]), int(row["expert"]))] = float(row["imp_score"])
 
         all_imp = []
         for li in cfg.moe_layers:
             slot = cfg.moe_layers.index(li)
             if eb_imp is not None:
-                e_imp = eb_imp[slot]
+                e_imp = eb_imp[slot].copy()
             elif rc_all is not None:
-                e_imp = rc_all[slot]
+                e_imp = rc_all[slot].copy()
+            elif alloc_csv_map is not None:
+                e_imp = np.array([alloc_csv_map.get((li, e), 1e-4) for e in range(cfg.num_experts)], dtype=np.float64)
             else:
                 e_imp = np.ones((cfg.num_experts,), dtype=np.float64)
             e_imp = np.maximum(e_imp, np.mean(e_imp) * 0.05 + 1e-12)
+            # Normalize per layer before applying layer_sens so raw route counts never double-skew layers.
+            if rc_all is not None and layer_sens:
+                e_imp = e_imp / max(float(np.mean(e_imp)), 1e-12)
             all_imp.append(e_imp * layer_sens.get(li, 1.0))
         flat_imp = np.concatenate(all_imp, axis=0)
         w1_all, w2_all, astat = solve_bvt32_rate_allocation(

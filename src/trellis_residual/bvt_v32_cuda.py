@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional, Sequence
 import numpy as np
 import torch
 
-from src.trellis_residual.bvt_v32 import (
+from .bvt_v32 import (
     BVT32_RATE_SPECS,
     RATE_DUAL2,
     RATE_ID_MAP,
@@ -88,26 +88,42 @@ def load_bvt32_lib(
     if not so_path:
         eff_arch = arch or (detect_cuda_arch() if torch.cuda.is_available() else "sm_120a")
         cu_src = Path(__file__).resolve().parent / "cuda" / "bvt_v32_kernels.cu"
-        h = hashlib.sha256(cu_src.read_bytes()).hexdigest()[:12]
+        compile_flags = [
+            "-O3", "-std=c++17", "-shared", "-Xcompiler", "-fPIC",
+            "--ptxas-options=-v,-warn-spills",
+            "-DCCCL_DISABLE_CTK_COMPATIBILITY_CHECK",
+            f"-gencode=arch=compute_{eff_arch.replace('sm_', '')},code={eff_arch}",
+        ]
+        hasher = hashlib.sha256()
+        hasher.update(cu_src.read_bytes())
+        hasher.update(("\n".join(compile_flags)).encode("utf-8"))
+        h = hasher.hexdigest()[:12]
         out_dir = Path(build_dir or os.environ.get("BVT_V32_BUILD_DIR", "/tmp/bvt_v32_build"))
         out_dir.mkdir(parents=True, exist_ok=True)
         so_file = out_dir / f"libbvt_v32_{eff_arch}_{h}.so"
         if not so_file.exists():
-            import shutil, site
-            nvcc = shutil.which("nvcc")
+            import shutil
+            nvcc = None
+            cuda_home = os.environ.get("CUDA_HOME", "")
+            if cuda_home and os.path.isfile(os.path.join(cuda_home, "bin", "nvcc")):
+                nvcc = os.path.join(cuda_home, "bin", "nvcc")
             if nvcc is None:
-                for sp in site.getsitepackages():
+                for sp in sys.path:
                     cand = os.path.join(sp, "nvidia", "cu13", "bin", "nvcc")
                     if os.path.isfile(cand):
                         nvcc = cand
                         break
-            cmd = [
-                nvcc or "nvcc", "-O3", "-std=c++17", "-shared", "-Xcompiler", "-fPIC",
-                "--use_fast_math", "--ptxas-options=-v,-warn-spills",
-                f"-gencode=arch=compute_{eff_arch.replace('sm_', '')},code={eff_arch}",
-            ]
+            if nvcc is None:
+                nvcc = shutil.which("nvcc")
+            if nvcc is None and os.path.isfile("/usr/local/cuda/bin/nvcc"):
+                nvcc = "/usr/local/cuda/bin/nvcc"
+            cmd = [nvcc or "nvcc", *compile_flags]
             for inc in _find_cccl_includes():
                 cmd.extend(["-I", inc])
+            if nvcc and "nvidia/cu13/bin/nvcc" in nvcc:
+                cu13_inc = str(Path(nvcc).resolve().parents[1] / "include")
+                if os.path.isdir(cu13_inc):
+                    cmd.extend(["-I", cu13_inc])
             cmd.extend([str(cu_src), "-o", str(so_file)])
             res = subprocess.run(cmd, capture_output=True, text=True)
             if res.returncode != 0:

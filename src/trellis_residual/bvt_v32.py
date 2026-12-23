@@ -115,7 +115,7 @@ def detect_cuda_arch() -> str:
     if not torch.cuda.is_available():
         return "sm_120a"
     major, minor = torch.cuda.get_device_capability()
-    if major >= 12:
+    if major >= 10:
         return f"sm_{major}{minor}a"
     return f"sm_{major}{minor}"
 
@@ -129,7 +129,7 @@ def fwht128_torch(x: torch.Tensor) -> torch.Tensor:
     orig = x.shape
     D = orig[-1]
     assert D % 128 == 0, f"Expected last dim % 128 == 0, got {D}"
-    y = x.reshape(-1, D // 128, 128).contiguous()
+    y = x.float().reshape(-1, D // 128, 128).contiguous()
     for step in (1, 2, 4, 8, 16, 32, 64):
         y = y.reshape(-1, 128 // (2 * step), 2, step)
         a = y[:, :, 0, :]
@@ -143,7 +143,7 @@ def fwht512_torch(x: torch.Tensor) -> torch.Tensor:
     orig = x.shape
     D = orig[-1]
     assert D % 512 == 0, f"Expected last dim % 512 == 0, got {D}"
-    y = x.reshape(-1, D // 512, 512).contiguous()
+    y = x.float().reshape(-1, D // 512, 512).contiguous()
     for step in (1, 2, 4, 8, 16, 32, 64, 128, 256):
         y = y.reshape(-1, 512 // (2 * step), 2, step)
         a = y[:, :, 0, :]
@@ -261,7 +261,7 @@ def _try_get_cuda_enc_lib() -> Any:
     if not _CUDA_ENC_TRIED:
         _CUDA_ENC_TRIED = True
         try:
-            from src.trellis_residual.bvt_v32_cuda import load_bvt32_lib
+            from .bvt_v32_cuda import load_bvt32_lib
             _CUDA_ENC_LIB = load_bvt32_lib()
         except Exception:
             _CUDA_ENC_LIB = None
@@ -349,16 +349,24 @@ def quant_blk32_viterbi_exact_v32(
     dev = target.device
     rid = int(rate_id)
 
+    # Normalize diagonal Hessian weights into [0, 1] so Viterbi costs never overflow FP32 or collide with DP sentinels.
+    hd_safe = h_diag.detach().float().clamp(min=0.0)
+    hd_max = hd_safe.amax()
+    if torch.isfinite(hd_max) and float(hd_max.item()) > 0.0:
+        hd_safe = hd_safe / hd_max
+    else:
+        hd_safe = torch.ones_like(hd_safe)
+
     if rid == RATE_DUAL2:
         mult = _d2_packed_to_mult32(d2_packed, N_rows, dev)
         q_hi, u_hi = quant_blk32_viterbi_exact_v32(
-            target, h_diag, 1, d2_packed=d2_packed, return_u_steps=return_u_steps,
+            target, hd_safe, 1, d2_packed=d2_packed, return_u_steps=return_u_steps,
             row_chunk=row_chunk, use_cuda_kernel=use_cuda_kernel,
         )
         # Residual in target-space scaled by 4.0 so k_bvt32_viterbi_encode_blk32 divides by 2^d2 -> exact 4*(target/2^d2 - q_hi)!
         res_tgt = 4.0 * (target - q_hi * mult)
         q_lo, u_lo = quant_blk32_viterbi_exact_v32(
-            res_tgt, h_diag, 1, d2_packed=d2_packed, return_u_steps=return_u_steps,
+            res_tgt, hd_safe, 1, d2_packed=d2_packed, return_u_steps=return_u_steps,
             row_chunk=row_chunk, use_cuda_kernel=use_cuda_kernel,
         )
         q_tot = q_hi + 0.25 * q_lo
@@ -369,7 +377,7 @@ def quant_blk32_viterbi_exact_v32(
         lib = _try_get_cuda_enc_lib()
         if lib is not None:
             tgt_c = target.contiguous().float()
-            hd_c = h_diag.contiguous().float()
+            hd_c = hd_safe.contiguous().float()
             d2_c = None if d2_packed is None else d2_packed.contiguous().to(torch.uint8)
             q_out = torch.empty((N_rows, 32), device=dev, dtype=torch.float32)
             u_out = torch.empty((N_rows, 8), device=dev, dtype=torch.int64) if return_u_steps else None
@@ -409,7 +417,7 @@ def quant_blk32_viterbi_exact_v32(
     tbl = rt["tbl"]
     V_mat = rt["V_mat"]
     V2_mat = rt["V2_mat"]
-    hd_row = (h_diag.unsqueeze(0) * (mult * mult)).reshape(N_rows, 8, 4)
+    hd_row = (hd_safe.unsqueeze(0) * (mult * mult)).reshape(N_rows, 8, 4)
     ar_s = torch.arange(S, device=dev)
 
     q_out = torch.empty((N_rows, 8, 4), device=dev, dtype=torch.float32)
@@ -422,7 +430,7 @@ def quant_blk32_viterbi_exact_v32(
         hd = hd_row[r0 : r0 + eff_chunk]
         C = xc.shape[0]
         ar_c = torch.arange(C, device=dev)
-        dp = torch.full((C, S, S), 1e18, device=dev, dtype=torch.float32)
+        dp = torch.full((C, S, S), 1e30, device=dev, dtype=torch.float32)
         dp[:, ar_s, ar_s] = 0.0
         best_par = torch.empty((8, C, S, S), device=dev, dtype=torch.int16)
         best_prev = torch.empty((8, C, S, S), device=dev, dtype=torch.int16)
@@ -567,6 +575,7 @@ def encode_bvt32_matrix(
     # delta2=0 gives 0.5x finer resolution for quiet k32 blocks, and delta2=2,3 give 2x,4x for spikes!
     init_mult = 0.5 if enable_delta2 else 1.0
     row_scale = (rms * sp.g_nom * init_mult).to(torch.float16).float().clamp(min=1e-6)
+    min_safe_s0: Optional[torch.Tensor] = None
     if enable_delta2:
         # Ensure extreme outlier rows never overflow delta2=3 (max level 6.0 * 8 = 48.0 * s0)
         row_max = W_enc.abs().amax(dim=1)
@@ -617,6 +626,8 @@ def encode_bvt32_matrix(
             s_opt = (num / den).clamp(min=1e-6)
             s_opt = torch.where(den < 1e-10, row_scale, s_opt)
             row_scale = s_opt.to(torch.float16).float().clamp(min=1e-6)
+            if min_safe_s0 is not None:
+                row_scale = torch.maximum(row_scale, min_safe_s0).clamp(min=1e-6)
 
     if verify_e2m1 and not sp.is_dual2:
         chk = verify_exact_e2m1_bvt32(Q_raw_best)

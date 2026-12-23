@@ -1,7 +1,7 @@
 # BVT v3.2 Engineering Roadmap
 
 **Status:** Active development (December 2026)  
-**Goal:** Push **`BVT v3`** rate-distortion quality even further at `2.42–2.50 bpw` while preserving Blackwell `sm_120a`/`sm_121a` zero-SMEM speed (`1 IMAD + 2 PRMT` pure-int register decode, pre-fused `H512`, low-M FP16 decode, fused `DS41-LAYER-MEGA`, and `0 B` spills).
+**Goal:** Push **`BVT v3`** rate-distortion quality even further at `2.42–2.50 bpw` while preserving Blackwell `sm_120a`/`sm_121a` zero-SMEM speed (`2 IMAD + 2 PRMT` pure-int register decode, pre-fused `H512`, Uniform `W4A8` low-route decode for `R <= 24`, fused `DS41-LAYER-MEGA`, and `24/24` `0 B`-spill kernels).
 
 ---
 
@@ -28,5 +28,5 @@
 
 ## 5. Upstream Ecosystem Integration
 
-- **CuTeDSL unpacker wrapper:** Port the ~40-line `1 IMAD + 2 PRMT` `BVT v3` lane unpacker into a CuTeDSL inline-PTX device helper for seamless integration into CuTeDSL Blackwell kernel libraries (`b12x`).
+- **CuTeDSL unpacker wrapper:** Port the ~40-line `2 IMAD + 2 PRMT` `BVT v3` lane unpacker into a CuTeDSL inline-PTX device helper for seamless integration into CuTeDSL Blackwell kernel libraries (`b12x`).
 - **FLARE serving flags (`C=16..32`):** Preserve all `40×` `PreFFN`/`PostFFN` + `DS41-LAYER-MEGA` graph fusions and export with `--speculative-token-capacity 128 --speculative-graph-budget 64` for high-concurrency speculative coding workloads.

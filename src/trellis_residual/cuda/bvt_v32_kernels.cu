@@ -7,7 +7,8 @@
 //   + Feature 2: Hybrid `R400_DUAL2` (RATE=8: 2x R200_S32 dual-plane, shift=2,
 //                4.00 bpw payload + 0.0625 bpw shared delta2, 0 extra scale bits,
 //                sfb_lo = 125 + delta2 -> exact 0.25x in same FP32 accumulator!)
-//   + Feature 3: Baked-in PDL barrier fixes, all 22 kernels, 0 spills, 0 .bss!
+//   + Feature 3: Baked-in PDL barrier fixes, Uniform W4A8 across all regimes
+//                (inline MXFP8 in dec_w2), all 24 kernels, 0 spills, 0 .bss!
 // Targets: sm_120a (RTX PRO 6000) & sm_121a (DGX Spark GB10)
 // =============================================================================
 // Rate Menu (`rate_id 0..8`, exact 64B-aligned `32 * B` code bytes per (N16, K128) SB
@@ -23,6 +24,7 @@
 //   8: BVT32_400_DUAL2 (B=32, 4.00 + 0.0625 bpw, 1024 B/SB, 2x R200_S32, shift=2)
 // =============================================================================
 
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -64,7 +66,7 @@
 namespace bvt_v32 {
 
 // =============================================================================
-// 1. Compile-Time Constants & Zero-SMEM Korobov-Weyl 1-IMAD + 2-PRMT Hash
+// 1. Compile-Time Constants & Zero-SMEM Korobov-Weyl 2-IMAD + 2-PRMT Hash
 // =============================================================================
 
 static constexpr int kNumRates   = 9;
@@ -542,7 +544,7 @@ B32_DEV B32_FINL void b32_pow2_ceil_ue8m0(float max_abs, uint8_t& ue8m0, float& 
     if (exp < 1u) exp = 1u;
     if (exp > 254u) exp = 254u;
     ue8m0 = static_cast<uint8_t>(exp);
-    inv_scale = __uint_as_float((254u - exp) << 23);
+    inv_scale = (exp == 254u) ? __uint_as_float(0x00400000u) : __uint_as_float((254u - exp) << 23);
 }
 
 B32_DEV B32_FINL float b32_ue8m0_to_f32(uint32_t e) {
@@ -989,7 +991,7 @@ B32_GLOBAL B32_LB(128, 4) void k_bvt32_unpack_device(
 }
 
 // =============================================================================
-// 4. REGIME 0 (M = 1..8): 6 CTAs/SM Zero-SMEM Decode + 2-bit delta2 + R400_DUAL2
+// 4. REGIME 0 (R <= 24): 6 CTAs/SM Zero-SMEM Uniform W4A8 Decode + delta2 + R400_DUAL2
 // =============================================================================
 
 template <int RATE>
@@ -1001,8 +1003,6 @@ B32_DEV B32_FINL void bvt32_dec_k128_loop_r(
     constexpr int kSb = kRateB[RATE] * 32;
     const uint32_t p0_n0 = b32_pin_r(kPal0LoN0, lane);
     const uint32_t p1_n0 = b32_pin_r(kPal1LoN0, lane);
-    const half2 q25 = __floats2half2_rn(0.25f, 0.25f);
-    (void)q25;
     #pragma unroll 1
     for (int k128 = k_start; k128 < n_k128; k128 += k_step) {
         const uint8_t* sbp = base_sb + static_cast<int64_t>(k128) * kSb;
@@ -1027,18 +1027,18 @@ B32_DEV B32_FINL void bvt32_dec_k128_loop_r(
                 const float sc1 = b32_delta2_mult_f32((d1 >> (2 * ks)) & 3u);
 
                 b32_e2m1x8_to_f16x2x4(bvt32_unpack_seq_nib8_pinned_r<1>(c0h[ks], p0_n0, p1_n0), w0, w1, w2, w3);
-                half2 h0 = __hfma2(w3, x3, __hfma2(w2, x2, __hfma2(w1, x1, __hmul2(w0, x0))));
+                float2 fh0 = __half22float2(__hfma2(w3, x3, __hfma2(w2, x2, __hfma2(w1, x1, __hmul2(w0, x0)))));
+                acc0 = fmaf(fh0.x + fh0.y, sc0, acc0);
                 b32_e2m1x8_to_f16x2x4(bvt32_unpack_seq_nib8_pinned_r<1>(c0l[ks], p0_n0, p1_n0), w0, w1, w2, w3);
-                half2 l0 = __hfma2(w3, x3, __hfma2(w2, x2, __hfma2(w1, x1, __hmul2(w0, x0))));
-                float2 f0 = __half22float2(__hfma2(q25, l0, h0));
-                acc0 = fmaf(f0.x + f0.y, sc0, acc0);
+                float2 fl0 = __half22float2(__hfma2(w3, x3, __hfma2(w2, x2, __hfma2(w1, x1, __hmul2(w0, x0)))));
+                acc0 = fmaf(fl0.x + fl0.y, 0.25f * sc0, acc0);
 
                 b32_e2m1x8_to_f16x2x4(bvt32_unpack_seq_nib8_pinned_r<1>(c1h[ks], p0_n0, p1_n0), w0, w1, w2, w3);
-                half2 h1 = __hfma2(w3, x3, __hfma2(w2, x2, __hfma2(w1, x1, __hmul2(w0, x0))));
+                float2 fh1 = __half22float2(__hfma2(w3, x3, __hfma2(w2, x2, __hfma2(w1, x1, __hmul2(w0, x0)))));
+                acc1 = fmaf(fh1.x + fh1.y, sc1, acc1);
                 b32_e2m1x8_to_f16x2x4(bvt32_unpack_seq_nib8_pinned_r<1>(c1l[ks], p0_n0, p1_n0), w0, w1, w2, w3);
-                half2 l1 = __hfma2(w3, x3, __hfma2(w2, x2, __hfma2(w1, x1, __hmul2(w0, x0))));
-                float2 f1 = __half22float2(__hfma2(q25, l1, h1));
-                acc1 = fmaf(f1.x + f1.y, sc1, acc1);
+                float2 fl1 = __half22float2(__hfma2(w3, x3, __hfma2(w2, x2, __hfma2(w1, x1, __hmul2(w0, x0)))));
+                acc1 = fmaf(fl1.x + fl1.y, 0.25f * sc1, acc1);
             }
         } else {
             uint32_t c0[4], c1[4];
@@ -1126,14 +1126,14 @@ B32_GLOBAL B32_LB(128, 6) void k_bvt32_dec_w1_fused_silu(
     float acc0 = 0.0f, acc1 = 0.0f;
     switch (rate) {
         case 0: bvt32_dec_k128_loop_r<0>(base_sb, base_d2, s_x_h2, k_half, 2, n_k128, lane, acc0, acc1); break;
-        case 1: bvt32_dec_k128_loop_r<1>(base_sb, base_d2, s_x_h2, k_half, 2, n_k128, lane, acc0, acc1); break;
         case 2: bvt32_dec_k128_loop_r<2>(base_sb, base_d2, s_x_h2, k_half, 2, n_k128, lane, acc0, acc1); break;
         case 3: bvt32_dec_k128_loop_r<3>(base_sb, base_d2, s_x_h2, k_half, 2, n_k128, lane, acc0, acc1); break;
         case 4: bvt32_dec_k128_loop_r<4>(base_sb, base_d2, s_x_h2, k_half, 2, n_k128, lane, acc0, acc1); break;
         case 5: bvt32_dec_k128_loop_r<5>(base_sb, base_d2, s_x_h2, k_half, 2, n_k128, lane, acc0, acc1); break;
         case 6: bvt32_dec_k128_loop_r<6>(base_sb, base_d2, s_x_h2, k_half, 2, n_k128, lane, acc0, acc1); break;
         case 7: bvt32_dec_k128_loop_r<7>(base_sb, base_d2, s_x_h2, k_half, 2, n_k128, lane, acc0, acc1); break;
-        default: bvt32_dec_k128_loop_r<8>(base_sb, base_d2, s_x_h2, k_half, 2, n_k128, lane, acc0, acc1); break;
+        case 8: bvt32_dec_k128_loop_r<8>(base_sb, base_d2, s_x_h2, k_half, 2, n_k128, lane, acc0, acc1); break;
+        default: bvt32_dec_k128_loop_r<1>(base_sb, base_d2, s_x_h2, k_half, 2, n_k128, lane, acc0, acc1); break;
     }
 
     acc0 += __shfl_xor_sync(0xFFFFFFFFu, acc0, 1); acc0 += __shfl_xor_sync(0xFFFFFFFFu, acc0, 2);
@@ -1206,14 +1206,14 @@ B32_GLOBAL B32_LB(128, 6) void k_bvt32_dec_w1_fused_relu2(
     float acc0 = 0.0f, acc1 = 0.0f;
     switch (rate) {
         case 0: bvt32_dec_k128_loop_r<0>(base_sb, base_d2, s_x_h2, 0, 1, n_k128, lane, acc0, acc1); break;
-        case 1: bvt32_dec_k128_loop_r<1>(base_sb, base_d2, s_x_h2, 0, 1, n_k128, lane, acc0, acc1); break;
         case 2: bvt32_dec_k128_loop_r<2>(base_sb, base_d2, s_x_h2, 0, 1, n_k128, lane, acc0, acc1); break;
         case 3: bvt32_dec_k128_loop_r<3>(base_sb, base_d2, s_x_h2, 0, 1, n_k128, lane, acc0, acc1); break;
         case 4: bvt32_dec_k128_loop_r<4>(base_sb, base_d2, s_x_h2, 0, 1, n_k128, lane, acc0, acc1); break;
         case 5: bvt32_dec_k128_loop_r<5>(base_sb, base_d2, s_x_h2, 0, 1, n_k128, lane, acc0, acc1); break;
         case 6: bvt32_dec_k128_loop_r<6>(base_sb, base_d2, s_x_h2, 0, 1, n_k128, lane, acc0, acc1); break;
         case 7: bvt32_dec_k128_loop_r<7>(base_sb, base_d2, s_x_h2, 0, 1, n_k128, lane, acc0, acc1); break;
-        default: bvt32_dec_k128_loop_r<8>(base_sb, base_d2, s_x_h2, 0, 1, n_k128, lane, acc0, acc1); break;
+        case 8: bvt32_dec_k128_loop_r<8>(base_sb, base_d2, s_x_h2, 0, 1, n_k128, lane, acc0, acc1); break;
+        default: bvt32_dec_k128_loop_r<1>(base_sb, base_d2, s_x_h2, 0, 1, n_k128, lane, acc0, acc1); break;
     }
 
     acc0 += __shfl_xor_sync(0xFFFFFFFFu, acc0, 1); acc0 += __shfl_xor_sync(0xFFFFFFFFu, acc0, 2);
@@ -1275,8 +1275,20 @@ B32_GLOBAL B32_LB(128, 6) void k_bvt32_dec_w2_fused_h128(
         float v0 = f01.x, v1 = f01.y, v2 = f23.x, v3 = f23.y;
         if (apply_h128) b32_had128_warp4(v0, v1, v2, v3, lane);
         b32_k32_perm_warp4(v0, v1, v2, v3, lane);
-        s_x_h2[(col >> 1) + 0] = __floats2half2_rn(v0, v1);
-        s_x_h2[(col >> 1) + 1] = __floats2half2_rn(v2, v3);
+        // Uniform W4A8 (ProtoA): inline MXFP8 (e4m3 + k32 UE8M0) round-trip matching m16/m128 bit-format
+        float bmax = fmaxf(fmaxf(fabsf(v0), fabsf(v1)), fmaxf(fabsf(v2), fabsf(v3)));
+        bmax = fmaxf(bmax, __shfl_xor_sync(0xFFFFFFFFu, bmax, 1));
+        bmax = fmaxf(bmax, __shfl_xor_sync(0xFFFFFFFFu, bmax, 2));
+        bmax = fmaxf(bmax, __shfl_xor_sync(0xFFFFFFFFu, bmax, 4));
+        uint8_t ue = 127u; float inv_s = 1.0f;
+        b32_pow2_ceil_ue8m0(bmax, ue, inv_s);
+        const uint32_t q4 = b32_f32x4_to_e4m3x4(v0 * inv_s, v1 * inv_s, v2 * inv_s, v3 * inv_s);
+        half2 h0, h1;
+        b32_e4m3x4_to_f16x2x2(q4, h0, h1);
+        const float sa = b32_ue8m0_to_f32(ue);
+        const half2 hs = __floats2half2_rn(sa, sa);
+        s_x_h2[(col >> 1) + 0] = __hmul2(h0, hs);
+        s_x_h2[(col >> 1) + 1] = __hmul2(h1, hs);
     }
     __syncthreads();
 
@@ -1295,14 +1307,14 @@ B32_GLOBAL B32_LB(128, 6) void k_bvt32_dec_w2_fused_h128(
     float acc0 = 0.0f, acc1 = 0.0f;
     switch (rate) {
         case 0: bvt32_dec_k128_loop_r<0>(base_sb, base_d2, s_x_h2, k_start, k_step, n_k128, lane, acc0, acc1); break;
-        case 1: bvt32_dec_k128_loop_r<1>(base_sb, base_d2, s_x_h2, k_start, k_step, n_k128, lane, acc0, acc1); break;
         case 2: bvt32_dec_k128_loop_r<2>(base_sb, base_d2, s_x_h2, k_start, k_step, n_k128, lane, acc0, acc1); break;
         case 3: bvt32_dec_k128_loop_r<3>(base_sb, base_d2, s_x_h2, k_start, k_step, n_k128, lane, acc0, acc1); break;
         case 4: bvt32_dec_k128_loop_r<4>(base_sb, base_d2, s_x_h2, k_start, k_step, n_k128, lane, acc0, acc1); break;
         case 5: bvt32_dec_k128_loop_r<5>(base_sb, base_d2, s_x_h2, k_start, k_step, n_k128, lane, acc0, acc1); break;
         case 6: bvt32_dec_k128_loop_r<6>(base_sb, base_d2, s_x_h2, k_start, k_step, n_k128, lane, acc0, acc1); break;
         case 7: bvt32_dec_k128_loop_r<7>(base_sb, base_d2, s_x_h2, k_start, k_step, n_k128, lane, acc0, acc1); break;
-        default: bvt32_dec_k128_loop_r<8>(base_sb, base_d2, s_x_h2, k_start, k_step, n_k128, lane, acc0, acc1); break;
+        case 8: bvt32_dec_k128_loop_r<8>(base_sb, base_d2, s_x_h2, k_start, k_step, n_k128, lane, acc0, acc1); break;
+        default: bvt32_dec_k128_loop_r<1>(base_sb, base_d2, s_x_h2, k_start, k_step, n_k128, lane, acc0, acc1); break;
     }
 
     acc0 += __shfl_xor_sync(0xFFFFFFFFu, acc0, 1); acc0 += __shfl_xor_sync(0xFFFFFFFFu, acc0, 2);
@@ -1497,14 +1509,14 @@ B32_GLOBAL B32_LB(128, 4) void k_bvt32_m16_w1_fused(
 
         switch (rate) {
             case 0: run_rate(std::integral_constant<int, 0>{}); break;
-            case 1: run_rate(std::integral_constant<int, 1>{}); break;
             case 2: run_rate(std::integral_constant<int, 2>{}); break;
             case 3: run_rate(std::integral_constant<int, 3>{}); break;
             case 4: run_rate(std::integral_constant<int, 4>{}); break;
             case 5: run_rate(std::integral_constant<int, 5>{}); break;
             case 6: run_rate(std::integral_constant<int, 6>{}); break;
             case 7: run_rate(std::integral_constant<int, 7>{}); break;
-            default: run_rate(std::integral_constant<int, 8>{}); break;
+            case 8: run_rate(std::integral_constant<int, 8>{}); break;
+            default: run_rate(std::integral_constant<int, 1>{}); break;
         }
         __syncthreads();
 
@@ -1683,14 +1695,14 @@ B32_GLOBAL B32_LB(128, 4) void k_bvt32_m16_w2(
 
         switch (rate) {
             case 0: run_rate(std::integral_constant<int, 0>{}); break;
-            case 1: run_rate(std::integral_constant<int, 1>{}); break;
             case 2: run_rate(std::integral_constant<int, 2>{}); break;
             case 3: run_rate(std::integral_constant<int, 3>{}); break;
             case 4: run_rate(std::integral_constant<int, 4>{}); break;
             case 5: run_rate(std::integral_constant<int, 5>{}); break;
             case 6: run_rate(std::integral_constant<int, 6>{}); break;
             case 7: run_rate(std::integral_constant<int, 7>{}); break;
-            default: run_rate(std::integral_constant<int, 8>{}); break;
+            case 8: run_rate(std::integral_constant<int, 8>{}); break;
+            default: run_rate(std::integral_constant<int, 1>{}); break;
         }
         __syncthreads();
 
@@ -1775,6 +1787,10 @@ B32_GLOBAL B32_LB(384, 1) void k_bvt32_ws_fc1_fused_m128_silu(
             uint32_t B_up[2][2][16][32];
         } pipe;
         half epi[128][128];
+        struct {
+            half  epi_h[64][128];
+            float g_f32[32][128];
+        } m64;
     };
     alignas(16) B32_SHMEM SharedUnion sm;
     B32_SHMEM int32_t s_tok[128];
@@ -1972,14 +1988,14 @@ B32_GLOBAL B32_LB(384, 1) void k_bvt32_ws_fc1_fused_m128_silu(
 
             switch (rate) {
                 case 0: run_prod(std::integral_constant<int, 0>{}); break;
-                case 1: run_prod(std::integral_constant<int, 1>{}); break;
                 case 2: run_prod(std::integral_constant<int, 2>{}); break;
                 case 3: run_prod(std::integral_constant<int, 3>{}); break;
                 case 4: run_prod(std::integral_constant<int, 4>{}); break;
                 case 5: run_prod(std::integral_constant<int, 5>{}); break;
                 case 6: run_prod(std::integral_constant<int, 6>{}); break;
                 case 7: run_prod(std::integral_constant<int, 7>{}); break;
-                default: run_prod(std::integral_constant<int, 8>{}); break;
+                case 8: run_prod(std::integral_constant<int, 8>{}); break;
+                default: run_prod(std::integral_constant<int, 1>{}); break;
             }
             b32_bar_arrive<5, 384>();
         } else {
@@ -2082,7 +2098,7 @@ B32_GLOBAL B32_LB(384, 1) void k_bvt32_ws_fc1_fused_m128_silu(
                 }
                 b32_bar_sync<5, 384>();
 
-                const int c_base = n_grp * 32 + t_id * 2, row_off = m_grp * 64;
+                const int c_base = n_grp * 32 + t_id * 2;
                 const size_t my_rs_base = (m_grp == 0) ? rsg_base : rsu_base;
                 float rs0[4], rs1[4];
                 #pragma unroll
@@ -2091,22 +2107,43 @@ B32_GLOBAL B32_LB(384, 1) void k_bvt32_ws_fc1_fused_m128_silu(
                     rs0[ni] = __half2float(B32_LDG(w1_row_scale + my_rs_base + c + 0));
                     rs1[ni] = __half2float(B32_LDG(w1_row_scale + my_rs_base + c + 1));
                 }
-                auto prep_gu = [&](float v) -> float {
-                    if (m_grp == 0) {
-                        float gc = fminf(v, 10.0f);
-                        return __fdividef(gc, 1.0f + __expf(-gc));
-                    }
-                    return fminf(fmaxf(v, -10.0f), 10.0f);
-                };
                 #pragma unroll
-                for (int mi = 0; mi < 4; ++mi) {
-                    const int r0 = row_off + mi * 16 + g_id, r1 = r0 + 8;
-                    #pragma unroll
-                    for (int ni = 0; ni < 4; ++ni) {
-                        const int c = c_base + ni * 8;
-                        *reinterpret_cast<half2*>(&sm.epi[r0][c]) = __floats2half2_rn(prep_gu(g_acc[mi][ni][0] * rs0[ni]), prep_gu(g_acc[mi][ni][1] * rs1[ni]));
-                        *reinterpret_cast<half2*>(&sm.epi[r1][c]) = __floats2half2_rn(prep_gu(g_acc[mi][ni][2] * rs0[ni]), prep_gu(g_acc[mi][ni][3] * rs1[ni]));
+                for (int ch = 0; ch < 2; ++ch) {
+                    if (m_grp == 0) {
+                        #pragma unroll
+                        for (int mi_l = 0; mi_l < 2; ++mi_l) {
+                            const int mi = ch * 2 + mi_l;
+                            const int r_loc0 = mi_l * 16 + g_id, r_loc1 = r_loc0 + 8;
+                            #pragma unroll
+                            for (int ni = 0; ni < 4; ++ni) {
+                                const int c = c_base + ni * 8;
+                                *reinterpret_cast<float2*>(&sm.m64.g_f32[r_loc0][c]) = make_float2(g_acc[mi][ni][0] * rs0[ni], g_acc[mi][ni][1] * rs1[ni]);
+                                *reinterpret_cast<float2*>(&sm.m64.g_f32[r_loc1][c]) = make_float2(g_acc[mi][ni][2] * rs0[ni], g_acc[mi][ni][3] * rs1[ni]);
+                            }
+                        }
                     }
+                    b32_bar_sync<6, 256>();
+                    if (m_grp == 1) {
+                        #pragma unroll
+                        for (int mi_l = 0; mi_l < 2; ++mi_l) {
+                            const int mi = ch * 2 + mi_l;
+                            const int r_loc0 = mi_l * 16 + g_id, r_loc1 = r_loc0 + 8;
+                            const int r0 = ch * 32 + r_loc0, r1 = r0 + 8;
+                            #pragma unroll
+                            for (int ni = 0; ni < 4; ++ni) {
+                                const int c = c_base + ni * 8;
+                                const float2 g01 = *reinterpret_cast<const float2*>(&sm.m64.g_f32[r_loc0][c]);
+                                const float2 g23 = *reinterpret_cast<const float2*>(&sm.m64.g_f32[r_loc1][c]);
+                                *reinterpret_cast<half2*>(&sm.m64.epi_h[r0][c]) = __floats2half2_rn(
+                                    b32_swiglu_cap10(g01.x, g_acc[mi][ni][0] * rs0[ni]),
+                                    b32_swiglu_cap10(g01.y, g_acc[mi][ni][1] * rs1[ni]));
+                                *reinterpret_cast<half2*>(&sm.m64.epi_h[r1][c]) = __floats2half2_rn(
+                                    b32_swiglu_cap10(g23.x, g_acc[mi][ni][2] * rs0[ni]),
+                                    b32_swiglu_cap10(g23.y, g_acc[mi][ni][3] * rs1[ni]));
+                            }
+                        }
+                    }
+                    if (ch == 0) b32_bar_sync<7, 256>();
                 }
             } else {
                 int a_cur = 0;
@@ -2226,22 +2263,10 @@ B32_GLOBAL B32_LB(384, 1) void k_bvt32_ws_fc1_fused_m128_silu(
         for (int rr = warp; rr < ep_tcnt; rr += 12) {
             const size_t srow = static_cast<size_t>(ep_toff + rr);
             const int col = lane << 2;
-            float v0, v1, v2, v3;
-            if (is_m64) {
-                const uint2 rg = *reinterpret_cast<const uint2*>(&sm.epi[rr][col]);
-                const uint2 ru = *reinterpret_cast<const uint2*>(&sm.epi[rr + 64][col]);
-                const half2* gp = reinterpret_cast<const half2*>(&rg);
-                const half2* up = reinterpret_cast<const half2*>(&ru);
-                float2 g01 = __half22float2(gp[0]), g23 = __half22float2(gp[1]);
-                float2 u01 = __half22float2(up[0]), u23 = __half22float2(up[1]);
-                v0 = g01.x * u01.x; v1 = g01.y * u01.y;
-                v2 = g23.x * u23.x; v3 = g23.y * u23.y;
-            } else {
-                const uint2 raw = *reinterpret_cast<const uint2*>(&sm.epi[rr][col]);
-                const half2* h2p = reinterpret_cast<const half2*>(&raw);
-                float2 f01 = __half22float2(h2p[0]), f23 = __half22float2(h2p[1]);
-                v0 = f01.x; v1 = f01.y; v2 = f23.x; v3 = f23.y;
-            }
+            const uint2 raw = *reinterpret_cast<const uint2*>(&sm.epi[rr][col]);
+            const half2* h2p = reinterpret_cast<const half2*>(&raw);
+            float2 f01 = __half22float2(h2p[0]), f23 = __half22float2(h2p[1]);
+            float v0 = f01.x, v1 = f01.y, v2 = f23.x, v3 = f23.y;
             if (apply_h128) b32_had128_warp4(v0, v1, v2, v3, lane);
             b32_k32_perm_warp4(v0, v1, v2, v3, lane);
             float bmax = fmaxf(fmaxf(fabsf(v0), fabsf(v1)), fmaxf(fabsf(v2), fabsf(v3)));
@@ -2466,14 +2491,14 @@ B32_GLOBAL B32_LB(192, 2) void k_bvt32_ws_fc1_fused_m128_relu2(
             };
             switch (rate) {
                 case 0: run_p2(std::integral_constant<int, 0>{}); break;
-                case 1: run_p2(std::integral_constant<int, 1>{}); break;
                 case 2: run_p2(std::integral_constant<int, 2>{}); break;
                 case 3: run_p2(std::integral_constant<int, 3>{}); break;
                 case 4: run_p2(std::integral_constant<int, 4>{}); break;
                 case 5: run_p2(std::integral_constant<int, 5>{}); break;
                 case 6: run_p2(std::integral_constant<int, 6>{}); break;
                 case 7: run_p2(std::integral_constant<int, 7>{}); break;
-                default: run_p2(std::integral_constant<int, 8>{}); break;
+                case 8: run_p2(std::integral_constant<int, 8>{}); break;
+                default: run_p2(std::integral_constant<int, 1>{}); break;
             }
             b32_bar_arrive<5, 192>();
         } else {
@@ -2796,14 +2821,14 @@ B32_GLOBAL B32_LB(192, 2) void k_bvt32_ws_fc2_m128(
 
                 switch (rate) {
                     case 0: run_p4(std::integral_constant<int, 0>{}); break;
-                    case 1: run_p4(std::integral_constant<int, 1>{}); break;
                     case 2: run_p4(std::integral_constant<int, 2>{}); break;
                     case 3: run_p4(std::integral_constant<int, 3>{}); break;
                     case 4: run_p4(std::integral_constant<int, 4>{}); break;
                     case 5: run_p4(std::integral_constant<int, 5>{}); break;
                     case 6: run_p4(std::integral_constant<int, 6>{}); break;
                     case 7: run_p4(std::integral_constant<int, 7>{}); break;
-                    default: run_p4(std::integral_constant<int, 8>{}); break;
+                    case 8: run_p4(std::integral_constant<int, 8>{}); break;
+                    default: run_p4(std::integral_constant<int, 1>{}); break;
                 }
                 b32_bar_arrive<5, 192>();
                 const int ep_tcnt = s_meta[2], ep_n128 = s_meta[3];
@@ -3118,14 +3143,14 @@ B32_GLOBAL B32_LB(192, 2) void k_bvt32_ws_fc2_m128(
 
                 switch (rate) {
                     case 0: run_p2(std::integral_constant<int, 0>{}); break;
-                    case 1: run_p2(std::integral_constant<int, 1>{}); break;
                     case 2: run_p2(std::integral_constant<int, 2>{}); break;
                     case 3: run_p2(std::integral_constant<int, 3>{}); break;
                     case 4: run_p2(std::integral_constant<int, 4>{}); break;
                     case 5: run_p2(std::integral_constant<int, 5>{}); break;
                     case 6: run_p2(std::integral_constant<int, 6>{}); break;
                     case 7: run_p2(std::integral_constant<int, 7>{}); break;
-                    default: run_p2(std::integral_constant<int, 8>{}); break;
+                    case 8: run_p2(std::integral_constant<int, 8>{}); break;
+                    default: run_p2(std::integral_constant<int, 1>{}); break;
                 }
                 b32_bar_arrive<5, 192>();
                 const int ep_tcnt = s_meta[2], ep_n128 = s_meta[3];
@@ -3351,6 +3376,7 @@ B32_GLOBAL B32_LB(256, 4) void k_bvt32_reduce_topk(
     uint2 out_u2;
     std::memcpy(&out_u2.x, &o0, 4);
     std::memcpy(&out_u2.y, &o1, 4);
+    B32_PDL_LAUNCH();
     *reinterpret_cast<uint2*>(y_bf16 + static_cast<size_t>(tok) * H + col) = out_u2;
 }
 
@@ -3627,11 +3653,15 @@ static inline void host_load_lane(const uint8_t* sbp, int rate, int lane, uint32
         c0[0] = p[0]; c0[1] = b32_shf_r(p[0], p[1], 28u); c0[2] = b32_shf_r(p[1], e[0], 24u); c0[3] = b32_shf_r(e[0], a3, 20u);
         const uint32_t b3 = (h >> 16) | (p[2] << 16);
         c1[0] = p[2]; c1[1] = b32_shf_r(p[2], p[3], 28u); c1[2] = b32_shf_r(p[3], e[1], 24u); c1[3] = b32_shf_r(e[1], b3, 20u);
-    } else {
+    } else if (rate == 7) {
         uint32_t p[4] = {0,0,0,0}, q[4] = {0,0,0,0};
         std::memcpy(p, sbp + lane * 16, 16); std::memcpy(q, sbp + 512 + lane * 16, 16);
         c0[0] = p[0]; c0[1] = p[1]; c0[2] = q[0]; c0[3] = q[1];
         c1[0] = p[2]; c1[1] = p[3]; c1[2] = q[2]; c1[3] = q[3];
+    } else {
+        uint32_t p[4] = {0,0,0,0}; std::memcpy(p, sbp + lane * 16, 16);
+        c0[0] = p[0]; c0[1] = b32_shf_r(p[0], p[1], 16u); c0[2] = p[1]; c0[3] = b32_shf_r(p[1], p[0], 16u);
+        c1[0] = p[2]; c1[1] = b32_shf_r(p[2], p[3], 16u); c1[2] = p[3]; c1[3] = b32_shf_r(p[3], p[2], 16u);
     }
 }
 
@@ -3804,19 +3834,38 @@ int bvt_v32_moe_forward(
     using namespace bvt_v32;
     if (M <= 0 || top_k <= 0 || E <= 0 || E > kMaxExperts || (H & 127) != 0 || (I & 127) != 0) return -1;
     if (H > 5120 || I > 4096) return -1;
+    const size_t R = static_cast<size_t>(M) * static_cast<size_t>(top_k);
+    if (R > 65535u) return -5;
     if (scratch_bytes < bvt_v32_scratch_bytes(M, top_k, E, H, I)) return -2;
 
     int dev_id = 0;
     (void)cudaGetDevice(&dev_id);
-    cudaDeviceProp prop{};
-    (void)cudaGetDeviceProperties(&prop, dev_id);
-    const int n_sms = (prop.multiProcessorCount > 0) ? prop.multiProcessorCount : 188;
-    const size_t smem_per_sm = (prop.sharedMemPerMultiprocessor > 0) ? prop.sharedMemPerMultiprocessor : 102400u;
+    int n_sms = 188;
+    size_t smem_per_sm = 102400u;
+    if (dev_id >= 0 && dev_id < 64) {
+        static std::atomic<int> s_cached_sms[64]{};
+        static std::atomic<size_t> s_cached_smem[64]{};
+        int cached_s = s_cached_sms[dev_id].load(std::memory_order_acquire);
+        if (cached_s <= 0) {
+            cudaDeviceProp prop{};
+            (void)cudaGetDeviceProperties(&prop, dev_id);
+            cached_s = (prop.multiProcessorCount > 0) ? prop.multiProcessorCount : 188;
+            const size_t smem_v = (prop.sharedMemPerMultiprocessor > 0) ? prop.sharedMemPerMultiprocessor : 102400u;
+            s_cached_smem[dev_id].store(smem_v, std::memory_order_relaxed);
+            s_cached_sms[dev_id].store(cached_s, std::memory_order_release);
+        }
+        n_sms = cached_s;
+        smem_per_sm = s_cached_smem[dev_id].load(std::memory_order_relaxed);
+    } else {
+        cudaDeviceProp prop{};
+        (void)cudaGetDeviceProperties(&prop, dev_id);
+        n_sms = (prop.multiProcessorCount > 0) ? prop.multiProcessorCount : 188;
+        smem_per_sm = (prop.sharedMemPerMultiprocessor > 0) ? prop.sharedMemPerMultiprocessor : 102400u;
+    }
     cudaStream_t stream = static_cast<cudaStream_t>(stream_vp);
     const bool use_pdl = (enable_pdl != 0);
 
     uint8_t* base = static_cast<uint8_t*>(scratch);
-    const size_t R = static_cast<size_t>(M) * static_cast<size_t>(top_k);
     const size_t max_tiles = static_cast<size_t>(E) + R;
     const size_t r_dec = (R < 64u) ? R : 64u;
     const size_t mid_mxfp8 = align256(R * I) + align256(R * (I >> 5));
