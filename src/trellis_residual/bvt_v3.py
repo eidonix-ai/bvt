@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """BVT v3 — Zero-SMEM (0 B SMEM LUT, 0 LDS, 0 popc, 0 SHFL, 0 SFB loads),
-100% 1x e2m1 Blackwell-Native Korobov-Weyl Viterbi Trellis Codec.
+100% 1x e2m1 Blackwell-Native Register-Only Viterbi Trellis Codec.
 
 Solves all 8 bottlenecks of BVT v2.8:
   1. 100% 1x e2m1 (0% 2x double-pass) with constant sfb=127 (0 SFB global/SMEM loads,

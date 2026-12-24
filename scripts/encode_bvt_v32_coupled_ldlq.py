@@ -65,6 +65,12 @@ from src.trellis_residual.bvt_v32 import (
     unpermute_lane128_to_h128,
 )
 from src.trellis_residual.bvt_v32_cuda import load_bvt32_lib, pack_bvt32_from_enc
+from src.trellis_residual.calibration_qc import (
+    build_allocation_qc,
+    format_allocation_qc,
+    load_layer_sensitivity,
+    write_allocation_qc,
+)
 
 
 # =============================================================================
@@ -1484,9 +1490,21 @@ def main() -> None:
     ap.add_argument("--kl-grad-clip", default="0.25,8.0")
     ap.add_argument("--kl-grad-power", type=float, default=0.5)
     ap.add_argument("--alloc-csv", type=Path, default=None)
-    ap.add_argument("--layer-sensitivity-csv", type=Path, default=None)
+    ap.add_argument(
+        "--layer-sensitivity",
+        "--layer-sensitivity-csv",
+        dest="layer_sensitivity",
+        type=Path,
+        default=None,
+        help="Path to layer_sensitivity.json (auto-discovered in --calib-dir if omitted) or legacy sensitivity CSV.",
+    )
     ap.add_argument("--layer-sens-col", default="dkl_deps_onpolicy_all")
     ap.add_argument("--layer-sens-power", type=float, default=1.0)
+    ap.add_argument(
+        "--allow-flat-layer-weights",
+        action="store_true",
+        help="Explicitly allow flat per-layer sensitivity weights (1.0) when no layer_sensitivity.json/CSV is present.",
+    )
     ap.add_argument("--w2-importance-mult", type=float, default=0.70)
     ap.add_argument("--alloc-json", type=Path, default=None)
     ap.add_argument("--damp-w1", type=float, default=0.03)
@@ -1543,12 +1561,14 @@ def main() -> None:
     if args.alloc_json and args.alloc_json.is_file():
         alloc_resolved = json.loads(args.alloc_json.read_text(encoding="utf-8"))
     else:
-        layer_sens: Dict[int, float] = {}
-        if args.layer_sensitivity_csv and args.layer_sensitivity_csv.is_file():
-            with args.layer_sensitivity_csv.open("r", encoding="utf-8") as f:
-                for row in csv.DictReader(f):
-                    li = int(row["layer"])
-                    layer_sens[li] = max(float(row.get(args.layer_sens_col, 1.0)), 1e-6) ** float(args.layer_sens_power)
+        layer_sens, sens_meta = load_layer_sensitivity(
+            args.layer_sensitivity,
+            calib_dir=args.calib_dir,
+            layers=cfg.moe_layers,
+            power=float(args.layer_sens_power),
+            csv_col=args.layer_sens_col,
+            allow_flat=bool(args.allow_flat_layer_weights),
+        )
         eb_imp = None
         if args.eb_routing_stats and args.eb_routing_stats.is_file():
             eb_d = torch.load(args.eb_routing_stats, map_location="cpu", weights_only=True)
@@ -1576,7 +1596,7 @@ def main() -> None:
                 e_imp = np.ones((cfg.num_experts,), dtype=np.float64)
             e_imp = np.maximum(e_imp, np.mean(e_imp) * 0.05 + 1e-12)
             # Normalize per layer before applying layer_sens so raw route counts never double-skew layers.
-            if rc_all is not None and layer_sens:
+            if rc_all is not None and sens_meta.get("source") == "file":
                 e_imp = e_imp / max(float(np.mean(e_imp)), 1e-12)
             all_imp.append(e_imp * layer_sens.get(li, 1.0))
         flat_imp = np.concatenate(all_imp, axis=0)
@@ -1617,10 +1637,22 @@ def main() -> None:
         min_l = min(layer_bpws, key=lambda t: t[1])
         max_l = max(layer_bpws, key=lambda t: t[1])
         print(
-            f"[ALLOC v3.2 LAYERS] sens_pow={args.layer_sens_power:.2f} | min=L{min_l[0]:02d}({min_l[1]:.4f}) "
+            f"[ALLOC v3.2 LAYERS] sens_src={sens_meta.get('source')} ({sens_meta.get('method')}) "
+            f"sens_pow={args.layer_sens_power:.2f} | min=L{min_l[0]:02d}({min_l[1]:.4f}) "
             f"| max=L{max_l[0]:02d}({max_l[1]:.4f})",
             flush=True,
         )
+        qc = build_allocation_qc(
+            layer_ids=cfg.moe_layers,
+            layer_sensitivity=layer_sens,
+            layer_bpws=dict(layer_bpws),
+            target_bpw=target_bpw,
+            route_counts=rc_all,
+            sensitivity_meta=sens_meta,
+        )
+        qc_path = write_allocation_qc(out_dir / "allocation_qc.json", qc)
+        print(format_allocation_qc(qc), flush=True)
+        print(f"[ALLOC QC] Wrote {qc_path}", flush=True)
 
     alloc_path = out_dir / "_alloc_resolved_v32.json"
     alloc_path.write_text(json.dumps(alloc_resolved, indent=2) + "\n", encoding="utf-8")

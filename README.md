@@ -11,8 +11,8 @@
 
 ## Design Summary
 
-- **Zero-SMEM register decode (`2 IMAD + 2 PRMT`):** Maps each `L`-bit trellis window (`L ∈ [12, 16]`) to 4 signed `e2m1` nibbles using a 32-bit Korobov-Weyl hash (`IMAD`), two `PRMT.B32` gathers from a 16-entry Gaussian-shaped magnitude palette pinned in two constant registers, and a sign-scatter `IMAD` (`0 B` SMEM LUT, `0` `LDS`, `0` `SHFL`, `0` `POPC`).
-- **32-weight circular lane tiles:** Weights are pre-permuted offline into Blackwell `m16n8k32` B-fragment order so each warp lane owns one self-contained 32-weight circular trellis tile across `K = 128`.
+- **Zero-SMEM register decode (`2 IMAD + 2 PRMT`):** Maps each `L`-bit trellis window (`L ∈ [12, 16]`) to 4 signed `e2m1` nibbles using a standard 32-bit 1-MAD linear congruential integer hash (`IMAD`), two `PRMT.B32` gathers from a 16-entry Gaussian-shaped magnitude palette pinned in two constant registers, and a sign-scatter `IMAD` (`0 B` SMEM LUT, `0` `LDS`, `0` `SHFL`, `0` `POPC`).
+- **32-weight tail-biting lane tiles:** Weights are pre-permuted offline into Blackwell `m16n8k32` B-fragment order so each warp lane owns two self-contained 32-weight tail-biting trellis tiles (`D = 8` steps) across `K = 128`.
 - **9 mixed bitrates, zero padding:** `1.75 / 2.00 / 2.25 / 2.50 / 2.75 / 3.00 / 3.50 / 4.00 (raw) / 4.00 (Vernier dual-plane) bpw` packed into 64B-aligned `(N=16, K=128)` super-blocks (`0 B` pad, `0%` mixed-rate bandwidth penalty).
 - **Vernier dual-plane at `4.00 bpw` (`R400_DUAL2`):** Superposes two `2.00 bpw` trellis planes inside the same FP32 Tensor Core accumulator using hardware `UE8M0` scales `127` (`1.0`) and `125` (`0.25`) with zero extra scale storage, nearly halving 4-bit MSE (`1.98×` reduction on DeepSeek-V4.1 routed experts).
 - **Uniform W4A8 across all batch sizes:** Applies identical online `MXFP8` (`e4m3` + per-32 `UE8M0`) activation quantization across both low-batch direct decode (`R = M · k_top <= 24`) and grouped `mxf8f6f4` Tensor Core MMA (`R > 24`), tightening decode-to-prefill numerical parity by `5.5×–7.3×` (`cos >= 0.999990`).
@@ -29,7 +29,7 @@ pip install -e .
 python3 examples/quickstart_bvt3.py
 
 # 3. Run standalone test suite
-PYTHONPATH=. pytest -v tests/test_bvt_v3_package.py
+PYTHONPATH=. pytest -v tests/
 
 # 4. Compile libbvt_v32.so for Blackwell (sm_120a or sm_121a)
 nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
@@ -48,14 +48,16 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
 | `src/trellis_residual/cuda/bvt_v32_kernels.cu` | Production `BVT v3.2` `sm_120a`/`sm_121a` CUDA kernels (Uniform W4A8, Vernier `R400_DUAL2`, `0`-spill) |
 | `src/trellis_residual/bvt_v32.py` | `BVT v3.2` PyTorch/GPU circular Viterbi + Block-32 LDLQ + Vernier dual-plane codec |
 | `src/trellis_residual/bvt_v32_cuda.py` | `BVT v3.2` `nvcc` JIT wrapper, `(N16, K128)` super-block packer, benchmark harness |
+| `src/trellis_residual/calibration_qc.py` | Zero-overhead Phase-1 `LayerSensitivityRecorder`, routing-health audit & pre-encode `allocation_qc.json` gate |
 | `src/flare_bvt_v32_moe/` | `BVT v3.2` FLARE MoE runtime bindings & 3-stage decode megakernel |
-| `scripts/encode_bvt_v32_coupled_ldlq.py` | Multi-GPU `BVT v3.2` static PTQ encoder (uncoupled `H_mid`, Vernier dual-plane, `W_ldlq`) |
+| `scripts/encode_bvt_v32_coupled_ldlq.py` | Multi-GPU `BVT v3.2` static PTQ encoder (uncoupled `H_mid`, Vernier dual-plane, `W_ldlq`, fail-closed QC gate) |
 | `src/trellis_residual/cuda/bvt_v3_kernels.cu` | `BVT v3.1` single-plane CUDA kernels & runtime (`src/flare_bvt_v3_moe/`, backwards compatible) |
 | `flare_patch/` | `hyperflare-recipes` integration patch & shard extractor |
 | `examples/quickstart_bvt3.py` | 1-command encode/decode verification across bitrates |
+| `docs/PTQ_CALIBRATION_GUIDE.md` | Standard `Phase 1 → QC → Encode` contract, token-budgeted `EidoCal-PTQ` mixing & steering guide |
 | `docs/BVT_V31_PTQ_NOTES.md` | PTQ methodology, negative results, and PDL barrier notes |
 | `docs/ROADMAP_V32.md` | `BVT v3.2` & post-v3.2 roadmap (`FP8` alphabets, `prepacked_a`, portable kernels) |
-| `tests/test_bvt_v3_package.py` | Standalone verification tests |
+| `tests/` | Standalone codec, kernel & calibration QC verification tests |
 
 ## Pre-Built FLARE Cores & Calibration Data
 

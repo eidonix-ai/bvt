@@ -11,7 +11,7 @@ This document summarizes the post-training quantization (PTQ) and statistical ca
 
 - **Register-native circular Viterbi trellis (`sm_120a` / `sm_121a`):** `0 B` SMEM LUT, `0` `LDS`, `0` `POPC`, `0` `SHFL`, `0` `.bss`, `0` register spills (`22/22` kernels).
 - **100% `1× e2m1` with constant `sfb = 127`:** No `SFB` scale loads; FP16 per-row scales apply once in the epilogue.
-- **4 weights/step Korobov-Weyl `1-IMAD + 3-PRMT` decode (~2.5 ops/w):** Pre-permuted directly into Blackwell `m16n8k32` B-fragment lane order (each lane owns one 32-weight circular tile across `K=128`).
+- **4 weights/step `1-IMAD + 2-PRMT` decode (~2.5 ops/w):** Pre-permuted directly into Blackwell `m16n8k32` B-fragment lane order (each lane owns two 32-weight tail-biting tiles across `K=128`).
 - **Per-expert mixed bitrates (`0 B` pad, 64B-aligned superblocks):** `1.75 / 2.00 / 2.25 / 2.50 / 2.75 / 3.00 / 3.50 / 4.00 bpw`.
 - **No per-rate bandwidth cliff:** Across all 8 rates (and shuffled 2/3/8-rate mixes), `M=64` saturates `99%–102%` of memory bandwidth with `0%` rate-mix divergence.
 - **Native megakernel path:** Pre-fusing `W2_rot = H512 @ W2` at encode time eliminates any runtime `h512_inplace` shim on DS41 decode (`routes_f32`), un-rotating via `FWHT512` only on standalone prefill.
