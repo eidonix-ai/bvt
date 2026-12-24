@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Unit tests for standalone Hugging Face BVT safetensors pack/unpack."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+from safetensors import safe_open
+from safetensors.numpy import save_file as st_save_file
+
+from scripts.pack_hf_bvt_checkpoint import (
+    pack_standalone_checkpoint,
+    plan_standalone_checkpoint,
+    unpack_bvt_dir_from_hf,
+)
+
+
+def _make_dummy_base_and_bvt(tmp_path: Path) -> tuple[Path, Path]:
+    base_dir = tmp_path / "base_hf"
+    bvt_dir = tmp_path / "bvt_shards"
+    base_dir.mkdir()
+    bvt_dir.mkdir()
+
+    # Pure non-expert shard (e.g., Engram / embeddings)
+    engram_w = np.arange(32, dtype=np.float16).reshape(4, 8)
+    st_save_file({"engram.table.weight": engram_w}, str(base_dir / "model-00001-of-00002.safetensors"))
+
+    # Mixed shard (shared_experts + attention preserved; routed experts.0/1 replaced!)
+    shared_w = np.ones((4, 4), dtype=np.float16) * 2.0
+    attn_w = np.ones((4, 4), dtype=np.float16) * 3.0
+    routed_0 = np.zeros((4, 4), dtype=np.uint8)
+    routed_1 = np.ones((4, 4), dtype=np.uint8)
+    st_save_file(
+        {
+            "layers.0.attn.q_proj.weight": attn_w,
+            "layers.0.ffn.shared_experts.w1.weight": shared_w,
+            "layers.0.ffn.experts.0.w1.weight": routed_0,
+            "layers.0.ffn.experts.1.w1.weight": routed_1,
+        },
+        str(base_dir / "model-00002-of-00002.safetensors"),
+    )
+    (base_dir / "model.safetensors.index.json").write_text(
+        json.dumps(
+            {
+                "metadata": {"total_size": 0},
+                "weight_map": {
+                    "engram.table.weight": "model-00001-of-00002.safetensors",
+                    "layers.0.attn.q_proj.weight": "model-00002-of-00002.safetensors",
+                    "layers.0.ffn.shared_experts.w1.weight": "model-00002-of-00002.safetensors",
+                    "layers.0.ffn.experts.0.w1.weight": "model-00002-of-00002.safetensors",
+                    "layers.0.ffn.experts.1.w1.weight": "model-00002-of-00002.safetensors",
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    (base_dir / "config.json").write_text(json.dumps({"model_type": "dummy_moe"}), encoding="utf-8")
+    (base_dir / "tokenizer.json").write_text(json.dumps({"version": "1.0"}), encoding="utf-8")
+
+    # Dummy BVT v3.2 TP2 shards for layer 0 (r0, r1)
+    for rk in (0, 1):
+        tensors = {
+            "w1_codes": np.full((64,), rk + 1, dtype=np.uint8),
+            "w1_expert_offsets": np.array([0, 32], dtype=np.int64),
+            "w1_expert_rates": np.array([1, 2], dtype=np.uint8),
+            "w1_row_scales": np.ones((2, 16), dtype=np.float16),
+            "w1_sfb_delta": np.zeros((1,), dtype=np.uint8),
+        }
+        st_save_file(tensors, str(bvt_dir / f"layer_00_r{rk}.safetensors"))
+        (bvt_dir / f"layer_00_r{rk}.json").write_text(
+            json.dumps(
+                {
+                    "format": "bvt_v32",
+                    "version": "3.2",
+                    "layer": 0,
+                    "rank": rk,
+                    "num_experts": 2,
+                    "hidden_in": 128,
+                    "fc1_out": 16,
+                    "intermediate": 128,
+                    "activation": "silu",
+                    "clamp_scale": 10.0,
+                    "apply_h128_in": True,
+                    "apply_h128_mid": True,
+                    "w2_output_h512_fused": True,
+                    "byte_ledger": {"total_resident_bytes": 1210, "total_weights": 4000},
+                }
+            ),
+            encoding="utf-8",
+        )
+    return base_dir, bvt_dir
+
+
+def test_pack_and_unpack_standalone_hf_checkpoint(tmp_path: Path) -> None:
+    base_dir, bvt_dir = _make_dummy_base_and_bvt(tmp_path)
+    out_dir = tmp_path / "standalone_hf"
+
+    plan = plan_standalone_checkpoint(base_model_dir=base_dir, bvt_shards_dir=bvt_dir)
+    assert plan["replaced_routed_keys"] == 2
+    assert plan["preserved_non_expert_keys"] == 3
+    assert plan["pure_non_expert_shards"] == ["model-00001-of-00002.safetensors"]
+    assert plan["mixed_shards"] == ["model-00002-of-00002.safetensors"]
+    assert plan["effective_bpw"] == 2.42
+
+    res = pack_standalone_checkpoint(
+        base_model_dir=base_dir,
+        bvt_shards_dir=bvt_dir,
+        out_dir=out_dir,
+    )
+    assert res["pure_non_expert_shards"] == 1
+    assert res["repacked_non_expert_shards"] == 1
+    assert res["bvt_shards"] == 2
+
+    cfg = json.loads((out_dir / "config.json").read_text(encoding="utf-8"))
+    assert cfg["quantization_config"]["quant_method"] == "bvt"
+    assert cfg["quantization_config"]["effective_bpw"] == 2.42
+    assert (out_dir / "tokenizer.json").is_file()
+    assert (out_dir / "SHA256SUMS.txt").is_file()
+
+    idx = json.loads((out_dir / "model.safetensors.index.json").read_text(encoding="utf-8"))
+    wm = idx["weight_map"]
+    # Shared experts & Engram preserved; routed experts replaced!
+    assert "engram.table.weight" in wm
+    assert "layers.0.ffn.shared_experts.w1.weight" in wm
+    assert "layers.0.ffn.experts.0.w1.weight" not in wm
+    assert "layers.0.ffn.bvt_tp2_r0.w1_codes" in wm
+    assert "layers.0.ffn.bvt_tp2_r1.w1_codes" in wm
+
+    # Zero-re-encode unpack roundtrip back to `--bvt-experts-dir` layout
+    unpacked_dir = tmp_path / "unpacked_bvt"
+    u_res = unpack_bvt_dir_from_hf(out_dir, unpacked_dir)
+    assert u_res["shards_written"] == 2
+    for rk in (0, 1):
+        with safe_open(str(unpacked_dir / f"layer_00_r{rk}.safetensors"), framework="numpy") as f:
+            assert np.array_equal(f.get_tensor("w1_codes"), np.full((64,), rk + 1, dtype=np.uint8))
+        meta = json.loads((unpacked_dir / f"layer_00_r{rk}.json").read_text(encoding="utf-8"))
+        assert meta["format"] == "bvt_v32"
+        assert "w1_codes" in meta["tensor_sha256"]

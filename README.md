@@ -51,6 +51,7 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
 | `src/trellis_residual/calibration_qc.py` | Zero-overhead Phase-1 `LayerSensitivityRecorder`, routing-health audit & pre-encode `allocation_qc.json` gate |
 | `src/flare_bvt_v32_moe/` | `BVT v3.2` FLARE MoE runtime bindings & 3-stage decode megakernel |
 | `scripts/encode_bvt_v32_coupled_ldlq.py` | Multi-GPU `BVT v3.2` static PTQ encoder (uncoupled `H_mid`, Vernier dual-plane, `W_ldlq`, fail-closed QC gate) |
+| `scripts/pack_hf_bvt_checkpoint.py` | Standalone Hugging Face safetensors pack/unpack tool (`quant_method: "bvt"`, zero-copy pure non-expert shards) |
 | `src/trellis_residual/cuda/bvt_v3_kernels.cu` | `BVT v3.1` single-plane CUDA kernels & runtime (`src/flare_bvt_v3_moe/`, backwards compatible) |
 | `flare_patch/` | `hyperflare-recipes` integration patch & shard extractor |
 | `examples/quickstart_bvt3.py` | 1-command encode/decode verification across bitrates |
