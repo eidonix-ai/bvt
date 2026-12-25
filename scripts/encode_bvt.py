@@ -969,7 +969,7 @@ def main() -> None:
     ap.add_argument(
         "--codebook",
         default=DEFAULT_CODEBOOK,
-        help="Codebook to encode with: 'e4m3_pair8k' / 'fp8' [RECOMMENDED, default, 2.00-6.00 bpw] or 'e2m1' / 'fp4-legacy' [LEGACY v3.2, 1.75-4.00 bpw].",
+        help="Codebook to encode with: 'e4m3_pair8k' / 'fp8' [RECOMMENDED, default, 2.00-4.00 bpw] or 'e2m1' / 'fp4-legacy' [LEGACY v3.2, 1.75-4.00 bpw].",
     )
     ap.add_argument(
         "--quality",
@@ -977,7 +977,7 @@ def main() -> None:
         default="balanced",
         help="Speed/quality preset: 'fast' (k=2), 'balanced' (k=4, default), or 'max' (k=8). Overridden by explicit --top-k-fallback / --scale-iters.",
     )
-    ap.add_argument("--rate-menu", choices=("single", "full", "high"), default=None, help="Rate subset (auto: 'full' if target_bpw > 3.95 else 'single').")
+    ap.add_argument("--rate-menu", choices=("single", "full", "high"), default=None, help="Rate subset (default: 'single'; 'full'/'high' require --experimental-dual2).")
     ap.add_argument("--target-bpw", type=float, default=3.30)
     ap.add_argument("--tp", type=int, default=4, help="Tensor-parallel shard degree for W1/W2 slabs.")
     ap.add_argument("--gpus", default="0", help="Comma-separated GPU IDs (e.g. 0,1,2,3).")

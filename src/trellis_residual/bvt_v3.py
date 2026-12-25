@@ -11,7 +11,7 @@ Solves all 8 bottlenecks of BVT v2.8:
      1-IMAD + 3-PRMT Zero-SMEM e2m1 Trellis Hash (~2.5 ops/weight, 0 B SMEM LUT,
      0 LDS, 0 popc, 0 SHFL, 0 branches, 0 .bss):
        - 4 weights/step (1 entire Blackwell m16n8k32 B-register per IMAD!)
-       - Rank-1 Korobov-Weyl hash: h = s * kMix + kAdd (0x9E3779B1, 0x85EBCA6B)
+       - Rank-1 linear-congruential hash: h = s * kMix + kAdd (0x9E3779B1, 0x85EBCA6B)
        - 16-entry Gaussian positive e2m1 palette (32 signed levels, including +-6.0
          for heavy-tailed LLM outliers!) decoded via 3 PRMTs + 1 LOP3 (0x80808080 trick)
        - Exact zero-carry 4-bit sign scatter: (((h >> 12) & 0xF) * 0x04081020) & 0x20202020

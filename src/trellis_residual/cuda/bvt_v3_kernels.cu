@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // =============================================================================
 // BVT v3 — Zero-SMEM (0 B SMEM LUT, 0 LDS, 0 popc, 0 SHFL, 0 SFB loads),
-// 100% 1x e2m1 Blackwell-Native Korobov-Weyl Viterbi Trellis MoE Kernels
+// 100% 1x e2m1 Blackwell-Native Viterbi Trellis MoE Kernels
 // Targets: sm_120a (RTX PRO 6000) & sm_121a (DGX Spark GB10), 0 spills!
 // =============================================================================
 // Key Hardware Co-Design Properties:
@@ -9,7 +9,7 @@
 //   - ZERO global/L1 LUT gathers, ZERO popc, ZERO SHFL.SYNC, ZERO divisions!
 //   - ZERO .bss / ZERO .nv.global / ZERO host-init (100% compile-time constexpr!)
 //   - 100% 1x e2m1 with sfb = 127 constant (0 SFB loads; FP16 row_scale in epilogue)
-//   - 4 weights/step Korobov-Weyl 1-IMAD + 3-PRMT Gaussian e2m1 hash (~2.5 ops/w):
+//   - 4 weights/step 1-IMAD + 3-PRMT Gaussian e2m1 hash (~2.5 ops/w):
 //       h = s * 0x9E3779B1u + 0x85EBCA6Bu
 //       16-entry Gaussian positive e2m1 palette (32 signed levels incl. +-6.0)
 //       zero-carry 4-bit sign scatter: (((h >> 12) & 0xFu) * 0x04081020u) & 0x20202020u
@@ -142,7 +142,7 @@ static inline cudaError_t cudaGetDeviceProperties(cudaDeviceProp* p, int) { p->m
 namespace bvt_v3 {
 
 // =============================================================================
-// 1. Compile-Time Constants & Zero-SMEM Korobov-Weyl 1-IMAD + 3-PRMT Hash
+// 1. Compile-Time Constants & Zero-SMEM 1-IMAD + 3-PRMT Hash
 // =============================================================================
 
 static constexpr int kNumRates   = 8;

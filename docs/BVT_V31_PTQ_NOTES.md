@@ -44,7 +44,7 @@ Standard `X^T X` weights every calibration token equally, including tokens where
 ### 3) Activation-Aware `W1` vs `W2` Bit Allocation (`clamped_relu2` vs `SwiGLU`)
 - **For gated SwiGLU (`DS41`):** `W1` and `W2` have similar sensitivity (`w2_importance_mult ≈ 0.70` works well with routing-weighted global waterfill across `{2.00..4.00 bpw}`).
 - **For ungated `clamped_relu2` (`Flash-422B` / `Nano-95B`, `relu(16*tanh(z/16))^2`):** Squaring the activation amplifies `W1` quantization error **`~3.5×`** relative to `W2`!
-  - Setting **`w2_importance_mult = 0.35`** + **`lsqrt` layer damping** (protecting early MoE layers `L05..L14`) shifts `+0.62 bpw` from `W2` to `W1` (`mean W1 = 2.805 / W2 = 2.183` at `2.500 bpw`) and cut Flash-422B `EidoCat ctrl32` KLD by **`-14.4%`** at identical size.
+  - Setting **`w2_importance_mult = 0.35`** + **`lsqrt` layer damping** (protecting early MoE layers `L05..L14`) shifts `+0.62 bpw` from `W2` to `W1` (`mean W1 = 2.805 / W2 = 2.183` at `2.500 bpw`) and cut Flash-422B 32-prompt multi-domain KLD by **`-14.4%`** at identical size.
 
 ### 4) `eff_rank`-Adaptive Hessian Damping (Critical for OOD Generalization)
 - Low-rank MoE experts (e.g. `eff_rank = 2.3–3.4 / 768` on `H_fc1`) blow up OOD if you invert `H` with aggressive `damp = 0.01`.
@@ -72,8 +72,8 @@ If you follow PTQ with QAD on a vector/trellis quantizer, we tested a 1-line **S
 - Only flip a block from `c_cur` to `c_new` if `d_new_S < (1 − τ) · d_cur_S` summed strictly over the **changed sub-block(s)** (summing over a wider 128w group dilutes `τ` by `16×`!), paired with exact scale co-scaling (`W ← W · (rs_new / rs_prev)` so scale updates cause `0` spurious flips).
 - On a controlled 20-step (`655K`-tok) sweep:
   - `τ = 0.00`: `24.1%` boundary ping-pong chatter (`12.2%` reversals).
-  - `τ = 0.00` at **`16×` lower LR** (flip-rate-matched control): **still `24.1%` ping-pong chatter** — refuting the "just implicit LR scaling" confound — and lost on both in-dist (`0.0730` vs `0.0719`) and unseen `112p` EidoCat (`0.1271` vs `0.1255`).
-  - **`τ = 0.05`:** **`0.0%` ping-pong chatter, `1.000` 4-step persistence**, best unseen `112p` EidoCat (`0.1453 → 0.1255`, `-13.6%`).
+  - `τ = 0.00` at **`16×` lower LR** (flip-rate-matched control): **still `24.1%` ping-pong chatter** — refuting the "just implicit LR scaling" confound — and lost on both in-dist (`0.0730` vs `0.0719`) and unseen 112-prompt multi-domain KL (`0.1271` vs `0.1255`).
+  - **`τ = 0.05`:** **`0.0%` ping-pong chatter, `1.000` 4-step persistence**, best unseen 112-prompt multi-domain KL (`0.1453 → 0.1255`, `-13.6%`).
   - **`τ ≥ 0.15`:** STE staleness cliff kicks in and degrades KLD.
 - Pairing `W_ldlq` initialization with `τ = 0.05` changed-sub-block hysteresis provides a clean drop-in baseline for QAD training loops over vector/trellis quantizers.
 
@@ -86,16 +86,16 @@ During live FLARE graph verification on 188-SM `GB202`, we root-caused a subtle 
 - Because standalone kernel unit tests had no preceding PDL kernel, they passed `cos = 1.000000`. Inside live FLARE graphs on 188-SM `GB202`, the preceding `b12x` CuTeDSL GEMM fired `launch_dependents` while trailing CTAs were still writing, causing `k_bvt3_prep_a_mxfp8` to read stale/unwritten rows!
 - **Adding `B3_PDL_WAIT();` (plus `__syncthreads();` before `B3_PDL_LAUNCH();` in `k_bvt3_route_group`) fixed it completely on `Flash-422B`:**
   - `L = 288..351` prefill cliff dropped **`229×`** (`KL 2.54 → 0.011`), bit-exact `0.000000` across cold boots.
-  - `EidoCat ctrl32` jumped from `0.0314 / 91.4%` Top-1 → **`0.02868 / 96.48%` Top-1** (cold) and **`0.03065 / 96.68%` Top-1** (cached).
-  - `MTP-5` `estonia C=8` (`8/8`), `lavd C=8` (`8/8`), and `C=16` (`16/16` @ `722 tok/s` @ `300 W`) all pass cleanly.
+  - 32-prompt multi-domain KLD jumped from `0.0314 / 91.4%` Top-1 → **`0.02868 / 96.48%` Top-1** (cold) and **`0.03065 / 96.68%` Top-1** (cached).
+  - `MTP-5` concurrent stress suites at `C=8` (`8/8` across two independent suites) and `C=16` (`16/16` @ `722 tok/s` @ `300 W`) all pass cleanly.
 - **Verified Post-PDL Results (Live on Stock `flare 0.7.8`):**
   - **`Flash-422B` (`C=24 @gb202` + full 7-suite `llm-tasks-v1`, `2,258/2,258`, `0` retries/loops):**
-    - `EidoCat v2.2.0 full256` (zero-spec): **`0.030841 nats` / `95.51%` Top-1** (`-73.1%` vs pre-PDL `0.11465`, `L=320..335` dropped **`177×`** `2.5388 → 0.0143`).
+    - 256-prompt multi-domain KLD (zero-spec): **`0.030841 nats` / `95.51%` Top-1** (`-73.1%` vs pre-PDL `0.11465`, `L=320..335` dropped **`177×`** `2.5388 → 0.0143`).
     - 7-suite `MTP-5`: **`MATH-500 99.80%`** (`499/500`), **`AIME 24+25 96.67%`** (`58/60`), **`IFBench 69.00% strict / 76.00% loose`**, **`MMLU-Pro 86.60%`**, **`GPQA Diamond 87.37%`**, **`AA-LCR 77.00%`**, **`AA-Omniscience +10.67`**.
     - Live `300 W` Max-Q `C=24` (`2.70M` pure-VRAM KV, zero KV loss vs `C=16`): **`741.6 comm / 821.4 sum tok/s`** (`MTP-5`, `66.1%` accept).
   - **`DS41 v6` (`C=32 @gb202`, zero re-encode — pure 2-line PDL fix):**
     - `Gate 5A MTP-7`: **`0.08621 → 0.009926` (`-88.5%` / `8.7×` better!)**; `No-MTP`: **`0.01929 → 0.012114` (`-37.2%`)**.
-    - `LIL OOD-15`: **`0.05495 / 90.21% → 0.05225 / 91.35%`** (`-4.91%` KL, `+1.15 pp` T1); `EidoCat full256`: **`0.03888 / 90.75%`**.
+    - OOD-15: **`0.05495 / 90.21% → 0.05225 / 91.35%`** (`-4.91%` KL, `+1.15 pp` T1); 256-prompt multi-domain KLD: **`0.03888 / 90.75%`**.
     - Live `300 W` Max-Q `C=32` (`19.00M` pure-VRAM KV `MTP-7` / `19.43M` `No-MTP`): **`1,399.9 comm / 1,595.5 sum tok/s`** (`+21.4%` vs pre-PDL `C=32`).
 - **For `BVT v3.2` improvements** (`R400_DUAL2` dual-plane `shift=2`, optional per-32 `delta-UE8M0` scales, and damped coupled PTQ), see **`docs/ROADMAP_V32.md`**.
 

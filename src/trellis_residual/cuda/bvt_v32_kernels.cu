@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // =============================================================================
-// BVT v3.2 — Zero-SMEM Blackwell-Native Korobov-Weyl Viterbi Trellis MoE Kernels
+// BVT v3.2 — Zero-SMEM Blackwell-Native Viterbi Trellis MoE Kernels
 //   + Feature 1: Coalesced 2-bit delta-UE8M0 per-32 `sfb` (+0.0625 bpw, 0 B SMEM,
 //                0 base_ue8m0 array: row base folded into FP16 `row_scale`, so
 //                sfb = 127 + delta2 -> exact {1, 2, 4, 8}x per-k32 block scaling!)
@@ -66,7 +66,7 @@
 namespace bvt_v32 {
 
 // =============================================================================
-// 1. Compile-Time Constants & Zero-SMEM Korobov-Weyl 2-IMAD + 2-PRMT Hash
+// 1. Compile-Time Constants & Zero-SMEM 2-IMAD + 2-PRMT Hash
 // =============================================================================
 
 static constexpr int kNumRates   = 9;

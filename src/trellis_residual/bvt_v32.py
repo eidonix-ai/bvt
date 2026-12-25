@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""BVT v3.2 — Zero-SMEM Blackwell-Native Korobov-Weyl Viterbi Trellis Codec
+"""BVT v3.2 — Zero-SMEM Blackwell-Native Viterbi Trellis Codec
   + Coalesced 2-bit delta-UE8M0 per-32 `sfb` (+0.0625 bpw, 0 B SMEM, 0 base array)
   + Hybrid `R400_DUAL2` (RATE=8: 2x R200_S32 dual-plane, shift=2, 4.00+0.0625 bpw, 0 extra scale bits)
 
