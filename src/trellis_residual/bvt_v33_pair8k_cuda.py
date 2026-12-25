@@ -9,17 +9,13 @@ Compiles `cuda/bvt_v33_pair8k_kernels.cu` for `sm_120a` (RTX PRO 6000 / GB202) o
 from __future__ import annotations
 
 import ctypes
-import hashlib
-import os
-import shutil
-import subprocess
-import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 import torch
 
+from ._cuda_jit import compile_and_load_cuda_so
 from .bvt_v32 import detect_cuda_arch
 from .bvt_v33_pair8k import (
     PAIR8K_F32,
@@ -48,54 +44,6 @@ def _configure_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
     return lib
 
 
-def _find_nvcc() -> str:
-    cuda_home = os.environ.get("CUDA_HOME", "")
-    if cuda_home and os.path.isfile(os.path.join(cuda_home, "bin", "nvcc")):
-        return os.path.join(cuda_home, "bin", "nvcc")
-    for sp in sys.path:
-        cand = os.path.join(sp, "nvidia", "cu13", "bin", "nvcc")
-        if os.path.isfile(cand):
-            return cand
-    found = shutil.which("nvcc")
-    if found:
-        return found
-    for sys_cand in ("/usr/local/cuda/bin/nvcc", "/usr/local/cuda-13.2/bin/nvcc", "/usr/local/cuda-13.0/bin/nvcc"):
-        if os.path.isfile(sys_cand):
-            return sys_cand
-    return "nvcc"
-
-
-def _find_cccl_includes() -> List[str]:
-    incs: List[str] = []
-    for sp in sys.path:
-        for rel in ("nvidia/cu13/include/cccl", "flashinfer/data/cccl/libcudacxx/include"):
-            p = Path(sp) / rel
-            if p.is_dir() and str(p) not in incs:
-                incs.append(str(p))
-    for p in (
-        Path("/usr/local/cuda/include/cccl"),
-        Path("/usr/local/cuda-13.2/include/cccl"),
-        Path("/usr/local/cuda-13.0/include/cccl"),
-        Path("/usr/local/cuda/targets/x86_64-linux/include/cccl"),
-        Path("/usr/local/cuda/targets/sbsa-linux/include/cccl"),
-    ):
-        if p.is_dir() and str(p) not in incs:
-            incs.append(str(p))
-    return incs
-
-
-def _find_host_cxx() -> Optional[str]:
-    """Return an explicit C++ compiler for `-ccbin` if available (avoids gcc/g++ mismatch)."""
-    env_cxx = os.environ.get("BVT_NVCC_CCBIN") or os.environ.get("CXX")
-    if env_cxx and shutil.which(env_cxx):
-        return shutil.which(env_cxx)
-    for cand in ("g++", "g++-13", "g++-12", "g++-14", "clang++"):
-        path = shutil.which(cand)
-        if path:
-            return path
-    return None
-
-
 def load_bvt33_pair8k_lib(
     so_path: Optional[str] = None,
     *,
@@ -103,48 +51,20 @@ def load_bvt33_pair8k_lib(
     build_dir: Optional[str] = None,
 ) -> ctypes.CDLL:
     """Load (or JIT-compile via nvcc) the BVT v3.3 PAIR8K CUDA shared library."""
-    if so_path is None:
-        so_path = os.environ.get("BVT_V33_PAIR8K_SO", "")
-    if not so_path:
-        eff_arch = arch or (detect_cuda_arch() if torch.cuda.is_available() else "sm_120a")
-        cu_src = Path(__file__).resolve().parent / "cuda" / "bvt_v33_pair8k_kernels.cu"
-        compile_flags = [
-            "-O3", "-std=c++17", "-shared", "-Xcompiler", "-fPIC",
-            "--ptxas-options=-v,-warn-spills",
-            f"-gencode=arch=compute_{eff_arch.replace('sm_', '')},code={eff_arch}",
-        ]
-        hasher = hashlib.sha256()
-        hasher.update(cu_src.read_bytes())
-        hasher.update(("\n".join(compile_flags)).encode("utf-8"))
-        h = hasher.hexdigest()[:12]
-        out_dir = Path(build_dir or os.environ.get("BVT_V33_BUILD_DIR", "/tmp/bvt_v33_pair8k_build"))
-        out_dir.mkdir(parents=True, exist_ok=True)
-        so_file = out_dir / f"libbvt_v33_pair8k_{eff_arch}_{h}.so"
-        if not so_file.exists():
-            nvcc = _find_nvcc()
-            cmd = [nvcc]
-            ccbin = _find_host_cxx()
-            if ccbin:
-                cmd.extend(["-ccbin", ccbin])
-            cmd.extend(compile_flags)
-            for inc in _find_cccl_includes():
-                cmd.extend(["-I", inc])
-            if "nvidia/cu13/bin/nvcc" in nvcc:
-                cu13_inc = str(Path(nvcc).resolve().parents[1] / "include")
-                if os.path.isdir(cu13_inc):
-                    cmd.extend(["-I", cu13_inc])
-            tmp_so = out_dir / f".tmp_{os.getpid()}_{so_file.name}"
-            cmd.extend([str(cu_src), "-o", str(tmp_so)])
-            res = subprocess.run(cmd, capture_output=True, text=True)
-            if res.returncode != 0:
-                tmp_so.unlink(missing_ok=True)
-                raise RuntimeError(f"nvcc build failed for BVT v3.3 PAIR8K:\n{res.stderr}")
-            os.replace(tmp_so, so_file)
-        so_path = str(so_file)
-
-    if so_path not in _LOADED_LIBS:
-        _LOADED_LIBS[so_path] = _configure_lib(ctypes.CDLL(so_path))
-    return _LOADED_LIBS[so_path]
+    return compile_and_load_cuda_so(
+        cu_src=Path(__file__).resolve().parent / "cuda" / "bvt_v33_pair8k_kernels.cu",
+        lib_prefix="libbvt_v33_pair8k",
+        env_so_vars=("BVT_V33_PAIR8K_SO",),
+        env_build_dir_var="BVT_V33_BUILD_DIR",
+        default_build_dir="/tmp/bvt_v33_pair8k_build",
+        configure_fn=_configure_lib,
+        cache=_LOADED_LIBS,
+        so_path=so_path,
+        arch=arch,
+        default_arch="sm_120a",
+        detect_arch_fn=detect_cuda_arch,
+        build_dir=build_dir,
+    )
 
 
 def _get_device_pair_h2(device: torch.device) -> torch.Tensor:

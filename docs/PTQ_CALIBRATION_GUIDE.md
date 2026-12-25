@@ -34,7 +34,7 @@ recorder.save(
 - **Optional direct KL probe:** If you also run a fast ~16-doc $d\mathrm{KL} / d\mathrm{MSE}_l$ sensitivity sweep (which captures final-logit coupling on early/coda layers), write it to the exact same schema via `write_kl_probe_sensitivity(calib_dir / "layer_sensitivity.json", dkl_map)`.
 
 ### Stage B — Pre-Encode Allocation & QC Gate (`allocation_qc.json`)
-`scripts/encode_bvt_v32_coupled_ldlq.py` enforces the contract automatically before launching GPUs:
+`scripts/encode_bvt.py` enforces the contract automatically before launching GPUs:
 
 1. **Auto-discovers `<calib_dir>/layer_sensitivity.json`** (or accepts `--layer-sensitivity <path>` for JSON/CSV).
 2. **Fail-closed guard:** Refuses to run silently with flat per-layer weights unless `--allow-flat-layer-weights` is passed explicitly.

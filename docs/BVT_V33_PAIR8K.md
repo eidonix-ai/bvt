@@ -17,16 +17,16 @@ Every `PAIR8K` rate preserves exact `BVT v3.2` `(N=16, K=128)` super-block byte 
 | `5` | `P8K_R300` | `3.00` | `24` | `768 B` | `(6, 14, 256)` | `0.019071` | `17.20 dB` | `-17.5%` MSE |
 | `6` | `P8K_R350` | `3.50` | `28` | `896 B` | `(7, 14, 128)` | `0.009812` | `20.08 dB` | `-37.2%` MSE |
 | `7` | `P8K_R400` | `4.00` | `32` | `1024 B` | `(8, 14, 64)` | `0.005145` | `22.89 dB` | `-18.1%` vs. `R400_DUAL2` in **1 MMA pass** |
-| `8` | `P8K_R500_DUAL2` | `5.00` | `40` | `1280 B` | `R300 + 2⁻³·R200` | `~0.001430` | `~28.45 dB` | Vernier 2-plane (`sfb_lo=124`), beats raw FP8 |
-| `9` | `P8K_R550_DUAL2` | `5.50` | `44` | `1408 B` | `R350 + 2⁻³·R200` | `~0.000735` | `~31.34 dB` | Vernier 2-plane (`sfb_lo=124`), 0 extra scales |
-| `10` | `P8K_R600_DUAL2` | `6.00` | `48` | `1536 B` | `R400 + 2⁻⁴·R200` | `~0.000385` | `~34.15 dB` | Vernier 2-plane (`sfb_lo=123`), ~`5–6×` lower MSE than raw FP8 |
+| `8` *(exp)* | `P8K_R500_DUAL2` | `5.00` | `40` | `1280 B` | `R300 + 2⁻³·R200` | `~0.001430` | `~28.45 dB` | Experimental Vernier 2-plane (`--experimental-dual2`, pending serving kernel & rate-ID coordination) |
+| `9` *(exp)* | `P8K_R550_DUAL2` | `5.50` | `44` | `1408 B` | `R350 + 2⁻³·R200` | `~0.000735` | `~31.34 dB` | Experimental Vernier 2-plane (`--experimental-dual2`, pending serving kernel & rate-ID coordination) |
+| `10` *(exp)* | `P8K_R600_DUAL2` | `6.00` | `48` | `1536 B` | `R400 + 2⁻⁴·R200` | `~0.000385` | `~34.15 dB` | Experimental Vernier 2-plane (`--experimental-dual2`, pending serving kernel & rate-ID coordination) |
 
 ---
 
 ## 2. Canonical 8 KiB `E4M3 × E4M3` Pair-LUT (Zero Reachable NaNs)
 
 - **Alphabet:** 128 positive Gaussian quantile levels (normalized to `RMS = 2.2`) snapped to exact finite OCP FP8 `E4M3` byte codes (`0..126`, strictly excluding `0x7F`/`0xFF` NaN encodings).
-- **Table (`4096 × uint16 = 8 KiB`):** Each 12-bit window `s12 ∈ [0, 4096)` hashes via the standard BVT 1-IMAD Weyl-mix (`h = s12 * 0x9E3779B1 + 0x85EBCA6B`) into two signed `E4M3` bytes packed into a single `uint16` pair (`PAIR8K_U16`).
+- **Table (`4096 × uint16 = 8 KiB`):** Each 12-bit window `s12 ∈ [0, 4096)` hashes via the standard BVT 1-IMAD linear hash (`h = s12 * 0x9E3779B1 + 0x85EBCA6B`) into two signed `E4M3` bytes packed into a single `uint16` pair (`PAIR8K_U16`).
 - **Sign-bit extension for `L = 13` and `L = 14` (still 8 KiB SMEM!):**
   - `L = 12` (`P8K_R200`): direct `ld.shared.u16` at `win & 0xFFF`.
   - `L = 13` (`P8K_R250`): `pair ^= ((win >> 12) & 1) * 0x8080` (flips both signs).

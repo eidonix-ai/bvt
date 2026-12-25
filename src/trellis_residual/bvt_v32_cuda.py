@@ -7,16 +7,13 @@ Pure `src/trellis_residual/` implementation (zero external codec imports).
 from __future__ import annotations
 
 import ctypes
-import hashlib
-import os
-import subprocess
-import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 import torch
 
+from ._cuda_jit import compile_and_load_cuda_so, find_cccl_includes as _find_cccl_includes
 from .bvt_v32 import (
     BVT32_RATE_SPECS,
     RATE_DUAL2,
@@ -29,6 +26,7 @@ from .bvt_v32 import (
     pack_u_steps_to_tile_words_np,
     rate_sb_bytes,
 )
+from .shard_io import pack_lane_words_to_sb_bytes
 
 
 def _configure_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
@@ -37,9 +35,6 @@ def _configure_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
     lib.bvt_v32_scratch_bytes.restype = csz
     lib.bvt_v32_encode_blk32_device.argtypes = [vp, vp, vp, ci, vp, vp, ci, vp]
     lib.bvt_v32_encode_blk32_device.restype = ci
-    if hasattr(lib, "bvt_v32_encode_blk32_wava_device"):
-        lib.bvt_v32_encode_blk32_wava_device.argtypes = [vp, vp, vp, ci, vp, vp, ci, ci, vp]
-        lib.bvt_v32_encode_blk32_wava_device.restype = ci
     lib.bvt_v32_unpack_device.argtypes = [vp, vp, ci, vp, vp, ci, ci, vp]
     lib.bvt_v32_unpack_device.restype = ci
     lib.bvt_v32_decode_host.argtypes = [vp, vp, ci, vp, vp, ci, ci]
@@ -61,24 +56,6 @@ def _configure_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
 _LOADED_LIBS: Dict[str, ctypes.CDLL] = {}
 
 
-def _find_cccl_includes() -> List[str]:
-    incs: List[str] = []
-    for sp in sys.path:
-        for rel in ("nvidia/cu13/include/cccl", "flashinfer/data/cccl/libcudacxx/include"):
-            p = Path(sp) / rel
-            if p.is_dir() and str(p) not in incs:
-                incs.append(str(p))
-    for p in (
-        Path("/usr/local/cuda/include/cccl"),
-        Path("/usr/local/cuda-13.0/include/cccl"),
-        Path("/usr/local/cuda/targets/x86_64-linux/include/cccl"),
-        Path("/usr/local/cuda/targets/sbsa-linux/include/cccl"),
-    ):
-        if p.is_dir() and str(p) not in incs:
-            incs.append(str(p))
-    return incs
-
-
 def load_bvt32_lib(
     so_path: Optional[str] = None,
     *,
@@ -86,127 +63,38 @@ def load_bvt32_lib(
     build_dir: Optional[str] = None,
 ) -> ctypes.CDLL:
     """Load (or compile if needed) the BVT v3.2 CUDA shared library."""
-    if so_path is None:
-        so_path = os.environ.get("BVT_V32_SO", "") or os.environ.get("BVT_V32_LIB", "")
-    if not so_path:
-        eff_arch = arch or (detect_cuda_arch() if torch.cuda.is_available() else "sm_120a")
-        cu_src = Path(__file__).resolve().parent / "cuda" / "bvt_v32_kernels.cu"
-        compile_flags = [
-            "-O3", "-std=c++17", "-shared", "-Xcompiler", "-fPIC",
-            "--ptxas-options=-v,-warn-spills",
-            "-DCCCL_DISABLE_CTK_COMPATIBILITY_CHECK",
-            f"-gencode=arch=compute_{eff_arch.replace('sm_', '')},code={eff_arch}",
-        ]
-        hasher = hashlib.sha256()
-        hasher.update(cu_src.read_bytes())
-        hasher.update(("\n".join(compile_flags)).encode("utf-8"))
-        h = hasher.hexdigest()[:12]
-        out_dir = Path(build_dir or os.environ.get("BVT_V32_BUILD_DIR", "/tmp/bvt_v32_build"))
-        out_dir.mkdir(parents=True, exist_ok=True)
-        so_file = out_dir / f"libbvt_v32_{eff_arch}_{h}.so"
-        if not so_file.exists():
-            import shutil
-            nvcc = None
-            cuda_home = os.environ.get("CUDA_HOME", "")
-            if cuda_home and os.path.isfile(os.path.join(cuda_home, "bin", "nvcc")):
-                nvcc = os.path.join(cuda_home, "bin", "nvcc")
-            if nvcc is None:
-                for sp in sys.path:
-                    cand = os.path.join(sp, "nvidia", "cu13", "bin", "nvcc")
-                    if os.path.isfile(cand):
-                        nvcc = cand
-                        break
-            if nvcc is None:
-                nvcc = shutil.which("nvcc")
-            if nvcc is None and os.path.isfile("/usr/local/cuda/bin/nvcc"):
-                nvcc = "/usr/local/cuda/bin/nvcc"
-            cmd = [nvcc or "nvcc", *compile_flags]
-            for inc in _find_cccl_includes():
-                cmd.extend(["-I", inc])
-            if nvcc and "nvidia/cu13/bin/nvcc" in nvcc:
-                cu13_inc = str(Path(nvcc).resolve().parents[1] / "include")
-                if os.path.isdir(cu13_inc):
-                    cmd.extend(["-I", cu13_inc])
-            cmd.extend([str(cu_src), "-o", str(so_file)])
-            res = subprocess.run(cmd, capture_output=True, text=True)
-            if res.returncode != 0:
-                raise RuntimeError(f"nvcc build failed:\n{res.stderr}")
-        so_path = str(so_file)
+    return compile_and_load_cuda_so(
+        cu_src=Path(__file__).resolve().parent / "cuda" / "bvt_v32_kernels.cu",
+        lib_prefix="libbvt_v32",
+        env_so_vars=("BVT_V32_SO", "BVT_V32_LIB"),
+        env_build_dir_var="BVT_V32_BUILD_DIR",
+        default_build_dir="/tmp/bvt_v32_build",
+        configure_fn=_configure_lib,
+        cache=_LOADED_LIBS,
+        so_path=so_path,
+        arch=arch,
+        default_arch="sm_120a",
+        detect_arch_fn=detect_cuda_arch,
+        build_dir=build_dir,
+    )
 
-    if so_path not in _LOADED_LIBS:
-        _LOADED_LIBS[so_path] = _configure_lib(ctypes.CDLL(so_path))
-    return _LOADED_LIBS[so_path]
-
-
-# =============================================================================
-# Bit-Exact Super-Block Packer: `[N, K//32, 4]` (or `[N, K//32, 2, 4]` for DUAL2)
-# =============================================================================
 
 def pack_bvt32_sb_bytes(tile_words_u32: np.ndarray | torch.Tensor, rate_id: int) -> np.ndarray:
     """Pack lane-tile circular bitstreams into coalesced `(N16, K128)` SB bytes across all 9 rates (`0..8`)."""
-    if isinstance(tile_words_u32, torch.Tensor):
-        w_u32 = tile_words_u32.detach().cpu().numpy().astype(np.uint32, copy=False)
-    else:
-        w_u32 = np.asarray(tile_words_u32, dtype=np.uint32)
-
     rid = int(rate_id)
     if rid == RATE_DUAL2:
+        w_u32 = (
+            tile_words_u32.detach().cpu().numpy().astype(np.uint32, copy=False)
+            if isinstance(tile_words_u32, torch.Tensor)
+            else np.asarray(tile_words_u32, dtype=np.uint32)
+        )
         assert w_u32.ndim == 4 and w_u32.shape[2:] == (2, 4), f"RATE=8 DUAL2 expects [N, K//32, 2, 4], got {w_u32.shape}"
         N, n_blk32 = w_u32.shape[0], w_u32.shape[1]
         n_n16, n_k128 = N // 16, (n_blk32 * 32) // 128
-        hi_sb = pack_bvt32_sb_bytes(w_u32[:, :, 0, :], 1).reshape(n_n16, n_k128, 512)
-        lo_sb = pack_bvt32_sb_bytes(w_u32[:, :, 1, :], 1).reshape(n_n16, n_k128, 512)
-        out = np.concatenate([hi_sb, lo_sb], axis=2)  # [n_n16, n_k128, 1024]
-        return np.ascontiguousarray(out.reshape(-1))
-
-    assert w_u32.ndim == 3 and w_u32.shape[2] == 4, f"Expected [N, K//32, 4], got {w_u32.shape}"
-    N, n_blk32, _ = w_u32.shape
-    K = n_blk32 * 32
-    assert N % 16 == 0 and K % 128 == 0, f"Expected N%16==0, K%128==0, got {(N, K)}"
-    n_n16, n_k128 = N // 16, K // 128
-    B = RATE_ID_TO_B[rid]
-    sb_b = 32 * B
-
-    arr = np.ascontiguousarray(
-        w_u32.reshape(n_n16, 2, 8, n_k128, 4, 4).transpose(0, 3, 1, 2, 4, 5)
-    ).reshape(n_n16, n_k128, 2, 32, 4)
-    a = arr[:, :, 0, :, :]
-    b = arr[:, :, 1, :, :]
-
-    out = np.zeros((n_n16, n_k128, sb_b), dtype=np.uint8)
-    if B == 14:
-        out[:, :, 0:256] = np.stack([a[..., 0], b[..., 0]], axis=-1).astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 256)
-        m16 = (a[..., 1] & 0xFFFF) | ((b[..., 1] & 0xFFFF) << 16)
-        out[:, :, 256:384] = m16.astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 128)
-        h8 = ((a[..., 1] >> 16) & 0xFF) | (((b[..., 1] >> 16) & 0xFF) << 8)
-        out[:, :, 384:448] = h8.astype(np.uint16).view(np.uint8).reshape(n_n16, n_k128, 64)
-    else:
-        out[:, :, 0:512] = np.stack([a[..., 0], a[..., 1], b[..., 0], b[..., 1]], axis=-1).astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 512)
-        if B == 16:
-            pass
-        elif B == 18:
-            e8 = (a[..., 2] & 0xFF) | ((b[..., 2] & 0xFF) << 8)
-            out[:, :, 512:576] = e8.astype(np.uint16).view(np.uint8).reshape(n_n16, n_k128, 64)
-        elif B == 20:
-            e16 = (a[..., 2] & 0xFFFF) | ((b[..., 2] & 0xFFFF) << 16)
-            out[:, :, 512:640] = e16.astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 128)
-        elif B == 22:
-            e16 = (a[..., 2] & 0xFFFF) | ((b[..., 2] & 0xFFFF) << 16)
-            e8 = ((a[..., 2] >> 16) & 0xFF) | (((b[..., 2] >> 16) & 0xFF) << 8)
-            out[:, :, 512:640] = e16.astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 128)
-            out[:, :, 640:704] = e8.astype(np.uint16).view(np.uint8).reshape(n_n16, n_k128, 64)
-        elif B == 24:
-            out[:, :, 512:768] = np.stack([a[..., 2], b[..., 2]], axis=-1).astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 256)
-        elif B == 28:
-            out[:, :, 512:768] = np.stack([a[..., 2], b[..., 2]], axis=-1).astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 256)
-            h16 = (a[..., 3] & 0xFFFF) | ((b[..., 3] & 0xFFFF) << 16)
-            out[:, :, 768:896] = h16.astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 128)
-        elif B == 32:
-            out[:, :, 512:1024] = np.stack([a[..., 2], a[..., 3], b[..., 2], b[..., 3]], axis=-1).astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 512)
-        else:
-            raise ValueError(f"Unsupported B={B} for rate_id={rid}")
-
-    return np.ascontiguousarray(out.reshape(-1))
+        hi_sb = pack_lane_words_to_sb_bytes(w_u32[:, :, 0, :], 16).reshape(n_n16, n_k128, 512)
+        lo_sb = pack_lane_words_to_sb_bytes(w_u32[:, :, 1, :], 16).reshape(n_n16, n_k128, 512)
+        return np.ascontiguousarray(np.concatenate([hi_sb, lo_sb], axis=2).reshape(-1))
+    return pack_lane_words_to_sb_bytes(tile_words_u32, RATE_ID_TO_B[rid])
 
 
 def pack_bvt32_from_enc(enc: Dict[str, Any]) -> Dict[str, Any]:

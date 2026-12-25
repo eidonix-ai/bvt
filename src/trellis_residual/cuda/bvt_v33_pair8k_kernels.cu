@@ -42,6 +42,18 @@ namespace bvt_v33_pair8k {
 
 #if defined(__CUDACC__)
 
+template <int SHIFT, int K_STEP, int S_BITS>
+P8K_DEV P8K_FINL void trace_step_prev(int cur, uint32_t b, uint32_t& sp, uint32_t& v_sym) {
+    constexpr uint32_t S_MASK = (1u << S_BITS) - 1u;
+    if constexpr (SHIFT >= 0) {
+        v_sym = static_cast<uint32_t>(cur) >> SHIFT;
+        sp = ((static_cast<uint32_t>(cur) & ((1u << SHIFT) - 1u)) << K_STEP) | b;
+    } else {
+        v_sym = (static_cast<uint32_t>(cur) << (-SHIFT)) | (b >> S_BITS);
+        sp = b & S_MASK;
+    }
+}
+
 template <int K_STEP, int L_BITS, int S_BITS, int MIN_CTAS>
 P8K_GLOBAL P8K_LB(1 << S_BITS, MIN_CTAS) void k_pair8k_wava_blk32(
     const float* __restrict__ target,     // [N, 32]
@@ -239,12 +251,9 @@ P8K_GLOBAL P8K_LB(1 << S_BITS, MIN_CTAS) void k_pair8k_wava_blk32(
             int cur = tid;
             #pragma unroll 1
             for (int t = 15; t >= 0; --t) {
-                const uint32_t b = static_cast<uint32_t>(s_bp[t][cur]);
-                if constexpr (SHIFT >= 0) {
-                    cur = static_cast<int>(((static_cast<uint32_t>(cur) & ((1u << SHIFT) - 1u)) << K_STEP) | b);
-                } else {
-                    cur = static_cast<int>(b & (S - 1u));
-                }
+                uint32_t sp, v_sym;
+                trace_step_prev<SHIFT, K_STEP, S_BITS>(cur, static_cast<uint32_t>(s_bp[t][cur]), sp, v_sym);
+                cur = static_cast<int>(sp);
             }
             float cyc_c = 1.0e30f;
             if (cur == tid) {
@@ -252,15 +261,8 @@ P8K_GLOBAL P8K_LB(1 << S_BITS, MIN_CTAS) void k_pair8k_wava_blk32(
                 float acc = 0.0f;
                 #pragma unroll 1
                 for (int t = 15; t >= 0; --t) {
-                    const uint32_t b = static_cast<uint32_t>(s_bp[t][c2]);
                     uint32_t sp, v_sym;
-                    if constexpr (SHIFT >= 0) {
-                        v_sym = static_cast<uint32_t>(c2) >> SHIFT;
-                        sp = ((static_cast<uint32_t>(c2) & ((1u << SHIFT) - 1u)) << K_STEP) | b;
-                    } else {
-                        v_sym = (static_cast<uint32_t>(c2) << (-SHIFT)) | (b >> S_BITS);
-                        sp = b & (S - 1u);
-                    }
+                    trace_step_prev<SHIFT, K_STEP, S_BITS>(c2, static_cast<uint32_t>(s_bp[t][c2]), sp, v_sym);
                     const uint32_t win = sp | (v_sym << S_BITS);
                     float2 w = __half22float2(s_pair[win & 0xFFFu]);
                     if constexpr (L_BITS == 13) {
@@ -295,15 +297,8 @@ P8K_GLOBAL P8K_LB(1 << S_BITS, MIN_CTAS) void k_pair8k_wava_blk32(
                 int cur = best_s;
                 #pragma unroll 1
                 for (int t = 15; t >= 0; --t) {
-                    const uint32_t b = static_cast<uint32_t>(s_bp[t][cur]);
                     uint32_t sp, v_sym;
-                    if constexpr (SHIFT >= 0) {
-                        v_sym = static_cast<uint32_t>(cur) >> SHIFT;
-                        sp = ((static_cast<uint32_t>(cur) & ((1u << SHIFT) - 1u)) << K_STEP) | b;
-                    } else {
-                        v_sym = (static_cast<uint32_t>(cur) << (-SHIFT)) | (b >> S_BITS);
-                        sp = b & (S - 1u);
-                    }
+                    trace_step_prev<SHIFT, K_STEP, S_BITS>(cur, static_cast<uint32_t>(s_bp[t][cur]), sp, v_sym);
                     s_best_v[t] = static_cast<uint8_t>(v_sym);
                     cur = static_cast<int>(sp);
                 }
@@ -434,15 +429,8 @@ P8K_GLOBAL P8K_LB(1 << S_BITS, MIN_CTAS) void k_pair8k_wava_blk32(
                         int cur = s0;
                         #pragma unroll 1
                         for (int t = 15; t >= 0; --t) {
-                            const uint32_t b = static_cast<uint32_t>(s_bp[t][cur]);
                             uint32_t sp, v_sym;
-                            if constexpr (SHIFT >= 0) {
-                                v_sym = static_cast<uint32_t>(cur) >> SHIFT;
-                                sp = ((static_cast<uint32_t>(cur) & ((1u << SHIFT) - 1u)) << K_STEP) | b;
-                            } else {
-                                v_sym = (static_cast<uint32_t>(cur) << (-SHIFT)) | (b >> S_BITS);
-                                sp = b & (S - 1u);
-                            }
+                            trace_step_prev<SHIFT, K_STEP, S_BITS>(cur, static_cast<uint32_t>(s_bp[t][cur]), sp, v_sym);
                             s_best_v[t] = static_cast<uint8_t>(v_sym);
                             cur = static_cast<int>(sp);
                         }

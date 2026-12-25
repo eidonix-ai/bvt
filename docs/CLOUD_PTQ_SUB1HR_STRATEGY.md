@@ -68,7 +68,7 @@ All kernels compiled with `nvcc -O3 -std=c++17 --ptxas-options=-v,-warn-spills` 
 | **`BVT32_400_DUAL2`** (Warp-LUT Exact) | `4.00` | `1.56 ms` (`3.95M/s`) | — | — | Exact global opt. |
 
 > **Architectural Takeaway (`v3.2` vs. `v3.3 PAIR8K`):**
-> - For `BVT v3.2` (`S ∈ {16, 32}`), all-pairs exact DP already fits across 256 threads in `< 0.15 ms`; the warp-shuffle LUT exact kernel (`use_wava=False`) is **both faster (`2.1M–12.6M blk/s`) and 100% globally optimal**. (`--use-wava` is still available with a parallel fallback if needed.)
+> - For `BVT v3.2` (`S ∈ {16, 32}`), all-pairs exact DP already fits across 256 threads in `< 0.15 ms`; the warp-shuffle LUT exact kernel is **both faster (`2.1M–12.6M blk/s`) and 100% globally optimal**.
 > - For `BVT v3.3 PAIR8K` (`S ∈ {64, 128, 256}`), `O(S)` WAVA is essential (`S² = 65,536` does not fit in SMEM) and delivers **`8.7×–14.1×`** higher throughput than `4-weight E4M3 R400` (`46.01 ms`) at **`-17.7%` lower held-out E2E error**.
 
 ### 3.2 Real Frontier MoE Layer Benchmark (Layer 32, `H = 6144, I = 2048`, 16 Experts, 85/15 Held-Out Tokens)
@@ -109,7 +109,7 @@ Full end-to-end SwiGLU expert pipeline (`W1` stacked `[4096, 6144]` + uncoupled 
    - Stack `W1 = [gate; up]` across all TP ranks per expert (`1×` `prepare_*_hpack_chol(H_in)` shared across all experts/ranks in the layer!).
    - Use **`--scale-iters 1`** with `final_h_scale=True` (closed-form `H`-weighted `s0` refit) and `--no-delta2` (`sfb = 127`) for native FP8/rotated models.
    - For `PAIR8K`: use **`top_k_fallback=4`** (`k4` captures `> 95%` of `k8`'s gain at `~1.4×` higher speed) or `top_k_fallback=2` (`38.9 min` on 8 GPUs with `-16.1%` lower held-out NSE than legacy `E4M3`!).
-   - For `BVT v3.2`: use the default **warp-LUT exact** kernel (`use_wava=False`, `42.6–49.1 min` on 8 GPUs, `100%` globally optimal circular Viterbi).
+   - For `BVT v3.2`: use the default **warp-LUT exact** kernel (`42.6–49.1 min` on 8 GPUs, `100%` globally optimal circular Viterbi).
    - Compute uncoupled `H_mid(A_q)` on quantized `W1_hat` intermediates with single `eff_rank`-adaptive damping (`damp=0.0` inside `encode_*_matrix` to prevent double-damping).
 4. **Standalone HF Packaging & Datacenter Publish (`~6–8 min`):**
    - Run `scripts/pack_hf_bvt_checkpoint.py pack` (zero-copy passthrough of pure non-expert shards + BVT expert shards + `config.json` `quantization_config`).

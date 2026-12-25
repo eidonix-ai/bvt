@@ -13,7 +13,6 @@ from safetensors.numpy import save_file as st_save_file
 from scripts.encode_bvt import (
     CODEBOOK_MENUS,
     DEFAULT_CODEBOOK,
-    _slice_stacked_w1_sb,
     detect_moe_layout,
     encode_single_layer,
     format_codebook_table,
@@ -135,7 +134,6 @@ def test_unified_encode_bvt_end_to_end_and_hf_pack(tmp_path: Path) -> None:
         scale_iters=1,
         wava_revs=2,
         top_k_fallback=4,
-        use_wava_v32=False,
         max_experts=E,
     )
     assert rec["codebook"] == "e4m3_pair8k" and len(rec["shards"]) == TP
@@ -157,6 +155,7 @@ def test_codebook_registry_default_legacy_and_attribution() -> None:
     """Verify sane default codebook, friendly aliases, legacy status, and contributor attribution."""
     spec_def = resolve_codebook_name(None)
     assert spec_def.canonical == DEFAULT_CODEBOOK == "e4m3_pair8k"
+    assert spec_def.max_bpw == 4.00  # canonical 2.00-4.00 bpw unless --experimental-dual2
     assert "RECOMMENDED" in spec_def.status
     assert "Martin Vit" in spec_def.contributors
     assert resolve_codebook_name("fp8").canonical == "e4m3_pair8k"
@@ -172,26 +171,42 @@ def test_codebook_registry_default_legacy_and_attribution() -> None:
     assert "RECOMMENDED" in tbl and "LEGACY" in tbl and "Martin Vit" in tbl
 
 
-def test_qad_io_roundtrip_from_standalone_hf(tmp_path: Path) -> None:
-    """Verify Stage-2 QAD safetensors load -> update -> export roundtrip (exact weight reconstruction)."""
-    from src.trellis_residual.qad_io import export_bvt_layer_from_qad, load_bvt_layer_for_qad
+def test_qad_io_roundtrip_h512_and_direct_codes(tmp_path: Path) -> None:
+    """Verify Stage-2 QAD safetensors load/export with H512 fusion, direct code export, and H_mid."""
+    from src.trellis_residual.bvt_v32 import fuse_w2_h512_left
+    from src.trellis_residual.qad_io import (
+        export_bvt_layer_codes,
+        export_bvt_layer_from_qad,
+        load_bvt_layer_for_qad,
+    )
+    from src.trellis_residual.shard_io import save_bvt_shard, slice_stacked_w1_sb
 
     torch.manual_seed(29)
     base_dir = tmp_path / "base_hf"
     out_dir = tmp_path / "bvt_shards"
     hf_dir = tmp_path / "standalone_hf"
-    qad_shards = tmp_path / "qad_shards"
-    qad_hf = tmp_path / "qad_standalone_hf"
+    qad_direct = tmp_path / "qad_direct_shards"
+    qad_direct_hf = tmp_path / "qad_direct_hf"
+    qad_reenc = tmp_path / "qad_reenc_shards"
+    qad_reenc_hf = tmp_path / "qad_reenc_hf"
     base_dir.mkdir()
     out_dir.mkdir()
 
-    E, H, I, TP = 2, 128, 256, 2
+    # Use H=512 so w2_output_h512_fused=True is exercised end-to-end!
+    E, H, I, TP = 2, 512, 256, 2
+    I_local = I // TP
     tensors = {"model.embed_tokens.weight": np.ones((16, H), dtype=np.float16)}
+    w1_ref = []
+    w2_ref = []
     for e in range(E):
-        for p, shape in (("gate_proj", (I, H)), ("up_proj", (I, H)), ("down_proj", (H, I))):
-            tensors[f"model.layers.0.mlp.experts.{e}.{p}.weight"] = (
-                np.random.default_rng(200 + e).standard_normal(shape) * 0.05
-            ).astype(np.float16)
+        rng = np.random.default_rng(200 + e)
+        wg = (rng.standard_normal((I, H)) * 0.05).astype(np.float32)
+        wu = (rng.standard_normal((I, H)) * 0.05).astype(np.float32)
+        wd = (rng.standard_normal((H, I)) * 0.05).astype(np.float32)
+        w1_ref.append(torch.from_numpy(np.concatenate([wg, wu], axis=0)))
+        w2_ref.append(torch.from_numpy(wd))
+        for p, arr in (("gate_proj", wg), ("up_proj", wu), ("down_proj", wd)):
+            tensors[f"model.layers.0.mlp.experts.{e}.{p}.weight"] = arr.astype(np.float16)
     st_save_file(tensors, str(base_dir / "model-00001-of-00001.safetensors"))
     (base_dir / "model.safetensors.index.json").write_text(
         json.dumps({"metadata": {"total_size": 0}, "weight_map": {k: "model-00001-of-00001.safetensors" for k in tensors}}),
@@ -199,38 +214,76 @@ def test_qad_io_roundtrip_from_standalone_hf(tmp_path: Path) -> None:
     )
     (base_dir / "config.json").write_text(json.dumps({"model_type": "dummy_moe"}), encoding="utf-8")
 
-    wmap = load_hf_weight_map(base_dir)
-    layout = detect_moe_layout(base_dir, wmap)
-    raw_w = load_layer_experts_raw_cpu(layout, 0, base_dir, wmap, [0, 1])
-    encode_single_layer(
-        layout=layout, layer_idx=0, raw_weights=raw_w,
-        w1_rates=np.array([5, 7], dtype=np.uint8), w2_rates=np.array([6, 10], dtype=np.uint8),
-        out_dir=out_dir, device=torch.device("cpu"), codebook="e4m3_pair8k", tp_size=TP,
-        calib_dir=None, damp_w1=0.05, damp_w2=0.08, scale_iters=1,
-        wava_revs=2, top_k_fallback=2, use_wava_v32=False, max_experts=E,
-    )
+    # Encode layer 0 with w2_output_h512_fused=True!
+    r_w1_slabs = [[] for _ in range(TP)]
+    r_w2_slabs = [[] for _ in range(TP)]
+    r_w1_rs = [np.empty((E, 2 * I_local), dtype=np.float16) for _ in range(TP)]
+    r_w2_rs = [np.empty((E, H), dtype=np.float16) for _ in range(TP)]
+    w1_rates = np.array([5, 7], dtype=np.uint8)
+    w2_rates = np.array([6, 7], dtype=np.uint8)
+    for e in range(E):
+        e1 = encode_bvt33_pair8k_matrix(w1_ref[e], int(w1_rates[e]), scale_iters=1, top_k_fallback=2)
+        s1, rs1 = slice_stacked_w1_sb(
+            e1["codes_sb"], e1["row_scale_fp16"].numpy(),
+            PAIR8K_RATE_SPECS[int(w1_rates[e])].sb_bytes, True, I, H, TP,
+        )
+        for r in range(TP):
+            r_w1_slabs[r].append(s1[r])
+            r_w1_rs[r][e] = rs1[r]
+            w2_r = w2_ref[e][:, r * I_local : (r + 1) * I_local].contiguous()
+            e2 = encode_bvt33_pair8k_matrix(w2_r, int(w2_rates[e]), scale_iters=1, fuse_w2_h512=True, top_k_fallback=2)
+            r_w2_slabs[r].append(e2["codes_sb"])
+            r_w2_rs[r][e] = e2["row_scale_fp16"].numpy()
+    for r in range(TP):
+        save_bvt_shard(
+            out_dir=out_dir, layer_idx=0, rank=r, codebook="e4m3_pair8k",
+            codebook_status="RECOMMENDED (default)", codebook_contributors="Martin Vit (@voipmonitor)",
+            w1_slabs=r_w1_slabs[r], w1_scales=r_w1_rs[r], w1_rates=w1_rates,
+            w2_slabs=r_w2_slabs[r], w2_scales=r_w2_rs[r], w2_rates=w2_rates,
+            hidden_in=H, inter_local=I_local, gated=True, activation="silu",
+            clamp_scale=0.0, w2_output_h512_fused=True,
+        )
     pack_standalone_checkpoint(
         base_model_dir=base_dir, bvt_shards_dir=out_dir, out_dir=hf_dir,
-        bvt_key_template=layout.bvt_key_template,
+        bvt_key_template="model.layers.{layer}.mlp.bvt_tp{tp}_r{rank}.{tensor}",
     )
 
+    # 1. Verify load_bvt_layer_for_qad UN-FUSES H512 back to true model-space W2!
     state = load_bvt_layer_for_qad(hf_dir, layer_idx=0, device="cpu")
-    assert state["codebook"] == "e4m3_pair8k"
-    assert state["w1_hat"].shape == (E, 2 * I, H)
-    assert state["w2_hat"].shape == (E, H, I)
+    assert state["w2_output_h512_fused"] is True
+    w2_stack = torch.stack(w2_ref, dim=0)
+    # Must match model-space W2 (NOT rotated H512 @ W2!)
+    err_model_space = float((state["w2_hat"] - w2_stack).norm() / w2_stack.norm())
+    w2_rot_stack = torch.stack([fuse_w2_h512_left(w) for w in w2_ref], dim=0)
+    err_wrong_rot = float((state["w2_hat"] - w2_rot_stack).norm() / w2_stack.norm())
+    assert err_model_space < 0.15 and err_model_space * 5.0 < err_wrong_rot
 
-    # Simulate a small QAD gradient update and re-export -> repack standalone HF
+    # 2. Verify lossless direct discrete-code export (0.0 diff!)
+    export_bvt_layer_codes(
+        w1_slabs_by_rank=r_w1_slabs, w1_scales_by_rank=r_w1_rs,
+        w2_slabs_by_rank=r_w2_slabs, w2_scales_by_rank=r_w2_rs,
+        layer_state=state, out_dir=qad_direct,
+    )
+    pack_standalone_checkpoint(
+        base_model_dir=base_dir, bvt_shards_dir=qad_direct, out_dir=qad_direct_hf,
+        bvt_key_template="model.layers.{layer}.mlp.bvt_tp{tp}_r{rank}.{tensor}",
+    )
+    state_direct = load_bvt_layer_for_qad(qad_direct_hf, layer_idx=0, device="cpu")
+    assert state_direct["w2_output_h512_fused"] is True
+    assert float((state_direct["w2_hat"] - state["w2_hat"]).abs().max().item()) == 0.0
+
+    # 3. Verify curvature-aware continuous export preserves H512 & accepts H_mid
+    h_mid = [[torch.eye(I_local) for _ in range(TP)] for _ in range(E)]
     w1_qad = state["w1_hat"] * 1.01
     w2_qad = state["w2_hat"] * 0.99
-    shards = export_bvt_layer_from_qad(
-        w1_updated=w1_qad, w2_updated=w2_qad, layer_state=state, out_dir=qad_shards, device="cpu", top_k_fallback=2
+    export_bvt_layer_from_qad(
+        w1_updated=w1_qad, w2_updated=w2_qad, layer_state=state, out_dir=qad_reenc,
+        device="cpu", top_k_fallback=2, H_in=torch.eye(H), H_mid=h_mid,
     )
-    assert len(shards) == TP
-    pack_res = pack_standalone_checkpoint(
-        base_model_dir=base_dir, bvt_shards_dir=qad_shards, out_dir=qad_hf,
-        bvt_key_template=layout.bvt_key_template,
+    pack_standalone_checkpoint(
+        base_model_dir=base_dir, bvt_shards_dir=qad_reenc, out_dir=qad_reenc_hf,
+        bvt_key_template="model.layers.{layer}.mlp.bvt_tp{tp}_r{rank}.{tensor}",
     )
-    assert pack_res["bvt_shards"] == TP
-    state2 = load_bvt_layer_for_qad(qad_hf, layer_idx=0, device="cpu")
-    assert float((state2["w1_hat"] - w1_qad).norm() / w1_qad.norm()) < 0.15
-    assert float((state2["w2_hat"] - w2_qad).norm() / w2_qad.norm()) < 0.15
+    state_reenc = load_bvt_layer_for_qad(qad_reenc_hf, layer_idx=0, device="cpu")
+    assert state_reenc["w2_output_h512_fused"] is True
+    assert float((state_reenc["w2_hat"] - w2_qad).norm() / w2_qad.norm()) < 0.15

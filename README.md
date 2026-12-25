@@ -65,8 +65,7 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
 | `src/trellis_residual/qad_io.py` | Stage-2 QAD safetensors I/O (`load_bvt_layer_for_qad` / `export_bvt_layer_from_qad` for `e4m3_pair8k` & `e2m1`) |
 | `src/trellis_residual/calibration_qc.py` | Zero-overhead Phase-1 `LayerSensitivityRecorder`, routing-health audit & pre-encode `allocation_qc.json` gate |
 | `src/flare_bvt_v32_moe/` | `BVT v3.2` FLARE MoE runtime bindings & 3-stage decode megakernel |
-| `scripts/encode_bvt.py` | **Unified multi-GPU BVT PTQ safetensors encoder** (`--list-codebooks`, sane default `e4m3_pair8k` `2.00–6.00 bpw` + legacy `e2m1`, `--quality {fast,balanced,max}`, auto-detect BF16/FP8/MXFP4, async prefetch, direct `--pack-hf-dir`) |
-| `scripts/encode_bvt_v32_coupled_ldlq.py` | `[LEGACY]` `BVT v3.2` (`e2m1`) coupled-LDLQ & FLARE smoke encoder |
+| `scripts/encode_bvt.py` | **Unified multi-GPU BVT PTQ safetensors encoder** (`--list-codebooks`, sane default `e4m3_pair8k` `2.00–4.00 bpw` + legacy `e2m1`, `--quality {fast,balanced,max}`, auto-detect BF16/FP8/MXFP4, async prefetch, direct `--pack-hf-dir`) |
 | `scripts/pack_hf_bvt_checkpoint.py` | Standalone Hugging Face safetensors pack/unpack tool (`quant_method: "bvt"`, zero-copy pure non-expert shards) |
 | `src/trellis_residual/cuda/bvt_v3_kernels.cu` | `BVT v3.1` single-plane CUDA kernels & runtime (`src/flare_bvt_v3_moe/`, backwards compatible) |
 | `flare_patch/` | `hyperflare-recipes` integration patch & shard extractor |

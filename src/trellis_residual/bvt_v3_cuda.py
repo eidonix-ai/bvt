@@ -8,15 +8,13 @@ into the Zero-SMEM Blackwell `e4m3 x e2m1` QMMA + 3-stage `DS41-LAYER-MEGA` CUDA
 from __future__ import annotations
 
 import ctypes
-import hashlib
-import os
-import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 import torch
 
+from ._cuda_jit import compile_and_load_cuda_so
 from .bvt_v3 import (
     BVT3_RATE_SPECS,
     RATE_ID_MAP,
@@ -27,6 +25,7 @@ from .bvt_v3 import (
     pack_u_steps_to_tile_words_np,
     rate_sb_bytes,
 )
+from .shard_io import pack_lane_words_to_sb_bytes
 
 
 def _configure_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
@@ -62,102 +61,26 @@ def load_bvt3_lib(
     arch: Optional[str] = None,
     build_dir: Optional[str] = None,
 ) -> ctypes.CDLL:
-    """Load (or compile if needed) the BVT v3 CUDA shared library.
-
-    Zero host-init required: all constants are pure compile-time `static constexpr`
-    immediates (`0` `.bss`, `0` `.nv.global`, `0 B` SMEM LUTs, `0` `LDS`, `0` `popc`).
-    """
-    if so_path is None:
-        so_path = os.environ.get("BVT_V3_SO", "")
-    if not so_path:
-        eff_arch = arch or (detect_cuda_arch() if torch.cuda.is_available() else "sm_121a")
-        cu_src = Path(__file__).resolve().parent / "cuda" / "bvt_v3_kernels.cu"
-        h = hashlib.sha256(cu_src.read_bytes()).hexdigest()[:12]
-        out_dir = Path(build_dir or os.environ.get("BVT_V3_BUILD_DIR", "/tmp/bvt_v3_build"))
-        out_dir.mkdir(parents=True, exist_ok=True)
-        so_file = out_dir / f"libbvt_v3_{eff_arch}_{h}.so"
-        if not so_file.exists():
-            cmd = [
-                "nvcc", "-O3", "-std=c++17", "-shared", "-Xcompiler", "-fPIC",
-                "--ptxas-options=-v,-warn-spills",
-                f"-gencode=arch=compute_{eff_arch.replace('sm_', '')},code={eff_arch}",
-                str(cu_src), "-o", str(so_file),
-            ]
-            res = subprocess.run(cmd, capture_output=True, text=True)
-            if res.returncode != 0:
-                raise RuntimeError(f"nvcc build failed:\n{res.stderr}")
-        so_path = str(so_file)
-
-    if so_path not in _LOADED_LIBS:
-        _LOADED_LIBS[so_path] = _configure_lib(ctypes.CDLL(so_path))
-    return _LOADED_LIBS[so_path]
+    """Load (or compile if needed) the BVT v3 CUDA shared library."""
+    return compile_and_load_cuda_so(
+        cu_src=Path(__file__).resolve().parent / "cuda" / "bvt_v3_kernels.cu",
+        lib_prefix="libbvt_v3",
+        env_so_vars=("BVT_V3_SO",),
+        env_build_dir_var="BVT_V3_BUILD_DIR",
+        default_build_dir="/tmp/bvt_v3_build",
+        configure_fn=_configure_lib,
+        cache=_LOADED_LIBS,
+        so_path=so_path,
+        arch=arch,
+        default_arch="sm_121a",
+        detect_arch_fn=detect_cuda_arch,
+        build_dir=build_dir,
+    )
 
 
-# =============================================================================
-# Bit-Exact Super-Block Packer: `[N, K//32, 4]` uint32 -> coalesced `(N16, K128)` SB
-# =============================================================================
 def pack_bvt3_sb_bytes(tile_words_u32: np.ndarray | torch.Tensor, rate_id: int) -> np.ndarray:
-    """Pack `[N, K//32, 4]` uint32 lane-tile circular bitstreams into coalesced `(N16, K128)` SB bytes.
-
-    Matches `bvt3_load_lane_r<RATE>` and `bvt_v3_decode_host` bit-for-bit across all 8 rates (`0..7`).
-    """
-    if isinstance(tile_words_u32, torch.Tensor):
-        w_u32 = tile_words_u32.detach().cpu().numpy().astype(np.uint32, copy=False)
-    else:
-        w_u32 = np.asarray(tile_words_u32, dtype=np.uint32)
-
-    assert w_u32.ndim == 3 and w_u32.shape[2] == 4, f"Expected [N, K//32, 4], got {w_u32.shape}"
-    N, n_blk32, _ = w_u32.shape
-    K = n_blk32 * 32
-    assert N % 16 == 0 and K % 128 == 0, f"Expected N%16==0, K%128==0, got {(N, K)}"
-    n_n16, n_k128 = N // 16, K // 128
-    B = RATE_ID_TO_B[int(rate_id)]
-    sb_b = 32 * B
-
-    # [N, K//32, 4] -> [n_n16, n8=2, r8=8, n_k128, t=4, word=4]
-    # transpose -> [n_n16, n_k128, n8=2, r8=8, t=4, word=4] -> [n_n16, n_k128, 2, lane=32, 4]
-    arr = np.ascontiguousarray(
-        w_u32.reshape(n_n16, 2, 8, n_k128, 4, 4).transpose(0, 3, 1, 2, 4, 5)
-    ).reshape(n_n16, n_k128, 2, 32, 4)
-    a = arr[:, :, 0, :, :]  # [n_n16, n_k128, 32, 4] (row0: r8)
-    b = arr[:, :, 1, :, :]  # [n_n16, n_k128, 32, 4] (row1: 8 + r8)
-
-    out = np.zeros((n_n16, n_k128, sb_b), dtype=np.uint8)
-    if B == 14:
-        # 56b/row: [0..255]=uint2(a0, b0), [256..383]=uint32(a1[0..15] | b1[0..15]<<16), [384..447]=uint16(a1[16..23] | b1[16..23]<<8)
-        out[:, :, 0:256] = np.stack([a[..., 0], b[..., 0]], axis=-1).astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 256)
-        m16 = (a[..., 1] & 0xFFFF) | ((b[..., 1] & 0xFFFF) << 16)
-        out[:, :, 256:384] = m16.astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 128)
-        h8 = ((a[..., 1] >> 16) & 0xFF) | (((b[..., 1] >> 16) & 0xFF) << 8)
-        out[:, :, 384:448] = h8.astype(np.uint16).view(np.uint8).reshape(n_n16, n_k128, 64)
-    else:
-        # [0..511] = uint4(a0, a1, b0, b1)
-        out[:, :, 0:512] = np.stack([a[..., 0], a[..., 1], b[..., 0], b[..., 1]], axis=-1).astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 512)
-        if B == 16:
-            pass
-        elif B == 18:
-            e8 = (a[..., 2] & 0xFF) | ((b[..., 2] & 0xFF) << 8)
-            out[:, :, 512:576] = e8.astype(np.uint16).view(np.uint8).reshape(n_n16, n_k128, 64)
-        elif B == 20:
-            e16 = (a[..., 2] & 0xFFFF) | ((b[..., 2] & 0xFFFF) << 16)
-            out[:, :, 512:640] = e16.astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 128)
-        elif B == 22:
-            e16 = (a[..., 2] & 0xFFFF) | ((b[..., 2] & 0xFFFF) << 16)
-            e8 = ((a[..., 2] >> 16) & 0xFF) | (((b[..., 2] >> 16) & 0xFF) << 8)
-            out[:, :, 512:640] = e16.astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 128)
-            out[:, :, 640:704] = e8.astype(np.uint16).view(np.uint8).reshape(n_n16, n_k128, 64)
-        elif B == 24:
-            out[:, :, 512:768] = np.stack([a[..., 2], b[..., 2]], axis=-1).astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 256)
-        elif B == 28:
-            out[:, :, 512:768] = np.stack([a[..., 2], b[..., 2]], axis=-1).astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 256)
-            h16 = (a[..., 3] & 0xFFFF) | ((b[..., 3] & 0xFFFF) << 16)
-            out[:, :, 768:896] = h16.astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 128)
-        elif B == 32:
-            out[:, :, 512:1024] = np.stack([a[..., 2], a[..., 3], b[..., 2], b[..., 3]], axis=-1).astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 512)
-        else:
-            raise ValueError(f"Unsupported B={B} for rate_id={rate_id}")
-
-    return np.ascontiguousarray(out.reshape(-1))
+    """Pack `[N, K//32, 4]` uint32 lane-tile circular bitstreams into coalesced `(N16, K128)` SB bytes."""
+    return pack_lane_words_to_sb_bytes(tile_words_u32, RATE_ID_TO_B[int(rate_id)])
 
 
 def pack_bvt3_from_enc(enc: Dict[str, Any]) -> Dict[str, Any]:

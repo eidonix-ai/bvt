@@ -34,6 +34,7 @@ from .bvt_v32 import (
     unpermute_lane128_to_h128,
     unpermute_lane128_to_k32,
 )
+from .shard_io import pack_lane_words_to_sb_bytes
 
 # =============================================================================
 # 1. Rate Specifications & Canonical 8 KiB E4M3 x E4M3 Pair-LUT
@@ -102,7 +103,7 @@ def build_canonical_pair8k_table() -> Tuple[np.ndarray, np.ndarray]:
     """Build the deterministic 4,096-entry E4M3 x E4M3 pair table (8 KiB SMEM, 0 reachable NaNs).
 
     Uses a 128-point Gaussian quantile magnitude alphabet snapped to exact finite E4M3 codes
-    (RMS = 2.2) indexed via the standard 32-bit BVT 1-IMAD Weyl-mix hash on 12-bit windows.
+    (RMS = 2.2) indexed via the standard 32-bit BVT 1-IMAD linear hash on 12-bit windows.
     Higher-rate L=13 and L=14 windows reuse the exact same 8 KiB table via sign-bit XOR on bits 12..13.
     """
     e4m3_vals, e4m3_codes = _all_pos_e4m3()
@@ -272,14 +273,14 @@ def decode_tile_words_ref_np(words: np.ndarray, rate_id: int) -> np.ndarray:
 
 def pack_pair8k_sb_bytes(tile_words_u32: np.ndarray | torch.Tensor, rate_id: int) -> np.ndarray:
     """Pack `[N, K//32, 4]` (or `[2, N, K//32, 4]` for Vernier dual-plane) into `(N16, K128)` super-blocks."""
-    if isinstance(tile_words_u32, torch.Tensor):
-        w_u32 = tile_words_u32.detach().cpu().numpy().astype(np.uint32, copy=False)
-    else:
-        w_u32 = np.asarray(tile_words_u32, dtype=np.uint32)
-
     rid = int(rate_id)
     sp = PAIR8K_RATE_SPECS[rid]
     if sp.is_dual2:
+        w_u32 = (
+            tile_words_u32.detach().cpu().numpy().astype(np.uint32, copy=False)
+            if isinstance(tile_words_u32, torch.Tensor)
+            else np.asarray(tile_words_u32, dtype=np.uint32)
+        )
         assert w_u32.ndim == 4 and w_u32.shape[0] == 2 and w_u32.shape[3] == 4, (
             f"Expected [2, N, K//32, 4] for dual-plane rate_id={rid}, got {w_u32.shape}"
         )
@@ -288,38 +289,7 @@ def pack_pair8k_sb_bytes(tile_words_u32: np.ndarray | torch.Tensor, rate_id: int
         sb_hi = pack_pair8k_sb_bytes(w_u32[0], sp.hi_rate).reshape(n_sb, pair8k_sb_bytes(sp.hi_rate))
         sb_lo = pack_pair8k_sb_bytes(w_u32[1], sp.lo_rate).reshape(n_sb, pair8k_sb_bytes(sp.lo_rate))
         return np.ascontiguousarray(np.concatenate([sb_hi, sb_lo], axis=1).reshape(-1))
-    assert w_u32.ndim == 3 and w_u32.shape[2] == 4, f"Expected [N, K//32, 4], got {w_u32.shape}"
-    N, n_blk32, _ = w_u32.shape
-    K = n_blk32 * 32
-    assert N % 16 == 0 and K % 128 == 0, f"Expected N%16==0, K%128==0, got {(N, K)}"
-    n_n16, n_k128 = N // 16, K // 128
-    B = sp.B
-    sb_b = 32 * B
-
-    arr = np.ascontiguousarray(
-        w_u32.reshape(n_n16, 2, 8, n_k128, 4, 4).transpose(0, 3, 1, 2, 4, 5)
-    ).reshape(n_n16, n_k128, 2, 32, 4)
-    a = arr[:, :, 0, :, :]
-    b = arr[:, :, 1, :, :]
-
-    out = np.zeros((n_n16, n_k128, sb_b), dtype=np.uint8)
-    out[:, :, 0:512] = np.stack([a[..., 0], a[..., 1], b[..., 0], b[..., 1]], axis=-1).astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 512)
-    if B == 16:
-        pass
-    elif B == 20:
-        e16 = (a[..., 2] & 0xFFFF) | ((b[..., 2] & 0xFFFF) << 16)
-        out[:, :, 512:640] = e16.astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 128)
-    elif B == 24:
-        out[:, :, 512:768] = np.stack([a[..., 2], b[..., 2]], axis=-1).astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 256)
-    elif B == 28:
-        out[:, :, 512:768] = np.stack([a[..., 2], b[..., 2]], axis=-1).astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 256)
-        h16 = (a[..., 3] & 0xFFFF) | ((b[..., 3] & 0xFFFF) << 16)
-        out[:, :, 768:896] = h16.astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 128)
-    elif B == 32:
-        out[:, :, 512:1024] = np.stack([a[..., 2], a[..., 3], b[..., 2], b[..., 3]], axis=-1).astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 512)
-    else:
-        raise ValueError(f"Unsupported PAIR8K B={B} for rate_id={rid}")
-    return np.ascontiguousarray(out.reshape(-1))
+    return pack_lane_words_to_sb_bytes(tile_words_u32, sp.B)
 
 
 def unpack_pair8k_sb_to_k32_np(

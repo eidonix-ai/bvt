@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import argparse
 import gc
-import hashlib
 import heapq
 import json
 import math
@@ -46,7 +45,6 @@ import torch
 import torch.multiprocessing as mp
 import torch.nn.functional as F
 from safetensors import safe_open
-from safetensors.numpy import save_file as st_save_file
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -62,7 +60,6 @@ from src.trellis_residual.bvt_v33_pair8k import (
     PAIR8K_FULL_MENU,
     PAIR8K_MENU,
     PAIR8K_RATE_SPECS,
-    compute_pair8k_byte_ledger,
     encode_bvt33_pair8k_matrix,
     pair8k_sb_bytes,
     prepare_pair8k_hpack_chol,
@@ -74,6 +71,7 @@ from src.trellis_residual.calibration_qc import (
     load_layer_sensitivity,
     write_allocation_qc,
 )
+from src.trellis_residual.shard_io import save_bvt_shard, slice_stacked_w1_sb
 
 
 # =============================================================================
@@ -98,10 +96,10 @@ CODEBOOK_SPECS: Dict[str, CodebookSpec] = {
         aliases=("fp8", "pair8k"),
         status="RECOMMENDED (default)",
         alphabet="FP8 E4M3 (8 KiB Pair-LUT)",
-        bpw_range="2.00-6.00 bpw",
-        max_bpw=6.00,
-        contributors="Martin Vit (@voipmonitor) [PAIR8K & O(S) WAVA]; Derek Yates (@yatesdr / Eidonix) [LDS.128 & Vernier 5-6 bpw]",
-        description="Default for all new BVT safetensors builds: highest accuracy across 2-6 bpw + fast O(S) WAVA.",
+        bpw_range="2.00-4.00 bpw",
+        max_bpw=4.00,
+        contributors="Martin Vit (@voipmonitor) [PAIR8K & O(S) WAVA]; Derek Yates (@yatesdr / Eidonix) [LDS.128 & 4-CTA/SM]",
+        description="Default for all new BVT safetensors builds: highest accuracy across 2.00-4.00 bpw + fast O(S) WAVA (experimental 5-6 bpw via --experimental-dual2).",
     ),
     "e2m1": CodebookSpec(
         canonical="e2m1",
@@ -580,147 +578,6 @@ def _apply_activation(z_gate: Optional[torch.Tensor], z_up: torch.Tensor, activa
     return torch.relu(x).square()
 
 
-def _slice_stacked_w1_sb(
-    codes_sb: np.ndarray,
-    row_scales: np.ndarray,
-    rate_id: int,
-    codebook: str,
-    gated: bool,
-    inter_full: int,
-    hidden_in: int,
-    tp_size: int,
-) -> Tuple[List[np.ndarray], List[np.ndarray]]:
-    """Slice stacked `[2*I_full, H]` (or `[I_full, H]`) super-blocks into `tp_size` rank slabs (bit-exact)."""
-    n_k128 = hidden_in // 128
-    sb_b = _rate_sb_bytes(codebook, rate_id)
-    i_local = inter_full // tp_size
-    n16_local = i_local // 16
-    if gated:
-        sb = codes_sb.reshape(2 * (inter_full // 16), n_k128, sb_b)
-        n16_full = inter_full // 16
-        g_sb = sb[:n16_full]
-        u_sb = sb[n16_full:]
-        g_rs = row_scales[:inter_full]
-        u_rs = row_scales[inter_full:]
-        slabs_out, rs_out = [], []
-        for r in range(tp_size):
-            a0, a1 = r * n16_local, (r + 1) * n16_local
-            r0, r1 = r * i_local, (r + 1) * i_local
-            slabs_out.append(np.ascontiguousarray(np.concatenate([g_sb[a0:a1], u_sb[a0:a1]], axis=0).reshape(-1)))
-            rs_out.append(np.ascontiguousarray(np.concatenate([g_rs[r0:r1], u_rs[r0:r1]], axis=0)))
-        return slabs_out, rs_out
-    sb = codes_sb.reshape(inter_full // 16, n_k128, sb_b)
-    slabs_out, rs_out = [], []
-    for r in range(tp_size):
-        a0, a1 = r * n16_local, (r + 1) * n16_local
-        r0, r1 = r * i_local, (r + 1) * i_local
-        slabs_out.append(np.ascontiguousarray(sb[a0:a1].reshape(-1)))
-        rs_out.append(np.ascontiguousarray(row_scales[r0:r1]))
-    return slabs_out, rs_out
-
-
-def _save_bvt_shard(
-    *,
-    out_dir: Path,
-    layer_idx: int,
-    rank: int,
-    codebook: str,
-    w1_slabs: List[np.ndarray],
-    w1_scales: np.ndarray,
-    w1_rates: np.ndarray,
-    w2_slabs: List[np.ndarray],
-    w2_scales: np.ndarray,
-    w2_rates: np.ndarray,
-    hidden_in: int,
-    inter_local: int,
-    gated: bool,
-    activation: str,
-    clamp_scale: float,
-    extra_meta: Dict[str, Any],
-) -> Tuple[Path, Path, Dict[str, Any]]:
-    """Save canonical `layer_XX_rY.{safetensors,json}` directly compatible with `pack_hf_bvt_checkpoint.py`."""
-    E = len(w1_slabs)
-    fc1_local = 2 * inter_local if gated else inter_local
-    w1_offs = np.zeros((E,), dtype=np.int64)
-    w2_offs = np.zeros((E,), dtype=np.int64)
-    cur1, cur2 = 0, 0
-    for e in range(E):
-        w1_offs[e] = cur1
-        cur1 += int(w1_slabs[e].nbytes)
-        w2_offs[e] = cur2
-        cur2 += int(w2_slabs[e].nbytes)
-
-    w1_codes = np.ascontiguousarray(np.concatenate(w1_slabs, axis=0), dtype=np.uint8)
-    w2_codes = np.ascontiguousarray(np.concatenate(w2_slabs, axis=0), dtype=np.uint8)
-    w1_rates_u8 = np.ascontiguousarray(w1_rates, dtype=np.uint8)
-    w2_rates_u8 = np.ascontiguousarray(w2_rates, dtype=np.uint8)
-    w1_rs_f16 = np.ascontiguousarray(w1_scales, dtype=np.float16)
-    w2_rs_f16 = np.ascontiguousarray(w2_scales, dtype=np.float16)
-
-    tensors = {
-        "w1_codes": w1_codes,
-        "w1_expert_offsets": w1_offs,
-        "w1_expert_rates": w1_rates_u8,
-        "w1_row_scales": w1_rs_f16,
-        "w2_codes": w2_codes,
-        "w2_expert_offsets": w2_offs,
-        "w2_expert_rates": w2_rates_u8,
-        "w2_row_scales": w2_rs_f16,
-    }
-    st_path = out_dir / f"layer_{layer_idx:02d}_r{rank}.safetensors"
-    meta_path = out_dir / f"layer_{layer_idx:02d}_r{rank}.json"
-    st_save_file(tensors, str(st_path))
-
-    tensor_sha256 = {k: hashlib.sha256(v.tobytes()).hexdigest() for k, v in tensors.items()}
-    total_weights = E * (fc1_local * hidden_in + hidden_in * inter_local)
-    payload_bytes = int(w1_codes.nbytes + w2_codes.nbytes)
-    row_scale_bytes = int(w1_rs_f16.nbytes + w2_rs_f16.nbytes)
-    meta_bytes = int(w1_offs.nbytes + w2_offs.nbytes + w1_rates_u8.nbytes + w2_rates_u8.nbytes)
-    total_resident = payload_bytes + row_scale_bytes + meta_bytes
-    ledger = {
-        "format": "bvt_v33_pair8k" if codebook == "e4m3_pair8k" else "bvt_v32",
-        "codebook": codebook,
-        "num_experts": E,
-        "hidden_in": hidden_in,
-        "fc1_out": fc1_local,
-        "intermediate": inter_local,
-        "total_weights": int(total_weights),
-        "payload_bytes": payload_bytes,
-        "align_pad_bytes": 0,
-        "row_scale_bytes": row_scale_bytes,
-        "total_resident_bytes": total_resident,
-        "code_bpw": round(8.0 * payload_bytes / total_weights, 6),
-        "effective_bpw": round(8.0 * total_resident / total_weights, 6),
-    }
-
-    cb_spec = CODEBOOK_SPECS[codebook]
-    meta_payload = {
-        "format": "bvt_v33_pair8k" if codebook == "e4m3_pair8k" else "bvt_v32",
-        "version": "3.3" if codebook == "e4m3_pair8k" else "3.2",
-        "codebook": codebook,
-        "codebook_status": cb_spec.status,
-        "codebook_contributors": cb_spec.contributors,
-        "layer": int(layer_idx),
-        "rank": int(rank),
-        "num_experts": E,
-        "hidden_in": hidden_in,
-        "fc1_out": fc1_local,
-        "intermediate": inter_local,
-        "activation": activation,
-        "clamp_scale": float(clamp_scale),
-        "apply_h128_in": True,
-        "apply_h128_mid": True,
-        "w2_output_h512_fused": False,
-        "enable_delta2": False,
-        "sfb": 127,
-        "byte_ledger": ledger,
-        "tensor_sha256": tensor_sha256,
-        **extra_meta,
-    }
-    meta_path.write_text(json.dumps(meta_payload, indent=2) + "\n", encoding="utf-8")
-    return st_path, meta_path, ledger
-
-
 # =============================================================================
 # 5. Multi-GPU Layer Worker (Async Prefetch + Full-Rank H + Stacked W1)
 # =============================================================================
@@ -743,7 +600,6 @@ def encode_single_layer(
     scale_iters: int,
     wava_revs: int,
     top_k_fallback: int,
-    use_wava_v32: bool,
     max_experts: Optional[int],
     eval_heldout: bool = False,
 ) -> Dict[str, Any]:
@@ -860,8 +716,7 @@ def encode_single_layer(
         else:
             enc1 = encode_bvt32_matrix(
                 w1_full, rate_id=rid1, hpack_chol=chol1, damp=0.0,
-                scale_iters=scale_iters, enable_delta2=False, final_h_scale=True,
-                use_wava=use_wava_v32, wava_revs=wava_revs, verify_e2m1=False,
+                scale_iters=scale_iters, enable_delta2=False, final_h_scale=True, verify_e2m1=False,
             )
             pk1 = pack_bvt32_from_enc(enc1)
             w1_codes_full = pk1["codes"]
@@ -871,8 +726,8 @@ def encode_single_layer(
         w1_wnse_num += float((w1_hat - w1_full).pow(2).sum(dtype=torch.float64).item())
         w1_wnse_den += float(w1_full.pow(2).sum(dtype=torch.float64).item())
 
-        w1_rank_slabs, w1_rank_rs = _slice_stacked_w1_sb(
-            w1_codes_full, w1_rs_full, rid1, codebook, layout.gated, I_full, H_dim, tp_size
+        w1_rank_slabs, w1_rank_rs = slice_stacked_w1_sb(
+            w1_codes_full, w1_rs_full, _rate_sb_bytes(codebook, rid1), layout.gated, I_full, H_dim, tp_size
         )
         for r in range(tp_size):
             r_w1_slabs[r].append(w1_rank_slabs[r])
@@ -913,8 +768,7 @@ def encode_single_layer(
                 chol2 = prepare_bvt32_hpack_chol(H2_r, I_local, device, damp=0.0, need_k128_inv=False)
                 enc2 = encode_bvt32_matrix(
                     w2_r, rate_id=rid2, hpack_chol=chol2, damp=0.0,
-                    scale_iters=scale_iters, enable_delta2=False, final_h_scale=True,
-                    use_wava=use_wava_v32, wava_revs=wava_revs, verify_e2m1=False,
+                    scale_iters=scale_iters, enable_delta2=False, final_h_scale=True, verify_e2m1=False,
                 )
                 pk2 = pack_bvt32_from_enc(enc2)
                 r_w2_slabs[r].append(pk2["codes"])
@@ -940,13 +794,16 @@ def encode_single_layer(
             ev_num += float((y_q - y_ref).pow(2).sum(dtype=torch.float64).item())
             ev_den += float(y_ref.pow(2).sum(dtype=torch.float64).item())
 
+    cb_spec = CODEBOOK_SPECS[codebook]
     shards = []
     for r in range(tp_size):
-        st_p, meta_p, ledger = _save_bvt_shard(
+        st_p, meta_p, ledger = save_bvt_shard(
             out_dir=out_dir,
             layer_idx=layer_idx,
             rank=r,
             codebook=codebook,
+            codebook_status=cb_spec.status,
+            codebook_contributors=cb_spec.contributors,
             w1_slabs=r_w1_slabs[r],
             w1_scales=r_w1_scales[r],
             w1_rates=w1_rates[:n_exp],
@@ -1038,7 +895,6 @@ def _worker_main(
                 scale_iters=int(cfg_dict["scale_iters"]),
                 wava_revs=int(cfg_dict["wava_revs"]),
                 top_k_fallback=int(cfg_dict["top_k_fallback"]),
-                use_wava_v32=bool(cfg_dict["use_wava_v32"]),
                 max_experts=max_exp,
                 eval_heldout=bool(cfg_dict["eval_heldout"]),
             )
@@ -1135,7 +991,11 @@ def main() -> None:
     ap.add_argument("--scale-iters", type=int, default=None, help="Override LDLQ scale iterations (default from --quality: 1 w/ final H-refit).")
     ap.add_argument("--wava-revs", type=int, default=None, help="Override WAVA circular revolutions (default: 2).")
     ap.add_argument("--top-k-fallback", type=int, default=None, help="Override PAIR8K Pass-3 top-K exact cycle fallback width (default from --quality).")
-    ap.add_argument("--use-wava-v32", action="store_true", help="Use O(S) WAVA when using legacy --codebook e2m1 (warp-LUT exact is faster for e2m1).")
+    ap.add_argument(
+        "--experimental-dual2",
+        action="store_true",
+        help="Opt-in to experimental PAIR8K 5.00-6.00 bpw Vernier dual-plane rates (rate_id 8/9/10; no serving kernel yet).",
+    )
     ap.add_argument("--max-experts", type=int, default=None, help="Optional expert cap for quick smoke benchmarks.")
     ap.add_argument("--eval-heldout", action="store_true", help="Hold out 15% of per-expert tokens to report exact held-out E2E NSE.")
     ap.add_argument("--resume", action="store_true")
@@ -1156,10 +1016,26 @@ def main() -> None:
     wava_revs = int(args.wava_revs) if args.wava_revs is not None else preset["wava_revs"]
     top_k_fallback = int(args.top_k_fallback) if args.top_k_fallback is not None else preset["top_k_fallback"]
 
-    if float(args.target_bpw) > cb_spec.max_bpw + 1e-6:
+    max_allowed_bpw = 6.00 if (codebook == "e4m3_pair8k" and args.experimental_dual2) else cb_spec.max_bpw
+    if float(args.target_bpw) > max_allowed_bpw + 1e-6:
+        hint = (
+            "Pass --experimental-dual2 to opt into unservable experimental 5-6 bpw rates."
+            if codebook == "e4m3_pair8k"
+            else f"Use default --codebook {DEFAULT_CODEBOOK} (2.00-4.00 bpw)."
+        )
         raise ValueError(
-            f"--target-bpw={args.target_bpw:.2f} exceeds max bitrate ({cb_spec.max_bpw:.2f} bpw) for codebook '{codebook}'. "
-            f"Use default --codebook e4m3_pair8k (supports 2.00-6.00 bpw)."
+            f"--target-bpw={args.target_bpw:.2f} exceeds max bitrate ({max_allowed_bpw:.2f} bpw) for codebook '{codebook}'. {hint}"
+        )
+    if codebook == "e4m3_pair8k" and args.rate_menu in ("full", "high") and not args.experimental_dual2:
+        raise ValueError(
+            f"--rate-menu={args.rate_menu} includes experimental PAIR8K dual-plane rates (rate_id 8/9/10). "
+            "Pass --experimental-dual2 explicitly to opt in."
+        )
+    if args.experimental_dual2 and codebook == "e4m3_pair8k":
+        print(
+            "[EXPERIMENTAL] PAIR8K 5.00-6.00 bpw Vernier dual-plane (rate_id 8/9/10) enabled. "
+            "No FLARE/flashinfer serving kernel implements these rate IDs yet.",
+            flush=True,
         )
     if "LEGACY" in cb_spec.status:
         print(
@@ -1186,7 +1062,12 @@ def main() -> None:
         flush=True,
     )
 
-    menu_key = args.rate_menu or ("full" if float(args.target_bpw) > 3.95 or codebook == "e2m1" else "single")
+    if args.rate_menu is not None:
+        menu_key = args.rate_menu
+    elif codebook == "e2m1":
+        menu_key = "full"
+    else:
+        menu_key = "full" if args.experimental_dual2 else "single"
     allowed_rates = CODEBOOK_MENUS[codebook][menu_key]
 
     main_layers = tuple(l for l in layout.moe_layers if l not in set(layout.mtp_layers))
@@ -1282,7 +1163,6 @@ def main() -> None:
         "scale_iters": scale_iters,
         "wava_revs": wava_revs,
         "top_k_fallback": top_k_fallback,
-        "use_wava_v32": bool(args.use_wava_v32),
         "max_experts": args.max_experts,
         "eval_heldout": bool(args.eval_heldout),
     }

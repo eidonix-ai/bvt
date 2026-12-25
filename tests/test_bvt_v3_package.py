@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Self-contained verification suite for the BVT v3.1 full source package."""
+"""Self-contained verification suite for BVT v3.1 / v3.2 codecs and CUDA kernel contracts."""
 from __future__ import annotations
 
 import py_compile
@@ -18,16 +18,7 @@ from src.trellis_residual.bvt_v3 import (
     verify_exact_e2m1_bvt3,
 )
 from src.trellis_residual.bvt_v3_cuda import pack_bvt3_sb_bytes
-from scripts.encode_bvt_v31_coupled_ldlq import (
-    RATE_MENUS,
-    compute_eff_rank_adaptive_damp,
-    compute_hessian_eff_rank,
-    compute_kl_token_weights,
-    solve_bvt3_rate_allocation,
-    solve_coupled_w2_bvt3,
-    solve_joint_expert_gain,
-    swiglu_cap10,
-)
+from scripts.encode_bvt import compute_hessian_eff_rank, solve_global_bvt_allocation
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -63,36 +54,24 @@ def test_fwht_and_all_8_rates_roundtrip() -> None:
 
 def test_ptq_helpers_and_byte_ledger() -> None:
     torch.manual_seed(1)
-    m, H, I = 256, 128, 128
-    X = torch.randn((m, H))
-    W1 = torch.randn((2 * I, H)) * 0.05
-    W2 = torch.randn((H, I)) * 0.05
-    w_eff = compute_kl_token_weights(torch.ones((m,)), torch.rand((m,)) + 0.25)
+    H, I = 128, 128
+    low_h = torch.randn((4, 64)).t() @ torch.randn((4, 64)) + 1e-6 * torch.eye(64)
+    er_low = compute_hessian_eff_rank(low_h)
+    er_hi = compute_hessian_eff_rank(torch.eye(64))
+    assert er_hi > 60.0 and er_low < 10.0
 
-    enc1 = encode_bvt3_matrix(W1, rate_id=1, H_in=None, scale_iters=1)
-    gu0 = X @ W1.t()
-    guq = X @ enc1["W_hat"].t()
-    A0 = swiglu_cap10(gu0[:, :I], gu0[:, I:]) * w_eff[:, None]
-    Aq = swiglu_cap10(guq[:, :I], guq[:, I:]) * w_eff[:, None]
-
-    res = solve_coupled_w2_bvt3(A0, Aq, W2, w_eff, rate_id=3, eff_rank_adaptive_damp=True, accept_only_if_better=True)
-    assert res["nse_cpl_val"] <= res["nse_std_val"] if res["accepted"] else res["enc_chosen"] is res["enc_std"]
-
-    lam_low, er_low = compute_eff_rank_adaptive_damp(torch.randn((4, 64)).t() @ torch.randn((4, 64)) + 1e-6 * torch.eye(64), 0.05, n_eff=500.0, dim=64)
-    lam_hi, er_hi = compute_eff_rank_adaptive_damp(torch.eye(64), 0.05, n_eff=500.0, dim=64)
-    assert er_hi > 60.0 and lam_low > lam_hi
-
-    b = solve_joint_expert_gain(torch.tensor([[10.0]], dtype=torch.float64), torch.tensor([10.5], dtype=torch.float64), gain_damp=0.01)
-    assert abs(float(b[0].item()) - 1.05) < 0.01
-
-    w1_r, w2_r, st = solve_bvt3_rate_allocation(
-        np.array([4.0, 2.0, 1.0, 0.5]),
+    w1_r, w2_r, st = solve_global_bvt_allocation(
+        codebook="e2m1",
+        layers=(0,),
+        importance_le=np.array([[4.0, 2.0, 1.0, 0.5]]),
         target_bpw=2.42,
         w1_weights_per_exp=2 * I * H,
         w2_weights_per_exp=H * I,
-        row_scale_bytes_per_exp=(2 * I + H) * 2,
-        allowed_rates=RATE_MENUS["ldg2_4"],
+        tp_size=1,
+        hidden_in=H,
+        fc1_full=2 * I,
+        allowed_rates=(1, 3, 5, 6),
     )
-    ledger = compute_bvt3_byte_ledger(4, H, I, w1_r, w2_r, gated_w1=True)
+    ledger = compute_bvt3_byte_ledger(4, H, I, w1_r[0], w2_r[0], gated_w1=True)
     assert ledger["effective_bpw"] <= 2.42 + 1e-6
     assert ledger["total_resident_bytes"] == st["total_bytes"]

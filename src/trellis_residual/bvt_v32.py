@@ -337,8 +337,6 @@ def quant_blk32_viterbi_exact_v32(
     return_u_steps: bool = True,
     row_chunk: int = 256,
     use_cuda_kernel: bool = True,
-    use_wava: bool = False,
-    wava_revs: int = 2,
 ) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
     """Exact diagonal-Hessian-weighted circular Viterbi quantization of `target [N, 32]` with per-ks `delta2`.
 
@@ -364,14 +362,12 @@ def quant_blk32_viterbi_exact_v32(
         q_hi, u_hi = quant_blk32_viterbi_exact_v32(
             target, hd_safe, 1, d2_packed=d2_packed, return_u_steps=return_u_steps,
             row_chunk=row_chunk, use_cuda_kernel=use_cuda_kernel,
-            use_wava=use_wava, wava_revs=wava_revs,
         )
         # Residual in target-space scaled by 4.0 so k_bvt32_viterbi_encode_blk32 divides by 2^d2 -> exact 4*(target/2^d2 - q_hi)!
         res_tgt = 4.0 * (target - q_hi * mult)
         q_lo, u_lo = quant_blk32_viterbi_exact_v32(
             res_tgt, hd_safe, 1, d2_packed=d2_packed, return_u_steps=return_u_steps,
             row_chunk=row_chunk, use_cuda_kernel=use_cuda_kernel,
-            use_wava=use_wava, wava_revs=wava_revs,
         )
         q_tot = q_hi + 0.25 * q_lo
         u_tot = torch.stack([u_hi, u_lo], dim=1) if (return_u_steps and u_hi is not None and u_lo is not None) else None
@@ -386,29 +382,16 @@ def quant_blk32_viterbi_exact_v32(
             q_out = torch.empty((N_rows, 32), device=dev, dtype=torch.float32)
             u_out = torch.empty((N_rows, 8), device=dev, dtype=torch.int64) if return_u_steps else None
             stream = torch.cuda.current_stream(dev).cuda_stream
-            if use_wava and hasattr(lib, "bvt_v32_encode_blk32_wava_device"):
-                rc = lib.bvt_v32_encode_blk32_wava_device(
-                    tgt_c.data_ptr(),
-                    hd_c.data_ptr(),
-                    0 if d2_c is None else d2_c.data_ptr(),
-                    rid,
-                    q_out.data_ptr(),
-                    0 if u_out is None else u_out.data_ptr(),
-                    int(N_rows),
-                    int(wava_revs),
-                    stream,
-                )
-            else:
-                rc = lib.bvt_v32_encode_blk32_device(
-                    tgt_c.data_ptr(),
-                    hd_c.data_ptr(),
-                    0 if d2_c is None else d2_c.data_ptr(),
-                    rid,
-                    q_out.data_ptr(),
-                    0 if u_out is None else u_out.data_ptr(),
-                    int(N_rows),
-                    stream,
-                )
+            rc = lib.bvt_v32_encode_blk32_device(
+                tgt_c.data_ptr(),
+                hd_c.data_ptr(),
+                0 if d2_c is None else d2_c.data_ptr(),
+                rid,
+                q_out.data_ptr(),
+                0 if u_out is None else u_out.data_ptr(),
+                int(N_rows),
+                stream,
+            )
             if rc != 0:
                 raise RuntimeError(f"bvt_v32_encode_blk32_device failed rc={rc} rate={rid}")
             return q_out, u_out
@@ -594,8 +577,6 @@ def encode_bvt32_matrix(
     verify_e2m1: bool = True,
     enable_delta2: bool = True,
     final_h_scale: bool = True,
-    use_wava: bool = False,
-    wava_revs: int = 2,
 ) -> Dict[str, Any]:
     """Encode weight matrix `W [N, K]` into bit-exact `BVT v3.2` super-blocks + `sfb_delta`.
 
@@ -672,7 +653,6 @@ def encode_bvt32_matrix(
                 target = (W_enc[:, c0:c1] + acc_res[:, c0:c1] @ L_blk_inv[b]) / row_scale[:, None]
                 q_b, u_b = quant_blk32_viterbi_exact_v32(
                     target, h_diag[c0:c1], rid, d2_packed=d2_kb, return_u_steps=last_it,
-                    use_wava=use_wava, wava_revs=wava_revs,
                 )
                 q_eff_b = q_b * mult_32
                 Q_raw_best[:, c0:c1] = q_b

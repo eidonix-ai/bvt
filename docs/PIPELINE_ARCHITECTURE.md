@@ -42,7 +42,7 @@ Every stage reads and writes standard Hugging Face safetensors, so contributors 
 **Goal:** Produce a high-quality, verified PTQ checkpoint once and publish it as the canonical base for community inference, QAD training, and downstream runtime packaging.
 
 ### Recommended Codebooks (`python3 scripts/encode_bvt.py --list-codebooks`)
-- **`e4m3_pair8k` (`RECOMMENDED`, default, aliases `fp8`, `pair8k`):** `2.00–4.00 bpw` single-plane `E4M3 × E4M3` 8 KiB Pair-LUT + `5.00–6.00 bpw` Vernier dual-plane, encoded with `O(S)` circular WAVA (**Martin Vit `@voipmonitor`**; Blackwell `LDS.128`, `4 CTAs/SM`, & 5–6 bpw Vernier dual-plane by **Derek Yates `@yatesdr` / Eidonix**).
+- **`e4m3_pair8k` (`RECOMMENDED`, default, aliases `fp8`, `pair8k`):** `2.00–4.00 bpw` single-plane `E4M3 × E4M3` 8 KiB Pair-LUT encoded with `O(S)` circular WAVA (**Martin Vit `@voipmonitor`**; Blackwell `LDS.128` & `4 CTAs/SM` by **Derek Yates `@yatesdr` / Eidonix**). *(Experimental `5.00–6.00 bpw` Vernier dual-plane is opt-in via `--experimental-dual2` pending serving kernel & rate-ID coordination.)*
 - **`e2m1` (`LEGACY (v3.2)`, aliases `fp4-legacy`, `v32-legacy`):** `1.75–3.50 bpw` + `4.00_DUAL2` zero-SMEM register-hash codebook (**Derek Yates `@yatesdr` / Eidonix**), maintained for backwards compatibility with existing FLARE `v0.7.x` cores.
 
 ### Standard Command
@@ -76,26 +76,26 @@ python3 scripts/encode_bvt.py \
 
 ### Programmatic I/O (`src/trellis_residual/qad_io.py`)
 ```python
-from src.trellis_residual.qad_io import (
-    load_bvt_layer_for_qad,
+from trellis_residual.qad_io import (
+    export_bvt_layer_codes,
     export_bvt_layer_from_qad,
+    load_bvt_layer_for_qad,
 )
 
-# 1. Unpack one layer's TP-merged continuous W1/W2 weights, scales & per-expert rates
+# 1. Unpack one layer's true model-space W1/W2 (automatically un-fusing H512 when set!)
 layer_state = load_bvt_layer_for_qad(hf_bvt_dir, layer_idx=32, device="cuda:0")
-# -> layer_state["w1_hat"], layer_state["w2_hat"], layer_state["w1_rates"], ...
 
-# 2. Run your STE-QAD training loop (using quant_blk32_pair8k_cuda w/ h_per_row + hyst_tau)
+# 2. Run your STE-QAD training loop (quant_blk32_pair8k_cuda w/ h_per_row + hyst_tau)
 # ...
 
-# 3. Re-encode updated continuous weights back into canonical TP-sharded BVT shards
-export_bvt_layer_from_qad(
-    w1_updated=w1_qad,
-    w2_updated=w2_qad,
-    layer_state=layer_state,
-    out_dir=qad_shards_dir,
-    device="cuda:0",
+# 3a. Preferred (zero lossy re-quantization): export the exact trained discrete QAD codes
+export_bvt_layer_codes(
+    w1_slabs_by_rank=qad_w1_slabs, w1_scales_by_rank=qad_w1_scales,
+    w2_slabs_by_rank=qad_w2_slabs, w2_scales_by_rank=qad_w2_scales,
+    layer_state=layer_state, out_dir=qad_shards_dir,
 )
+# 3b. Or re-encode continuous weights with per-expert H_in / H_mid curvature (preserving H512)
+# export_bvt_layer_from_qad(w1_updated=..., w2_updated=..., layer_state=layer_state, H_in=..., H_mid=..., ...)
 # Then run `scripts/pack_hf_bvt_checkpoint.py pack` to emit the QAD standalone HF repo!
 ```
 

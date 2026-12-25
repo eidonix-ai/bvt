@@ -34,8 +34,8 @@ from src.trellis_residual.bvt_v33_pair8k import (
     solve_pair8k_rate_allocation,
     unpack_pair8k_sb_to_k32_np,
 )
+from src.trellis_residual._cuda_jit import find_nvcc as _find_nvcc
 from src.trellis_residual.bvt_v33_pair8k_cuda import (
-    _find_nvcc,
     decode_pair8k_sb_host,
     load_bvt33_pair8k_lib,
     quant_blk32_pair8k_cuda,
