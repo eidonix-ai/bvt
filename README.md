@@ -48,13 +48,17 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
 | `src/trellis_residual/cuda/bvt_v32_kernels.cu` | Production `BVT v3.2` `sm_120a`/`sm_121a` CUDA kernels (Uniform W4A8, Vernier `R400_DUAL2`, `0`-spill) |
 | `src/trellis_residual/bvt_v32.py` | `BVT v3.2` PyTorch/GPU circular Viterbi + Block-32 LDLQ + Vernier dual-plane codec |
 | `src/trellis_residual/bvt_v32_cuda.py` | `BVT v3.2` `nvcc` JIT wrapper, `(N16, K128)` super-block packer, benchmark harness |
+| `src/trellis_residual/bvt_v33_pair8k.py` | `BVT v3.3 PAIR8K` single-plane `E4M3 × E4M3` 8 KiB Pair-LUT codec + `O(S)` circular WAVA + Block-32 LDLQ |
+| `src/trellis_residual/bvt_v33_pair8k_cuda.py` | `BVT v3.3 PAIR8K` `nvcc` JIT wrapper for `sm_120a`/`sm_121a` `O(S)` WAVA encoder, GPU unpacker & C host decoder |
+| `src/trellis_residual/cuda/bvt_v33_pair8k_kernels.cu` | Zero-spill `sm_120a`/`sm_121a` `O(S)` circular tail-biting WAVA encoder & super-block unpacker (`h_per_row` + hysteresis) |
 | `src/trellis_residual/calibration_qc.py` | Zero-overhead Phase-1 `LayerSensitivityRecorder`, routing-health audit & pre-encode `allocation_qc.json` gate |
 | `src/flare_bvt_v32_moe/` | `BVT v3.2` FLARE MoE runtime bindings & 3-stage decode megakernel |
 | `scripts/encode_bvt_v32_coupled_ldlq.py` | Multi-GPU `BVT v3.2` static PTQ encoder (uncoupled `H_mid`, Vernier dual-plane, `W_ldlq`, fail-closed QC gate) |
 | `scripts/pack_hf_bvt_checkpoint.py` | Standalone Hugging Face safetensors pack/unpack tool (`quant_method: "bvt"`, zero-copy pure non-expert shards) |
 | `src/trellis_residual/cuda/bvt_v3_kernels.cu` | `BVT v3.1` single-plane CUDA kernels & runtime (`src/flare_bvt_v3_moe/`, backwards compatible) |
 | `flare_patch/` | `hyperflare-recipes` integration patch & shard extractor |
-| `examples/quickstart_bvt3.py` | 1-command encode/decode verification across bitrates |
+| `examples/quickstart_bvt3.py` | 1-command encode/decode verification across bitrates (`quickstart_pair8k.py` for `BVT v3.3 PAIR8K`) |
+| `docs/BVT_V33_PAIR8K.md` | `BVT v3.3 PAIR8K` format spec, 8 KiB `E4M3` Pair-LUT, `O(S)` WAVA algorithm & Blackwell `e4m3×e4m3` unpack contract |
 | `docs/PTQ_CALIBRATION_GUIDE.md` | Standard `Phase 1 → QC → Encode` contract, token-budgeted `EidoCal-PTQ` mixing & steering guide |
 | `docs/BVT_V31_PTQ_NOTES.md` | PTQ methodology, negative results, and PDL barrier notes |
 | `docs/ROADMAP_V32.md` | `BVT v3.2` & post-v3.2 roadmap (`FP8` alphabets, `prepacked_a`, portable kernels) |
