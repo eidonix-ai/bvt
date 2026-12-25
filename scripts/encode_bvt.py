@@ -886,6 +886,7 @@ def _worker_main(
     gpu_id = gpu_ids[rank_idx]
     torch.cuda.set_device(gpu_id)
     torch.backends.cuda.matmul.allow_tf32 = True
+    torch.set_num_threads(max(1, int(os.environ.get("OMP_NUM_THREADS", "4"))))
     device = torch.device(f"cuda:{gpu_id}")
 
     model_dir = Path(cfg_dict["model_dir"])
