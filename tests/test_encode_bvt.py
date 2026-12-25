@@ -12,11 +12,14 @@ from safetensors.numpy import save_file as st_save_file
 
 from scripts.encode_bvt import (
     CODEBOOK_MENUS,
+    DEFAULT_CODEBOOK,
     _slice_stacked_w1_sb,
     detect_moe_layout,
     encode_single_layer,
+    format_codebook_table,
     load_hf_weight_map,
     load_layer_experts_raw_cpu,
+    resolve_codebook_name,
     solve_global_bvt_allocation,
 )
 from scripts.pack_hf_bvt_checkpoint import pack_standalone_checkpoint
@@ -146,4 +149,24 @@ def test_unified_encode_bvt_end_to_end_and_hf_pack(tmp_path: Path) -> None:
     cfg = json.loads((hf_dir / "config.json").read_text(encoding="utf-8"))
     assert cfg["quantization_config"]["quant_method"] == "bvt"
     assert cfg["quantization_config"]["codebook"] == "e4m3_pair8k"
+    assert "Martin Vit" in cfg["quantization_config"]["codebook_contributors"]
     assert cfg["quantization_config"]["format"] == "bvt_v33_pair8k"
+
+
+def test_codebook_registry_default_legacy_and_attribution() -> None:
+    """Verify sane default codebook, friendly aliases, legacy status, and contributor attribution."""
+    spec_def = resolve_codebook_name(None)
+    assert spec_def.canonical == DEFAULT_CODEBOOK == "e4m3_pair8k"
+    assert "RECOMMENDED" in spec_def.status
+    assert "Martin Vit" in spec_def.contributors
+    assert resolve_codebook_name("fp8").canonical == "e4m3_pair8k"
+    assert resolve_codebook_name("pair8k").canonical == "e4m3_pair8k"
+
+    spec_leg = resolve_codebook_name("fp4-legacy")
+    assert spec_leg.canonical == "e2m1"
+    assert "LEGACY" in spec_leg.status
+    assert "Derek Yates" in spec_leg.contributors
+    assert resolve_codebook_name("e2m1").canonical == "e2m1"
+
+    tbl = format_codebook_table()
+    assert "RECOMMENDED" in tbl and "LEGACY" in tbl and "Martin Vit" in tbl

@@ -393,9 +393,15 @@ def pack_standalone_checkpoint(
     cfg: Dict[str, Any] = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
     first_meta = plan["first_shard_meta"] or {}
     codebook = first_meta.get("codebook") or ("e4m3_pair8k" if "pair8k" in str(plan["format"]) else "e2m1")
+    codebook_contributors = first_meta.get("codebook_contributors") or (
+        "Martin Vit (@voipmonitor) [PAIR8K & O(S) WAVA]; Derek Yates (@yatesdr / Eidonix)"
+        if codebook == "e4m3_pair8k"
+        else "Derek Yates (@yatesdr / Eidonix)"
+    )
     cfg["quantization_config"] = {
         "quant_method": "bvt",
         "codebook": codebook,
+        "codebook_contributors": codebook_contributors,
         "format": plan["format"],
         "version": plan["version"],
         "effective_bpw": plan["effective_bpw"],
@@ -421,6 +427,7 @@ def pack_standalone_checkpoint(
     manifest_payload = {
         "schema": "bvt_hf_standalone_v1",
         "codebook": codebook,
+        "codebook_contributors": codebook_contributors,
         "format": plan["format"],
         "version": plan["version"],
         "effective_bpw": plan["effective_bpw"],

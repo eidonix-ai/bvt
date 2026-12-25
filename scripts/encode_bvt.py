@@ -77,8 +77,83 @@ from src.trellis_residual.calibration_qc import (
 
 
 # =============================================================================
-# 1. Codebook Menus & Rate Helpers
+# 1. Codebook Registry (Status, Attribution, Aliases & Menus)
 # =============================================================================
+
+@dataclass(frozen=True)
+class CodebookSpec:
+    canonical: str
+    aliases: Tuple[str, ...]
+    status: str            # "RECOMMENDED" or "LEGACY (v3.2)"
+    alphabet: str
+    bpw_range: str
+    max_bpw: float
+    contributors: str
+    description: str
+
+
+CODEBOOK_SPECS: Dict[str, CodebookSpec] = {
+    "e4m3_pair8k": CodebookSpec(
+        canonical="e4m3_pair8k",
+        aliases=("fp8", "pair8k"),
+        status="RECOMMENDED (default)",
+        alphabet="FP8 E4M3 (8 KiB Pair-LUT)",
+        bpw_range="2.00-6.00 bpw",
+        max_bpw=6.00,
+        contributors="Martin Vit (@voipmonitor) [PAIR8K & O(S) WAVA]; Derek Yates (@yatesdr / Eidonix) [LDS.128 & Vernier 5-6 bpw]",
+        description="Default for all new BVT safetensors builds: highest accuracy across 2-6 bpw + fast O(S) WAVA.",
+    ),
+    "e2m1": CodebookSpec(
+        canonical="e2m1",
+        aliases=("fp4-legacy", "v32-legacy"),
+        status="LEGACY (v3.2)",
+        alphabet="FP4 E2M1 (0 B SMEM register-hash)",
+        bpw_range="1.75-4.00 bpw",
+        max_bpw=4.00,
+        contributors="Derek Yates (@yatesdr / Eidonix)",
+        description="Legacy compatibility mode for existing FLARE v0.7.x zero-SMEM cores.",
+    ),
+}
+
+DEFAULT_CODEBOOK = "e4m3_pair8k"
+
+QUALITY_PRESETS: Dict[str, Dict[str, int]] = {
+    "fast":     {"top_k_fallback": 2, "scale_iters": 1, "wava_revs": 2},
+    "balanced": {"top_k_fallback": 4, "scale_iters": 1, "wava_revs": 2},
+    "max":      {"top_k_fallback": 8, "scale_iters": 1, "wava_revs": 2},
+}
+
+
+def resolve_codebook_name(raw: Optional[str]) -> CodebookSpec:
+    """Resolve canonical codebook or friendly alias (`fp8`, `fp4-legacy`), defaulting to `e4m3_pair8k`."""
+    key = (raw or DEFAULT_CODEBOOK).strip().lower()
+    if key in CODEBOOK_SPECS:
+        return CODEBOOK_SPECS[key]
+    for spec in CODEBOOK_SPECS.values():
+        if key in spec.aliases:
+            return spec
+    valid = []
+    for spec in CODEBOOK_SPECS.values():
+        valid.append(f"{spec.canonical} ({', '.join(spec.aliases)})")
+    raise ValueError(f"Unknown codebook {raw!r}. Valid options: {'; '.join(valid)}")
+
+
+def format_codebook_table() -> str:
+    """Render a concise terminal table of available BVT codebooks, status, and contributor attribution."""
+    lines = [
+        "Available BVT Codebooks:",
+        f"  {'Codebook':<13} {'Aliases':<22} {'Status':<22} {'Range':<14} Contributors",
+        f"  {'-'*13} {'-'*22} {'-'*22} {'-'*14} {'-'*40}",
+    ]
+    for spec in CODEBOOK_SPECS.values():
+        lines.append(
+            f"  {spec.canonical:<13} {', '.join(spec.aliases):<22} {spec.status:<22} {spec.bpw_range:<14} {spec.contributors}"
+        )
+        lines.append(f"      -> {spec.description}")
+    lines.append("")
+    lines.append("Quality presets (--quality): fast (k=2), balanced (k=4, default), max (k=8).")
+    return "\n".join(lines)
+
 
 CODEBOOK_MENUS: Dict[str, Dict[str, Tuple[int, ...]]] = {
     "e4m3_pair8k": {
@@ -141,6 +216,7 @@ class DetectedMoELayout:
     activation: str
     clamp_scale: float
     bvt_key_template: str        # canonical HF template for pack_hf_bvt_checkpoint.py
+    mtp_layers: Tuple[int, ...] = ()
 
 
 _EXPERT_KEY_PATTERNS: Tuple[Tuple[re.Pattern[str], str, Optional[str], str, str, str], ...] = (
@@ -227,28 +303,36 @@ def detect_moe_layout(model_dir: Path, wmap: Dict[str, str]) -> DetectedMoELayou
 
     activation = "silu" if gated else "clamped_relu2"
     clamp_scale = 0.0
+    num_hidden_layers: Optional[int] = None
     cfg_p = model_dir / "config.json"
     if cfg_p.is_file():
         cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
+        tc = cfg.get("text_config") if isinstance(cfg.get("text_config"), dict) else {}
+        nhl = cfg.get("num_hidden_layers") if cfg.get("num_hidden_layers") is not None else tc.get("num_hidden_layers")
+        if nhl is not None:
+            num_hidden_layers = int(nhl)
         mtype = str(cfg.get("model_type", "")).lower()
         if "deepseek" in mtype and "v4" in mtype:
             clamp_scale = 10.0
         elif not gated:
             clamp_scale = 16.0
 
+    all_layers = tuple(sorted(layers_set))
+    mtp_layers = tuple(l for l in all_layers if num_hidden_layers is not None and l >= num_hidden_layers)
     return DetectedMoELayout(
         prefix_template=tmpl,
         gate_proj=gp,
         up_proj=up,
         down_proj=dp,
         gated=gated,
-        moe_layers=tuple(sorted(layers_set)),
+        moe_layers=all_layers,
         num_experts=len(experts_set),
         hidden_in=hidden_in,
         inter_full=inter_full,
         activation=activation,
         clamp_scale=clamp_scale,
         bvt_key_template=bvt_tmpl,
+        mtp_layers=mtp_layers,
     )
 
 
@@ -609,10 +693,13 @@ def _save_bvt_shard(
         "effective_bpw": round(8.0 * total_resident / total_weights, 6),
     }
 
+    cb_spec = CODEBOOK_SPECS[codebook]
     meta_payload = {
         "format": "bvt_v33_pair8k" if codebook == "e4m3_pair8k" else "bvt_v32",
         "version": "3.3" if codebook == "e4m3_pair8k" else "3.2",
         "codebook": codebook,
+        "codebook_status": cb_spec.status,
+        "codebook_contributors": cb_spec.contributors,
         "layer": int(layer_idx),
         "rank": int(rank),
         "num_experts": E,
@@ -1015,13 +1102,26 @@ def _load_route_counts(calib_dir: Optional[Path], layers: Tuple[int, ...], num_e
 
 def main() -> None:
     ap = argparse.ArgumentParser(
-        description="Unified Multi-GPU BVT PTQ Safetensors Encoder (e4m3_pair8k 2.00-6.00 bpw default, e2m1 compat)."
+        description="Unified Multi-GPU BVT PTQ Safetensors Encoder (default codebook: e4m3_pair8k 2.00-6.00 bpw; legacy: e2m1).",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=format_codebook_table(),
     )
-    ap.add_argument("--model-dir", type=Path, required=True, help="Base Hugging Face safetensors checkpoint directory.")
-    ap.add_argument("--out-dir", type=Path, required=True, help="Output directory for BVT layer shards & receipts.")
+    ap.add_argument("--list-codebooks", action="store_true", help="Print available codebooks (recommended vs. legacy + attribution) and exit.")
+    ap.add_argument("--model-dir", type=Path, default=None, help="Base Hugging Face safetensors checkpoint directory.")
+    ap.add_argument("--out-dir", type=Path, default=None, help="Output directory for BVT layer shards & receipts.")
     ap.add_argument("--calib-dir", type=Path, default=None, help="Phase-1 activation banks directory (layer_XX.pt + layer_sensitivity.json).")
-    ap.add_argument("--codebook", choices=("e4m3_pair8k", "e2m1"), default="e4m3_pair8k")
-    ap.add_argument("--rate-menu", choices=("single", "full", "high"), default=None, help="Rate subset (auto: 'full' if target_bpw > 4.0 else 'single').")
+    ap.add_argument(
+        "--codebook",
+        default=DEFAULT_CODEBOOK,
+        help="Codebook to encode with: 'e4m3_pair8k' / 'fp8' [RECOMMENDED, default, 2.00-6.00 bpw] or 'e2m1' / 'fp4-legacy' [LEGACY v3.2, 1.75-4.00 bpw].",
+    )
+    ap.add_argument(
+        "--quality",
+        choices=tuple(QUALITY_PRESETS.keys()),
+        default="balanced",
+        help="Speed/quality preset: 'fast' (k=2), 'balanced' (k=4, default), or 'max' (k=8). Overridden by explicit --top-k-fallback / --scale-iters.",
+    )
+    ap.add_argument("--rate-menu", choices=("single", "full", "high"), default=None, help="Rate subset (auto: 'full' if target_bpw > 3.95 else 'single').")
     ap.add_argument("--target-bpw", type=float, default=3.30)
     ap.add_argument("--tp", type=int, default=4, help="Tensor-parallel shard degree for W1/W2 slabs.")
     ap.add_argument("--gpus", default="0", help="Comma-separated GPU IDs (e.g. 0,1,2,3).")
@@ -1032,16 +1132,48 @@ def main() -> None:
     ap.add_argument("--w2-importance-mult", type=float, default=0.80, help="SwiGLU W2 protection weight in global rate allocator.")
     ap.add_argument("--damp-w1", type=float, default=0.05)
     ap.add_argument("--damp-w2", type=float, default=0.08)
-    ap.add_argument("--scale-iters", type=int, default=1, help="LDLQ scale iterations (1 w/ final H-refit is 1.8x faster at <0.2% NSE delta).")
-    ap.add_argument("--wava-revs", type=int, default=2, help="WAVA circular revolutions.")
-    ap.add_argument("--top-k-fallback", type=int, default=4, help="PAIR8K Pass-3 top-K exact cycle fallback width (2=fastest, 4=balanced, 8=max quality).")
-    ap.add_argument("--use-wava-v32", action="store_true", help="Use O(S) WAVA when --codebook e2m1 (default warp-LUT exact is faster for e2m1).")
+    ap.add_argument("--scale-iters", type=int, default=None, help="Override LDLQ scale iterations (default from --quality: 1 w/ final H-refit).")
+    ap.add_argument("--wava-revs", type=int, default=None, help="Override WAVA circular revolutions (default: 2).")
+    ap.add_argument("--top-k-fallback", type=int, default=None, help="Override PAIR8K Pass-3 top-K exact cycle fallback width (default from --quality).")
+    ap.add_argument("--use-wava-v32", action="store_true", help="Use O(S) WAVA when using legacy --codebook e2m1 (warp-LUT exact is faster for e2m1).")
     ap.add_argument("--max-experts", type=int, default=None, help="Optional expert cap for quick smoke benchmarks.")
     ap.add_argument("--eval-heldout", action="store_true", help="Hold out 15% of per-expert tokens to report exact held-out E2E NSE.")
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--pack-hf-dir", type=Path, default=None, help="Optional standalone HF safetensors output directory (runs pack_hf_bvt_checkpoint).")
     ap.add_argument("--hardlink-pure-shards", action="store_true")
     args = ap.parse_args()
+
+    if args.list_codebooks:
+        print(format_codebook_table())
+        return
+    if args.model_dir is None or args.out_dir is None:
+        ap.error("--model-dir and --out-dir are required (or pass --list-codebooks).")
+
+    cb_spec = resolve_codebook_name(args.codebook)
+    codebook = cb_spec.canonical
+    preset = QUALITY_PRESETS[args.quality]
+    scale_iters = int(args.scale_iters) if args.scale_iters is not None else preset["scale_iters"]
+    wava_revs = int(args.wava_revs) if args.wava_revs is not None else preset["wava_revs"]
+    top_k_fallback = int(args.top_k_fallback) if args.top_k_fallback is not None else preset["top_k_fallback"]
+
+    if float(args.target_bpw) > cb_spec.max_bpw + 1e-6:
+        raise ValueError(
+            f"--target-bpw={args.target_bpw:.2f} exceeds max bitrate ({cb_spec.max_bpw:.2f} bpw) for codebook '{codebook}'. "
+            f"Use default --codebook e4m3_pair8k (supports 2.00-6.00 bpw)."
+        )
+    if "LEGACY" in cb_spec.status:
+        print(
+            f"[LEGACY CODEBOOK] Using '{codebook}' ({cb_spec.status}, {cb_spec.alphabet}, {cb_spec.bpw_range}). "
+            f"For highest accuracy on new safetensors builds, omit --codebook to use default '{DEFAULT_CODEBOOK}'.",
+            flush=True,
+        )
+    else:
+        print(
+            f"[CODEBOOK] {codebook} ({cb_spec.status}, {cb_spec.alphabet}, {cb_spec.bpw_range}) | "
+            f"quality={args.quality} (k={top_k_fallback}, scale_iters={scale_iters}) | "
+            f"contributors: {cb_spec.contributors}",
+            flush=True,
+        )
 
     t_wall0 = time.perf_counter()
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -1050,20 +1182,26 @@ def main() -> None:
     print(
         f"[BVT DETECT] layers={len(layout.moe_layers)} ({layout.moe_layers[0]}..{layout.moe_layers[-1]}) "
         f"E={layout.num_experts} H={layout.hidden_in} I={layout.inter_full} gated={layout.gated} "
-        f"act={layout.activation} tp={args.tp} codebook={args.codebook}",
+        f"act={layout.activation} tp={args.tp} codebook={codebook}",
         flush=True,
     )
 
-    menu_key = args.rate_menu or ("full" if float(args.target_bpw) > 3.95 or args.codebook == "e2m1" else "single")
-    allowed_rates = CODEBOOK_MENUS[args.codebook][menu_key]
+    menu_key = args.rate_menu or ("full" if float(args.target_bpw) > 3.95 or codebook == "e2m1" else "single")
+    allowed_rates = CODEBOOK_MENUS[codebook][menu_key]
 
+    main_layers = tuple(l for l in layout.moe_layers if l not in set(layout.mtp_layers))
     layer_sens, sens_meta = load_layer_sensitivity(
         args.layer_sensitivity,
         calib_dir=args.calib_dir,
-        layers=layout.moe_layers,
+        layers=main_layers,
         power=float(args.layer_sens_power),
         allow_flat=bool(args.allow_flat_layer_weights),
     )
+    if layout.mtp_layers:
+        med_sens = float(np.median(list(layer_sens.values()))) if layer_sens else 1.0
+        for ml in layout.mtp_layers:
+            layer_sens.setdefault(int(ml), med_sens)
+        print(f"[BVT MTP] Layer(s) {list(layout.mtp_layers)} assigned median main-layer sensitivity ({med_sens:.4f}).", flush=True)
     rc_all = _load_route_counts(args.calib_dir, layout.moe_layers, layout.num_experts)
     imp_le = np.ones((len(layout.moe_layers), layout.num_experts), dtype=np.float64)
     for slot, li in enumerate(layout.moe_layers):
@@ -1075,7 +1213,7 @@ def main() -> None:
 
     fc1_full = 2 * layout.inter_full if layout.gated else layout.inter_full
     w1_all, w2_all, astat = solve_global_bvt_allocation(
-        codebook=args.codebook,
+        codebook=codebook,
         layers=layout.moe_layers,
         importance_le=imp_le,
         target_bpw=float(args.target_bpw),
@@ -1089,17 +1227,17 @@ def main() -> None:
         enable_delta2=False,
     )
     print(
-        f"[ALLOC {args.codebook}/{menu_key}] target={args.target_bpw:.4f} -> eff={astat['effective_bpw']:.6f} "
+        f"[ALLOC {codebook}/{menu_key}] target={args.target_bpw:.4f} -> eff={astat['effective_bpw']:.6f} "
         f"(code={astat['code_bpw']:.6f}) w1={astat['w1_hist']} w2={astat['w2_hist']}",
         flush=True,
     )
 
     qc = build_allocation_qc(
-        layer_ids=layout.moe_layers,
-        layer_sensitivity=layer_sens,
-        layer_bpws=astat["layer_bpws"],
+        layer_ids=main_layers,
+        layer_sensitivity={l: layer_sens[l] for l in main_layers},
+        layer_bpws={l: astat["layer_bpws"][l] for l in main_layers},
         target_bpw=float(args.target_bpw),
-        route_counts=rc_all,
+        route_counts=rc_all[: len(main_layers)] if rc_all is not None else None,
         sensitivity_meta=sens_meta,
     )
     qc_path = write_allocation_qc(args.out_dir / "allocation_qc.json", qc)
@@ -1127,7 +1265,7 @@ def main() -> None:
 
     gpu_ids = [int(g.strip()) for g in args.gpus.split(",") if g.strip()]
     # Precompile CUDA lib once in parent before spawning workers
-    if args.codebook == "e4m3_pair8k":
+    if codebook == "e4m3_pair8k":
         load_bvt33_pair8k_lib()
     else:
         load_bvt32_lib()
@@ -1137,13 +1275,13 @@ def main() -> None:
         "out_dir": str(args.out_dir),
         "calib_dir": str(args.calib_dir) if args.calib_dir else "",
         "alloc_path": str(alloc_path),
-        "codebook": args.codebook,
+        "codebook": codebook,
         "tp": int(args.tp),
         "damp_w1": float(args.damp_w1),
         "damp_w2": float(args.damp_w2),
-        "scale_iters": int(args.scale_iters),
-        "wava_revs": int(args.wava_revs),
-        "top_k_fallback": int(args.top_k_fallback),
+        "scale_iters": scale_iters,
+        "wava_revs": wava_revs,
+        "top_k_fallback": top_k_fallback,
         "use_wava_v32": bool(args.use_wava_v32),
         "max_experts": args.max_experts,
         "eval_heldout": bool(args.eval_heldout),
@@ -1166,7 +1304,10 @@ def main() -> None:
     wall_s = time.perf_counter() - t_wall0
 
     summary = {
-        "codebook": args.codebook,
+        "codebook": codebook,
+        "codebook_status": cb_spec.status,
+        "codebook_contributors": cb_spec.contributors,
+        "quality_preset": args.quality,
         "target_bpw": float(args.target_bpw),
         "effective_bpw": astat["effective_bpw"],
         "tp_degree": int(args.tp),
@@ -1180,7 +1321,7 @@ def main() -> None:
     summary_path = args.out_dir / "encode_summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(
-        f"[ENCODE BVT COMPLETE] {len(all_res)} layers ({args.codebook}) on {len(gpu_ids)} GPU(s) in "
+        f"[ENCODE BVT COMPLETE] {len(all_res)} layers ({codebook}) on {len(gpu_ids)} GPU(s) in "
         f"{wall_s:.1f}s (mean {summary['mean_layer_s']:.1f}s/layer) -> {summary_path}",
         flush=True,
     )
