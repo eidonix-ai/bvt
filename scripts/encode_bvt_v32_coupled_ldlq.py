@@ -61,6 +61,7 @@ from src.trellis_residual.bvt_v32 import (
     fwht128_torch,
     fwht512_torch,
     permute_h128_to_lane128,
+    prepare_bvt32_hpack_chol,
     quant_blk32_viterbi_exact_v32,
     unpermute_lane128_to_h128,
 )
@@ -527,6 +528,9 @@ def solve_coupled_w2_bvt32(
     scale_iters: int = 2,
     fuse_w2_h512: bool = False,
     enable_delta2: bool = True,
+    final_h_scale: bool = True,
+    use_wava: bool = False,
+    wava_revs: int = 2,
     accept_only_if_better: bool = True,
 ) -> Dict[str, Any]:
     """Coupled Down-Projection Ridge Refit + BVT v3.2 GPU Viterbi + Block-32 LDLQ (with delta2 + R400_DUAL2)."""
@@ -562,6 +566,9 @@ def solve_coupled_w2_bvt32(
         qmma_col_order=True,
         verify_e2m1=False,
         enable_delta2=enable_delta2,
+        final_h_scale=final_h_scale,
+        use_wava=use_wava,
+        wava_revs=wava_revs,
     )
 
     H_aq = torch.matmul(A_q_fit.t(), A_q_fit) * inv_r2
@@ -596,6 +603,9 @@ def solve_coupled_w2_bvt32(
         qmma_col_order=True,
         verify_e2m1=False,
         enable_delta2=enable_delta2,
+        final_h_scale=final_h_scale,
+        use_wava=use_wava,
+        wava_revs=wava_revs,
     )
 
     en_val = max(float(Y_0_val.pow(2).sum(dtype=torch.float64).item()), 1e-12)
@@ -700,6 +710,9 @@ def encode_single_layer_tp2_v32(
     enable_joint_gain: bool = True,
     enable_per_expert_beta: bool = True,
     enable_delta2: bool = True,
+    final_h_scale: bool = True,
+    use_wava: bool = False,
+    wava_revs: int = 2,
     max_experts: Optional[int] = None,
     verify_reload: bool = True,
 ) -> Dict[str, Any]:
@@ -798,6 +811,17 @@ def encode_single_layer_tp2_v32(
 
     w1_d2_exp_bytes = expert_sfb_delta_bytes_v32(cfg.fc1_tp2, cfg.hidden_in)
     w2_d2_exp_bytes = expert_sfb_delta_bytes_v32(cfg.hidden_in, cfg.inter_tp2)
+    # Precompute shared W1 Hessian Cholesky + batched triangular inverses once per layer
+    # instead of recomputing 2 * num_experts times across experts and TP ranks.
+    H1_chol = prepare_bvt32_hpack_chol(
+        H1_dev,
+        cfg.hidden_in,
+        device,
+        damp=damp_w1,
+        apply_h128=True,
+        qmma_col_order=True,
+        need_k128_inv=enable_delta2,
+    )
     r_w1_slabs: List[List[np.ndarray]] = [[], []]
     r_w2_slabs: List[List[np.ndarray]] = [[], []]
     r_w1_d2 = [np.empty((n_exp, w1_d2_exp_bytes), dtype=np.uint8), np.empty((n_exp, w1_d2_exp_bytes), dtype=np.uint8)]
@@ -867,6 +891,7 @@ def encode_single_layer_tp2_v32(
                 w1_r,
                 rate_id=rid1,
                 H_in=H1_dev,
+                hpack_chol=H1_chol,
                 damp=damp_w1,
                 scale_iters=scale_iters,
                 apply_h128=True,
@@ -874,6 +899,9 @@ def encode_single_layer_tp2_v32(
                 qmma_col_order=True,
                 verify_e2m1=False,
                 enable_delta2=enable_delta2,
+                final_h_scale=final_h_scale,
+                use_wava=use_wava,
+                wava_revs=wava_revs,
             )
             pk1 = pack_bvt32_from_enc(enc1)
             r_w1_slabs[tp_r].append(pk1["codes"])
@@ -909,6 +937,9 @@ def encode_single_layer_tp2_v32(
                     scale_iters=scale_iters,
                     fuse_w2_h512=cfg.fuse_w2_h512,
                     enable_delta2=enable_delta2,
+                    final_h_scale=final_h_scale,
+                    use_wava=use_wava,
+                    wava_revs=wava_revs,
                     accept_only_if_better=True,
                 )
                 enc2 = res2["enc_chosen"]
@@ -949,6 +980,7 @@ def encode_single_layer_tp2_v32(
                     w2_r, rate_id=rid2, H_in=H_a0, damp=d2_use, scale_iters=scale_iters,
                     apply_h128=True, fuse_w2_h512=cfg.fuse_w2_h512, qmma_col_order=True,
                     verify_e2m1=False, enable_delta2=enable_delta2,
+                    final_h_scale=final_h_scale, use_wava=use_wava, wava_revs=wava_revs,
                 )
                 if w_ldlq_enabled:
                     d2_u8 = _unpack_d2_nk32(enc2["d2_packed_nk"])
@@ -1270,6 +1302,9 @@ def _worker_encode_layers(rank_idx: int, gpu_ids: List[int], layers_by_worker: L
             enable_joint_gain=not args_dict["no_joint_gain"],
             enable_per_expert_beta=not args_dict["no_per_expert_beta"],
             enable_delta2=not args_dict.get("no_delta2", False),
+            final_h_scale=not args_dict.get("no_final_h_scale", False),
+            use_wava=bool(args_dict.get("use_wava", False)),
+            wava_revs=int(args_dict.get("wava_revs", 2)),
             max_experts=args_dict["max_experts"],
             verify_reload=True,
         )
@@ -1515,6 +1550,9 @@ def main() -> None:
     ap.add_argument("--eff-rank-adaptive-damp", action=argparse.BooleanOptionalAction, default=True)
     ap.add_argument("--save-w-ldlq-dir", type=Path, default=None)
     ap.add_argument("--scale-iters", type=int, default=2)
+    ap.add_argument("--no-final-h-scale", action="store_true", help="Disable final closed-form H-weighted row_scale refit.")
+    ap.add_argument("--use-wava", action="store_true", help="Use O(S) circular WAVA CUDA encoder (same v3.2 bitstream).")
+    ap.add_argument("--wava-revs", type=int, default=2, help="Number of WAVA forward revolutions when --use-wava is enabled.")
     ap.add_argument("--n-syn-tokens", type=int, default=8192)
     ap.add_argument("--max-experts", type=int, default=None)
     ap.add_argument("--no-coupled", action="store_true")
@@ -1677,6 +1715,9 @@ def main() -> None:
         "joint_gain_damp": args.joint_gain_damp,
         "save_w_ldlq_dir": str(args.save_w_ldlq_dir) if args.save_w_ldlq_dir else "",
         "scale_iters": args.scale_iters,
+        "no_final_h_scale": args.no_final_h_scale,
+        "use_wava": args.use_wava,
+        "wava_revs": args.wava_revs,
         "n_syn_tokens": args.n_syn_tokens,
         "max_experts": args.max_experts,
         "no_coupled": args.no_coupled,

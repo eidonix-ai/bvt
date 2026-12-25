@@ -16,7 +16,7 @@
 - **9 mixed bitrates, zero padding:** `1.75 / 2.00 / 2.25 / 2.50 / 2.75 / 3.00 / 3.50 / 4.00 (raw) / 4.00 (Vernier dual-plane) bpw` packed into 64B-aligned `(N=16, K=128)` super-blocks (`0 B` pad, `0%` mixed-rate bandwidth penalty).
 - **Vernier dual-plane at `4.00 bpw` (`R400_DUAL2`):** Superposes two `2.00 bpw` trellis planes inside the same FP32 Tensor Core accumulator using hardware `UE8M0` scales `127` (`1.0`) and `125` (`0.25`) with zero extra scale storage, nearly halving 4-bit MSE (`1.98×` reduction on DeepSeek-V4.1 routed experts).
 - **Uniform W4A8 across all batch sizes:** Applies identical online `MXFP8` (`e4m3` + per-32 `UE8M0`) activation quantization across both low-batch direct decode (`R = M · k_top <= 24`) and grouped `mxf8f6f4` Tensor Core MMA (`R > 24`), tightening decode-to-prefill numerical parity by `5.5×–7.3×` (`cos >= 0.999990`).
-- **Static PTQ calibration:** GPU all-state circular Viterbi (**up to `462×` faster** than 16-bit TR3 encoding on `sm_120a`, `13.9 ms` for a `3584×1536` matrix at `2.25 bpw`) + Block-32 LDLQ, uncoupled post-activation `H_mid` `W2` calibration, activation-aware `W1/W2` bit allocation, `eff_rank`-adaptive damping, and optional per-32 2-bit scales for un-rotated models.
+- **Static PTQ calibration:** GPU all-state circular Viterbi (`BVT v3.2` zero-SMEM warp-LUT exact at **`2.1M–12.6M blk/s`** on `sm_120a`, plus `BVT v3.3 PAIR8K` `LDS.128` `O(S)` WAVA by **Martin Vit (`@voipmonitor`)** at **`1.0M–4.8M blk/s`**) + Block-32 LDLQ with batched Cholesky reuse (`96×` faster `H` prep), single-pass `scale_iters=1` + closed-form `H`-scale refit, uncoupled post-activation `H_mid` `W2` calibration, activation-aware `W1/W2` bit allocation, `eff_rank`-adaptive damping, and optional per-32 2-bit scales for un-rotated models. See [docs/CLOUD_PTQ_SUB1HR_STRATEGY.md](docs/CLOUD_PTQ_SUB1HR_STRATEGY.md) for the measured `< 1 hour` frontier-MoE cloud PTQ recipe.
 - **QAD-ready tooling:** Includes the native `0`-spill CUDA circular Viterbi re-encoder (`k_bvt32_viterbi_encode_blk32`), continuous pre-snap `W_ldlq` warm-start export (`--save-w-ldlq-dir`, bit-exact Step-0 parity without Voronoi dead-zone), and documented changed-sub-block flip hysteresis (`τ = 0.05`) for downstream QAD loops.
 
 ## Quick Start
@@ -58,7 +58,8 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
 | `src/trellis_residual/cuda/bvt_v3_kernels.cu` | `BVT v3.1` single-plane CUDA kernels & runtime (`src/flare_bvt_v3_moe/`, backwards compatible) |
 | `flare_patch/` | `hyperflare-recipes` integration patch & shard extractor |
 | `examples/quickstart_bvt3.py` | 1-command encode/decode verification across bitrates (`quickstart_pair8k.py` for `BVT v3.3 PAIR8K`) |
-| `docs/BVT_V33_PAIR8K.md` | `BVT v3.3 PAIR8K` format spec, 8 KiB `E4M3` Pair-LUT, `O(S)` WAVA algorithm & Blackwell `e4m3×e4m3` unpack contract |
+| `docs/BVT_V33_PAIR8K.md` | `BVT v3.3 PAIR8K` format spec, 8 KiB `E4M3` Pair-LUT, `O(S)` WAVA algorithm (by Martin Vit `@voipmonitor`) & Blackwell `e4m3×e4m3` unpack contract |
+| `docs/CLOUD_PTQ_SUB1HR_STRATEGY.md` | Measured `sm_120a` benchmarks & sub-1-hour cloud PTQ pipeline strategy for frontier MoE models |
 | `docs/PTQ_CALIBRATION_GUIDE.md` | Standard `Phase 1 → QC → Encode` contract, token-budgeted `EidoCal-PTQ` mixing & steering guide |
 | `docs/BVT_V31_PTQ_NOTES.md` | PTQ methodology, negative results, and PDL barrier notes |
 | `docs/ROADMAP_V32.md` | `BVT v3.2` & post-v3.2 roadmap (`FP8` alphabets, `prepacked_a`, portable kernels) |
@@ -70,8 +71,9 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
 - [`eidonix/DeepSeek-V4.1-Flash-1214-BVT3-2.42bpw-TP2-FLARE`](https://huggingface.co/eidonix/DeepSeek-V4.1-Flash-1214-BVT3-2.42bpw-TP2-FLARE) (`@gb202`, `@gb10`)
 - [`eidonix/NemoChonk-Flash-422B-A24B-Preview-BVT3-2.50bpw-TP2-FLARE`](https://huggingface.co/eidonix/NemoChonk-Flash-422B-A24B-Preview-BVT3-2.50bpw-TP2-FLARE) (`@gb202`, `@gb10`)
 
-## License & Trademarks
+## Acknowledgments & License
 
-Licensed under the **Apache License, Version 2.0**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+- **`BVT v3.3 PAIR8K` & `O(S)` Circular WAVA:** Originally contributed by **Martin Vit (`@voipmonitor`)** ([#1](https://github.com/eidonix-ai/bvt/pull/1)), with subsequent Blackwell `LDS.128` vectorization, `4 CTAs/SM` SMEM carveout tuning, NaN-safe hardening, and batched-LDLQ integration.
+- Licensed under the **Apache License, Version 2.0**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 *NVIDIA, Blackwell, RTX, CUDA, and DGX Spark are trademarks of NVIDIA Corporation. Eidonix is not affiliated with or endorsed by NVIDIA Corporation.*

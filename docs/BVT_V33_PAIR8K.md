@@ -1,5 +1,7 @@
 # BVT v3.3 `PAIR8K` — Single-Plane `E4M3 × E4M3` Pair-LUT & `O(S)` Circular WAVA
 
+> **Attribution:** `BVT v3.3 PAIR8K` and the `O(S)` circular tail-biting Wrap-Around Viterbi Algorithm (WAVA) encoder were contributed by **Martin Vit (`@voipmonitor`)**, with subsequent Blackwell `LDS.128` (`uint4`/`float4`) vectorization, NaN-safe hardening, and batched-LDLQ integration in `eidonix-ai/bvt`.
+
 `BVT v3.3 PAIR8K` extends the BVT `(N=16, K=128)` 64B-aligned super-block architecture with a **100% single-plane OCP FP8 `E4M3` alphabet** (`mma.sync.aligned.kind::mxf8f6f4...e4m3.e4m3...`, constant `sfb = 127`, zero per-block scale bytes) and an **`O(S)` Wrap-Around Viterbi Algorithm (WAVA)** encoder that scales exact circular tail-biting trellises up to `S = 256` states on Blackwell (`sm_120a` and `sm_121a`) with **0 register spills and 0 bytes of stack**.
 
 ---
@@ -21,7 +23,7 @@ Every `PAIR8K` rate preserves exact `BVT v3.2` `(N=16, K=128)` super-block byte 
 ## 2. Canonical 8 KiB `E4M3 × E4M3` Pair-LUT (Zero Reachable NaNs)
 
 - **Alphabet:** 128 positive Gaussian quantile levels (normalized to `RMS = 2.2`) snapped to exact finite OCP FP8 `E4M3` byte codes (`0..126`, strictly excluding `0x7F`/`0xFF` NaN encodings).
-- **Table (`4096 × uint16 = 8 KiB`):** Each 12-bit window `s12 ∈ [0, 4096)` hashes via the standard BVT Weyl/Korobov 1-MAD mix (`h = s12 * 0x9E3779B1 + 0x85EBCA6B`) into two signed `E4M3` bytes packed into a single `uint16` pair (`PAIR8K_U16`).
+- **Table (`4096 × uint16 = 8 KiB`):** Each 12-bit window `s12 ∈ [0, 4096)` hashes via the standard BVT 1-IMAD Weyl-mix (`h = s12 * 0x9E3779B1 + 0x85EBCA6B`) into two signed `E4M3` bytes packed into a single `uint16` pair (`PAIR8K_U16`).
 - **Sign-bit extension for `L = 13` and `L = 14` (still 8 KiB SMEM!):**
   - `L = 12` (`P8K_R200`): direct `ld.shared.u16` at `win & 0xFFF`.
   - `L = 13` (`P8K_R250`): `pair ^= ((win >> 12) & 1) * 0x8080` (flips both signs).
@@ -44,7 +46,8 @@ Exhaustive all-pairs tail-biting Viterbi requires an `S × S` DP table (`O(S²)`
 - **`h_per_row` Mode:** Accepts either a shared diagonal Hessian `h_diag [32]` (Layer PTQ / Block-32 LDLQ) or per-row `h_diag [N, 32]` (batched QAD re-encoding across heterogeneous rows/experts).
 - **Schmitt-Trigger Hysteresis:** Optional `prev_v [N, 16]` + `hyst_tau` bonus stabilizes discrete flips during STE-QAD training.
 - **Verified Zero-Spill Blackwell Builds (`CUDA 13.2`, `--ptxas-options=-v,-warn-spills`):**
-  - `sm_120a` (RTX PRO 6000) & `sm_121a` (DGX Spark GB10): **10/10 kernels (`5×` WAVA + `5×` unpack)** compile with **`0 B` stack, `0` spill stores, `0` spill loads, `0 B` gmem/.bss**, `36–48` registers, and `16.4–24.2 KiB` SMEM (`~14 ms` compile time per kernel).
+  - `sm_120a` (RTX PRO 6000) & `sm_121a` (DGX Spark GB10): **10/10 kernels (`5×` WAVA + `5×` unpack)** compile with **`0 B` stack, `0` spill stores, `0` spill loads, `0 B` gmem/.bss**, `36–48` registers, and `16.4–23.2 KiB` SMEM (`4 CTAs/SM` via `cudaSharedmemCarveoutMaxShared`), verified across all rates, shapes, `NaN`/`Inf` rows, `h_per_row`, hysteresis, and GPU unpack parity (`0.0` max diff).
+  - Measured `sm_120a` throughput (`N = 6,144` blocks, `RMS = 2.2`): **`2.59M / 0.96M / 0.71M / 1.18M / 1.16M blk/s`** at `top_k_fallback=8` (`R200..R400`) and **`4.81M / 1.80M / 1.29M / 1.88M / 1.88M blk/s`** at `top_k_fallback=2` (up to `14.1×` faster than `4-weight E4M3 R400` with `-16%` to `-18%` lower held-out MoE E2E NSE).
 
 ---
 

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Blackwell CUDA JIT Wrapper for BVT v3.3 PAIR8K O(S) WAVA Encoder & Unpacker.
 
+Original PAIR8K codec and O(S) circular WAVA algorithm by Martin Vit (@voipmonitor).
 Compiles `cuda/bvt_v33_pair8k_kernels.cu` for `sm_120a` (RTX PRO 6000 / GB202) or
 `sm_121a` (DGX Spark / GB10) with `--ptxas-options=-v,-warn-spills` (`0 B` stack,
 `0` spills, `0 B` gmem/.bss across all 10 kernels).
@@ -35,7 +36,7 @@ _PAIR_H2_CACHE: Dict[str, torch.Tensor] = {}
 def _configure_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
     vp, ci, cf = ctypes.c_void_p, ctypes.c_int, ctypes.c_float
     lib.bvt_v33_pair8k_encode_blk32_device.argtypes = [
-        ci, vp, vp, vp, vp, cf, vp, vp, ci, ci, ci, vp,
+        ci, vp, vp, vp, vp, cf, vp, vp, ci, ci, ci, ci, vp,
     ]
     lib.bvt_v33_pair8k_encode_blk32_device.restype = ci
     lib.bvt_v33_pair8k_unpack_device.argtypes = [vp, ci, vp, vp, vp, ci, ci, vp]
@@ -160,6 +161,7 @@ def quant_blk32_pair8k_cuda(
     return_v_steps: bool = False,
     prev_v_steps: Optional[torch.Tensor] = None,
     hyst_tau: float = 0.0,
+    wava_revs: int = 2,
     top_k_fallback: int = 8,
     lib: Optional[ctypes.CDLL] = None,
 ) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
@@ -203,6 +205,7 @@ def quant_blk32_pair8k_cuda(
         Q_out.data_ptr(),
         0 if V_out is None else V_out.data_ptr(),
         N,
+        int(wava_revs),
         int(top_k_fallback),
         h_per_row,
         stream,

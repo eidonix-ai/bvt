@@ -6,5 +6,9 @@ for block-scaled mixed-rate circular Viterbi trellis quantization, PTQ
 calibration, and CUDA MoE inference targeting NVIDIA Blackwell (sm_120a /
 sm_121a) GPUs.
 
+BVT v3.3 PAIR8K (single-plane E4M3 x E4M3 8 KiB Pair-LUT codec and O(S)
+circular tail-biting Wrap-Around Viterbi Algorithm (WAVA) encoder) was
+originally contributed by Martin Vit (@voipmonitor).
+
 NVIDIA, Blackwell, CUDA, and DGX Spark are trademarks of NVIDIA Corporation.
 Eidonix is not affiliated with or endorsed by NVIDIA Corporation.

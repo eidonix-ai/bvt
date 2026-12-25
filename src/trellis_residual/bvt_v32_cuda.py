@@ -37,6 +37,9 @@ def _configure_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
     lib.bvt_v32_scratch_bytes.restype = csz
     lib.bvt_v32_encode_blk32_device.argtypes = [vp, vp, vp, ci, vp, vp, ci, vp]
     lib.bvt_v32_encode_blk32_device.restype = ci
+    if hasattr(lib, "bvt_v32_encode_blk32_wava_device"):
+        lib.bvt_v32_encode_blk32_wava_device.argtypes = [vp, vp, vp, ci, vp, vp, ci, ci, vp]
+        lib.bvt_v32_encode_blk32_wava_device.restype = ci
     lib.bvt_v32_unpack_device.argtypes = [vp, vp, ci, vp, vp, ci, ci, vp]
     lib.bvt_v32_unpack_device.restype = ci
     lib.bvt_v32_decode_host.argtypes = [vp, vp, ci, vp, vp, ci, ci]

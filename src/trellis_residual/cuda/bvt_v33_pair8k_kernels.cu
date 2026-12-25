@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // =============================================================================
 // BVT v3.3 PAIR8K — O(S) Circular Tail-Biting WAVA Encoder & Unpacker Kernels
+//   - Original PAIR8K codec & O(S) circular WAVA algorithm by Martin Vit (@voipmonitor)
+//   - Hardened & LDS.128-vectorized for sm_120a (RTX PRO 6000) & sm_121a (DGX Spark GB10)
 //   - Single-plane E4M3 x E4M3 8 KiB Pair-LUT (0 scale bytes, sfb = 127)
 //   - 5 convex-hull rates {1=2.00, 3=2.50, 5=3.00, 6=3.50, 7=4.00 bpw}
 //   - Super-block byte layout bit-identical to BVT v3.2 (512..1024 B / (N16, K128))
 //   - O(S) Wrap-Around Viterbi (WAVA) + parallel all-S closure verification
 //     + Top-K anchored exact cycle fallback (100% s_end == s_start guarantee)
-//   - Supports shared h_diag[32] or per-row h_diag[N, 32] (QAD re-encoding)
-//     and Schmitt-trigger hysteresis (prev_v, hyst_bonus)
-//   - Targets: sm_120a (RTX PRO 6000) & sm_121a (DGX Spark GB10), 0 spills, 0 .bss
+//   - Supports shared h_diag[32] or per-row h_diag[N, 32] (QAD re-encoding),
+//     configurable wava_revs, NaN-safe input sanitization, and hysteresis (prev_v)
+//   - 0 B stack, 0 spills, 0 B gmem/.bss across all 10 kernels
 // =============================================================================
 
 #include <cmath>
@@ -40,8 +42,8 @@ namespace bvt_v33_pair8k {
 
 #if defined(__CUDACC__)
 
-template <int K_STEP, int L_BITS, int S_BITS>
-P8K_GLOBAL P8K_LB(1 << S_BITS, 2) void k_pair8k_wava_blk32(
+template <int K_STEP, int L_BITS, int S_BITS, int MIN_CTAS>
+P8K_GLOBAL P8K_LB(1 << S_BITS, MIN_CTAS) void k_pair8k_wava_blk32(
     const float* __restrict__ target,     // [N, 32]
     const float* __restrict__ h_diag,     // [32] if h_per_row == 0 else [N, 32]
     const half2* __restrict__ g_pair4096, // [4096] exact E4M3 pairs stored in FP16x2
@@ -50,6 +52,7 @@ P8K_GLOBAL P8K_LB(1 << S_BITS, 2) void k_pair8k_wava_blk32(
     float* __restrict__ q_out,            // [N, 32]
     uint8_t* __restrict__ v_out,          // optional [N, 16] or nullptr
     int N,
+    int wava_revs,
     int top_k_fallback,
     int h_per_row
 ) {
@@ -57,27 +60,30 @@ P8K_GLOBAL P8K_LB(1 << S_BITS, 2) void k_pair8k_wava_blk32(
     constexpr int B = 1 << K_STEP;
     constexpr int SHIFT = S_BITS - K_STEP;
 
-    P8K_SHMEM half2   s_pair[4096];       // 16 KiB (exact E4M3 pairs in half2)
-    P8K_SHMEM float   s_x[32];
-    P8K_SHMEM float   s_h[32];
-    P8K_SHMEM float   s_dp0[S];
-    P8K_SHMEM float   s_dp1[S];
+    P8K_SHMEM alignas(16) half2   s_pair[4096]; // 16 KiB (exact E4M3 pairs in half2)
+    P8K_SHMEM alignas(16) float   s_x[32];
+    P8K_SHMEM alignas(16) float   s_h[32];
+    P8K_SHMEM alignas(16) float   s_dp0[S];
+    P8K_SHMEM alignas(16) float   s_dp1[S];
     P8K_SHMEM uint8_t s_bp[16][S];        // <= 4 KiB
     P8K_SHMEM uint8_t s_pv[16];
-    P8K_SHMEM float   s_cyc_cost[S];      // parallel all-S closure check
     P8K_SHMEM uint8_t s_used[S];          // top-K selection scratch (0 stack!)
     P8K_SHMEM int     s_closed;
     P8K_SHMEM int     s_cand_states[32];
     P8K_SHMEM float   s_best_cyc_cost;
     P8K_SHMEM int     s_best_anchor;
     P8K_SHMEM uint8_t s_best_v[16];
+    float* s_cyc_cost = s_dp1;            // reuse s_dp1 after Pass 1 (-1 KiB SMEM for 4 CTAs/SM!)
 
     const int tid = static_cast<int>(threadIdx.x);
-    for (int i = tid; i < 4096; i += S) {
-        s_pair[i] = g_pair4096[i];
+    const uint4* g_p4 = reinterpret_cast<const uint4*>(g_pair4096);
+    uint4* s_p4 = reinterpret_cast<uint4*>(s_pair);
+    for (int i = tid; i < 1024; i += S) {
+        s_p4[i] = g_p4[i];
     }
     if (!h_per_row && tid < 32) {
-        s_h[tid] = h_diag[tid];
+        const float hv = h_diag[tid];
+        s_h[tid] = (isfinite(hv) && hv > 0.0f) ? hv : 0.0f;
     }
     __syncthreads();
 
@@ -98,6 +104,10 @@ P8K_GLOBAL P8K_LB(1 << S_BITS, 2) void k_pair8k_wava_blk32(
         }
     }
 
+    int n_revs = wava_revs;
+    if (n_revs < 1) n_revs = 1;
+    if (n_revs > 8) n_revs = 8;
+
     int K_eff = top_k_fallback;
     if (K_eff < 1) K_eff = 1;
     if (K_eff > S) K_eff = S;
@@ -106,18 +116,26 @@ P8K_GLOBAL P8K_LB(1 << S_BITS, 2) void k_pair8k_wava_blk32(
     #pragma unroll 1
     for (int row = static_cast<int>(blockIdx.x); row < N; row += static_cast<int>(gridDim.x)) {
         if (tid < 32) {
-            s_x[tid] = target[static_cast<size_t>(row) * 32 + tid];
-            if (h_per_row) s_h[tid] = h_diag[static_cast<size_t>(row) * 32 + tid];
+            const float xv = target[static_cast<size_t>(row) * 32 + tid];
+            s_x[tid] = isfinite(xv) ? xv : 0.0f;
+            if (h_per_row) {
+                const float hv = h_diag[static_cast<size_t>(row) * 32 + tid];
+                s_h[tid] = (isfinite(hv) && hv > 0.0f) ? hv : 0.0f;
+            }
         }
-        if (prev_v != nullptr && tid < 16) {
-            s_pv[tid] = prev_v[static_cast<size_t>(row) * 16 + tid];
+        if (tid < 16) {
+            s_best_v[tid] = 0u;
+            if (prev_v != nullptr) {
+                s_pv[tid] = prev_v[static_cast<size_t>(row) * 16 + tid];
+            }
         }
         s_dp0[tid] = 0.0f;
         __syncthreads();
 
-        // Pass 1: 2-revolution O(S) Wrap-Around Viterbi (WAVA).
+        // Pass 1: n_revs-revolution O(S) Wrap-Around Viterbi (WAVA) with LDS.128 vectorization.
         #pragma unroll 1
-        for (int rev = 0; rev < 2; ++rev) {
+        for (int rev = 0; rev < n_revs; ++rev) {
+            const bool last_rev = (rev == n_revs - 1);
             #pragma unroll 1
             for (int t = 0; t < 16; ++t) {
                 const float x0 = s_x[2 * t];
@@ -135,14 +153,33 @@ P8K_GLOBAL P8K_LB(1 << S_BITS, 2) void k_pair8k_wava_blk32(
                     const float n2hx0 = -2.0f * h0 * (x0 * sgn0_c);
                     const float n2hx1 = -2.0f * h1 * (x1 * sgn1_c);
                     const float h_disc = (pv_t == static_cast<int>(v_const_r)) ? hyst_bonus : 0.0f;
-                    #pragma unroll 4
-                    for (int b = 0; b < B; ++b) {
-                        const uint32_t sp = sp_hi_r | static_cast<uint32_t>(b);
-                        const float2 w = __half22float2(s_pair[win_hi_r | static_cast<uint32_t>(b)]);
-                        const float c = dp_in[sp]
-                                      + w.x * fmaf(h0, w.x, n2hx0)
-                                      + w.y * fmaf(h1, w.y, n2hx1);
-                        if (c < best_c) { best_c = c; best_b = b; }
+                    const float4* dp4 = reinterpret_cast<const float4*>(dp_in + sp_hi_r);
+                    const uint4*  pr4 = reinterpret_cast<const uint4*>(s_pair + win_hi_r);
+                    #pragma unroll 2
+                    for (int b4 = 0; b4 < (B >> 2); ++b4) {
+                        const float4 d = dp4[b4];
+                        const uint4  p = pr4[b4];
+                        const int b0 = b4 << 2;
+                        {
+                            const float2 w = __half22float2(*reinterpret_cast<const half2*>(&p.x));
+                            const float c = d.x + fmaf(w.x, fmaf(h0, w.x, n2hx0), w.y * fmaf(h1, w.y, n2hx1));
+                            if (c < best_c) { best_c = c; best_b = b0; }
+                        }
+                        {
+                            const float2 w = __half22float2(*reinterpret_cast<const half2*>(&p.y));
+                            const float c = d.y + fmaf(w.x, fmaf(h0, w.x, n2hx0), w.y * fmaf(h1, w.y, n2hx1));
+                            if (c < best_c) { best_c = c; best_b = b0 + 1; }
+                        }
+                        {
+                            const float2 w = __half22float2(*reinterpret_cast<const half2*>(&p.z));
+                            const float c = d.z + fmaf(w.x, fmaf(h0, w.x, n2hx0), w.y * fmaf(h1, w.y, n2hx1));
+                            if (c < best_c) { best_c = c; best_b = b0 + 2; }
+                        }
+                        {
+                            const float2 w = __half22float2(*reinterpret_cast<const half2*>(&p.w));
+                            const float c = d.w + fmaf(w.x, fmaf(h0, w.x, n2hx0), w.y * fmaf(h1, w.y, n2hx1));
+                            if (c < best_c) { best_c = c; best_b = b0 + 3; }
+                        }
                     }
                     best_c -= h_disc;
                 } else {
@@ -153,24 +190,42 @@ P8K_GLOBAL P8K_LB(1 << S_BITS, 2) void k_pair8k_wava_blk32(
                     const float c0 = (-2.0f * h0 * x0) * s0_f;
                     const float c1 = (-2.0f * h1 * x1) * s1_f;
                     const uint32_t tid_hi = static_cast<uint32_t>(tid & 15) << 8;
+                    const float4* dp4 = reinterpret_cast<const float4*>(dp_in);
                     #pragma unroll 1
                     for (int q = 0; q < 4; ++q) {
                         const uint32_t v_sym = (static_cast<uint32_t>(tid) << 2) | static_cast<uint32_t>(q);
                         const float h_disc = (pv_t == static_cast<int>(v_sym)) ? hyst_bonus : 0.0f;
-                        const uint32_t base_idx = tid_hi | (static_cast<uint32_t>(q) << 6);
-                        #pragma unroll 4
-                        for (int sp = 0; sp < 64; ++sp) {
-                            const float2 w = __half22float2(s_pair[base_idx | static_cast<uint32_t>(sp)]);
-                            const float c = dp_in[sp]
-                                          + w.x * fmaf(h0, w.x, c0)
-                                          + w.y * fmaf(h1, w.y, c1)
-                                          - h_disc;
-                            if (c < best_c) { best_c = c; best_b = (q << 6) | sp; }
+                        const uint4* pr4 = reinterpret_cast<const uint4*>(s_pair + (tid_hi | (static_cast<uint32_t>(q) << 6)));
+                        #pragma unroll 2
+                        for (int sp4 = 0; sp4 < 16; ++sp4) {
+                            const float4 d = dp4[sp4];
+                            const uint4  p = pr4[sp4];
+                            const int sp0 = (q << 6) | (sp4 << 2);
+                            {
+                                const float2 w = __half22float2(*reinterpret_cast<const half2*>(&p.x));
+                                const float c = d.x + fmaf(w.x, fmaf(h0, w.x, c0), w.y * fmaf(h1, w.y, c1)) - h_disc;
+                                if (c < best_c) { best_c = c; best_b = sp0; }
+                            }
+                            {
+                                const float2 w = __half22float2(*reinterpret_cast<const half2*>(&p.y));
+                                const float c = d.y + fmaf(w.x, fmaf(h0, w.x, c0), w.y * fmaf(h1, w.y, c1)) - h_disc;
+                                if (c < best_c) { best_c = c; best_b = sp0 + 1; }
+                            }
+                            {
+                                const float2 w = __half22float2(*reinterpret_cast<const half2*>(&p.z));
+                                const float c = d.z + fmaf(w.x, fmaf(h0, w.x, c0), w.y * fmaf(h1, w.y, c1)) - h_disc;
+                                if (c < best_c) { best_c = c; best_b = sp0 + 2; }
+                            }
+                            {
+                                const float2 w = __half22float2(*reinterpret_cast<const half2*>(&p.w));
+                                const float c = d.w + fmaf(w.x, fmaf(h0, w.x, c0), w.y * fmaf(h1, w.y, c1)) - h_disc;
+                                if (c < best_c) { best_c = c; best_b = sp0 + 3; }
+                            }
                         }
                     }
                 }
                 dp_out[tid] = best_c;
-                if (rev == 1) s_bp[t][tid] = static_cast<uint8_t>(best_b);
+                if (last_rev) s_bp[t][tid] = static_cast<uint8_t>(best_b);
                 __syncthreads();
             }
             const float base = s_dp0[0];
@@ -297,15 +352,33 @@ P8K_GLOBAL P8K_LB(1 << S_BITS, 2) void k_pair8k_wava_blk32(
                         const float n2hx0 = -2.0f * h0 * (x0 * sgn0_c);
                         const float n2hx1 = -2.0f * h1 * (x1 * sgn1_c);
                         const float h_disc = (pv_t == static_cast<int>(v_const_r)) ? hyst_bonus : 0.0f;
-                        #pragma unroll 4
-                        for (int b = 0; b < B; ++b) {
-                            const uint32_t sp = sp_hi_r | static_cast<uint32_t>(b);
-                            const float prev_c = dp_in[sp];
-                            const float2 w = __half22float2(s_pair[win_hi_r | static_cast<uint32_t>(b)]);
-                            const float c = prev_c
-                                          + w.x * fmaf(h0, w.x, n2hx0)
-                                          + w.y * fmaf(h1, w.y, n2hx1);
-                            if (c < best_c) { best_c = c; best_b = b; }
+                        const float4* dp4 = reinterpret_cast<const float4*>(dp_in + sp_hi_r);
+                        const uint4*  pr4 = reinterpret_cast<const uint4*>(s_pair + win_hi_r);
+                        #pragma unroll 2
+                        for (int b4 = 0; b4 < (B >> 2); ++b4) {
+                            const float4 d = dp4[b4];
+                            const uint4  p = pr4[b4];
+                            const int b0 = b4 << 2;
+                            {
+                                const float2 w = __half22float2(*reinterpret_cast<const half2*>(&p.x));
+                                const float c = d.x + fmaf(w.x, fmaf(h0, w.x, n2hx0), w.y * fmaf(h1, w.y, n2hx1));
+                                if (c < best_c) { best_c = c; best_b = b0; }
+                            }
+                            {
+                                const float2 w = __half22float2(*reinterpret_cast<const half2*>(&p.y));
+                                const float c = d.y + fmaf(w.x, fmaf(h0, w.x, n2hx0), w.y * fmaf(h1, w.y, n2hx1));
+                                if (c < best_c) { best_c = c; best_b = b0 + 1; }
+                            }
+                            {
+                                const float2 w = __half22float2(*reinterpret_cast<const half2*>(&p.z));
+                                const float c = d.z + fmaf(w.x, fmaf(h0, w.x, n2hx0), w.y * fmaf(h1, w.y, n2hx1));
+                                if (c < best_c) { best_c = c; best_b = b0 + 2; }
+                            }
+                            {
+                                const float2 w = __half22float2(*reinterpret_cast<const half2*>(&p.w));
+                                const float c = d.w + fmaf(w.x, fmaf(h0, w.x, n2hx0), w.y * fmaf(h1, w.y, n2hx1));
+                                if (c < best_c) { best_c = c; best_b = b0 + 3; }
+                            }
                         }
                         if (best_c < 1.0e29f) best_c -= h_disc;
                     } else {
@@ -314,20 +387,37 @@ P8K_GLOBAL P8K_LB(1 << S_BITS, 2) void k_pair8k_wava_blk32(
                         const float c0 = (-2.0f * h0 * x0) * s0_f;
                         const float c1 = (-2.0f * h1 * x1) * s1_f;
                         const uint32_t tid_hi = static_cast<uint32_t>(tid & 15) << 8;
+                        const float4* dp4 = reinterpret_cast<const float4*>(dp_in);
                         #pragma unroll 1
                         for (int q = 0; q < 4; ++q) {
                             const uint32_t v_sym = (static_cast<uint32_t>(tid) << 2) | static_cast<uint32_t>(q);
                             const float h_disc = (pv_t == static_cast<int>(v_sym)) ? hyst_bonus : 0.0f;
-                            const uint32_t base_idx = tid_hi | (static_cast<uint32_t>(q) << 6);
-                            #pragma unroll 4
-                            for (int sp = 0; sp < 64; ++sp) {
-                                const float prev_c = dp_in[sp];
-                                const float2 w = __half22float2(s_pair[base_idx | static_cast<uint32_t>(sp)]);
-                                const float c = prev_c
-                                              + w.x * fmaf(h0, w.x, c0)
-                                              + w.y * fmaf(h1, w.y, c1)
-                                              - h_disc;
-                                if (c < best_c) { best_c = c; best_b = (q << 6) | sp; }
+                            const uint4* pr4 = reinterpret_cast<const uint4*>(s_pair + (tid_hi | (static_cast<uint32_t>(q) << 6)));
+                            #pragma unroll 2
+                            for (int sp4 = 0; sp4 < 16; ++sp4) {
+                                const float4 d = dp4[sp4];
+                                const uint4  p = pr4[sp4];
+                                const int sp0 = (q << 6) | (sp4 << 2);
+                                {
+                                    const float2 w = __half22float2(*reinterpret_cast<const half2*>(&p.x));
+                                    const float c = d.x + fmaf(w.x, fmaf(h0, w.x, c0), w.y * fmaf(h1, w.y, c1)) - h_disc;
+                                    if (c < best_c) { best_c = c; best_b = sp0; }
+                                }
+                                {
+                                    const float2 w = __half22float2(*reinterpret_cast<const half2*>(&p.y));
+                                    const float c = d.y + fmaf(w.x, fmaf(h0, w.x, c0), w.y * fmaf(h1, w.y, c1)) - h_disc;
+                                    if (c < best_c) { best_c = c; best_b = sp0 + 1; }
+                                }
+                                {
+                                    const float2 w = __half22float2(*reinterpret_cast<const half2*>(&p.z));
+                                    const float c = d.z + fmaf(w.x, fmaf(h0, w.x, c0), w.y * fmaf(h1, w.y, c1)) - h_disc;
+                                    if (c < best_c) { best_c = c; best_b = sp0 + 2; }
+                                }
+                                {
+                                    const float2 w = __half22float2(*reinterpret_cast<const half2*>(&p.w));
+                                    const float c = d.w + fmaf(w.x, fmaf(h0, w.x, c0), w.y * fmaf(h1, w.y, c1)) - h_disc;
+                                    if (c < best_c) { best_c = c; best_b = sp0 + 3; }
+                                }
                             }
                         }
                     }
@@ -596,6 +686,7 @@ int bvt_v33_pair8k_encode_blk32_device(
     float* q_out,
     uint8_t* v_out,
     int N,
+    int wava_revs,
     int top_k_fallback,
     int h_per_row,
     void* stream_vp
@@ -603,29 +694,40 @@ int bvt_v33_pair8k_encode_blk32_device(
 #if defined(__CUDACC__)
     if (N < 0) return -1;
     if (N == 0) return 0;
+    if (target == nullptr || h_diag == nullptr || g_pair4096_h2 == nullptr || q_out == nullptr) return -4;
     const half2* p = reinterpret_cast<const half2*>(g_pair4096_h2);
     cudaStream_t stream = static_cast<cudaStream_t>(stream_vp);
-    const int grid = (N < 752) ? N : 752;
+    // Unlock max SMEM carveout (100 KiB on sm_120a/sm_121a) so 4 CTAs/SM fit at ~18-23 KiB/CTA.
+    static bool s_carveout_init = false;
+    if (!s_carveout_init) {
+        (void)cudaFuncSetAttribute(bvt_v33_pair8k::k_pair8k_wava_blk32<4, 12, 8, 4>, cudaFuncAttributePreferredSharedMemoryCarveout, cudaSharedmemCarveoutMaxShared);
+        (void)cudaFuncSetAttribute(bvt_v33_pair8k::k_pair8k_wava_blk32<5, 13, 8, 4>, cudaFuncAttributePreferredSharedMemoryCarveout, cudaSharedmemCarveoutMaxShared);
+        (void)cudaFuncSetAttribute(bvt_v33_pair8k::k_pair8k_wava_blk32<6, 14, 8, 4>, cudaFuncAttributePreferredSharedMemoryCarveout, cudaSharedmemCarveoutMaxShared);
+        (void)cudaFuncSetAttribute(bvt_v33_pair8k::k_pair8k_wava_blk32<7, 14, 7, 4>, cudaFuncAttributePreferredSharedMemoryCarveout, cudaSharedmemCarveoutMaxShared);
+        (void)cudaFuncSetAttribute(bvt_v33_pair8k::k_pair8k_wava_blk32<8, 14, 6, 4>, cudaFuncAttributePreferredSharedMemoryCarveout, cudaSharedmemCarveoutMaxShared);
+        s_carveout_init = true;
+    }
+    const int grid = (N < 1504) ? N : 1504;
     switch (rate_id) {
         case 1:
-            bvt_v33_pair8k::k_pair8k_wava_blk32<4, 12, 8><<<grid, 256, 0, stream>>>(
-                target, h_diag, p, prev_v, hyst_bonus, q_out, v_out, N, top_k_fallback, h_per_row);
+            bvt_v33_pair8k::k_pair8k_wava_blk32<4, 12, 8, 4><<<grid, 256, 0, stream>>>(
+                target, h_diag, p, prev_v, hyst_bonus, q_out, v_out, N, wava_revs, top_k_fallback, h_per_row);
             break;
         case 3:
-            bvt_v33_pair8k::k_pair8k_wava_blk32<5, 13, 8><<<grid, 256, 0, stream>>>(
-                target, h_diag, p, prev_v, hyst_bonus, q_out, v_out, N, top_k_fallback, h_per_row);
+            bvt_v33_pair8k::k_pair8k_wava_blk32<5, 13, 8, 4><<<grid, 256, 0, stream>>>(
+                target, h_diag, p, prev_v, hyst_bonus, q_out, v_out, N, wava_revs, top_k_fallback, h_per_row);
             break;
         case 5:
-            bvt_v33_pair8k::k_pair8k_wava_blk32<6, 14, 8><<<grid, 256, 0, stream>>>(
-                target, h_diag, p, prev_v, hyst_bonus, q_out, v_out, N, top_k_fallback, h_per_row);
+            bvt_v33_pair8k::k_pair8k_wava_blk32<6, 14, 8, 4><<<grid, 256, 0, stream>>>(
+                target, h_diag, p, prev_v, hyst_bonus, q_out, v_out, N, wava_revs, top_k_fallback, h_per_row);
             break;
         case 6:
-            bvt_v33_pair8k::k_pair8k_wava_blk32<7, 14, 7><<<grid, 128, 0, stream>>>(
-                target, h_diag, p, prev_v, hyst_bonus, q_out, v_out, N, top_k_fallback, h_per_row);
+            bvt_v33_pair8k::k_pair8k_wava_blk32<7, 14, 7, 4><<<grid, 128, 0, stream>>>(
+                target, h_diag, p, prev_v, hyst_bonus, q_out, v_out, N, wava_revs, top_k_fallback, h_per_row);
             break;
         case 7:
-            bvt_v33_pair8k::k_pair8k_wava_blk32<8, 14, 6><<<grid, 64, 0, stream>>>(
-                target, h_diag, p, prev_v, hyst_bonus, q_out, v_out, N, top_k_fallback, h_per_row);
+            bvt_v33_pair8k::k_pair8k_wava_blk32<8, 14, 6, 4><<<grid, 64, 0, stream>>>(
+                target, h_diag, p, prev_v, hyst_bonus, q_out, v_out, N, wava_revs, top_k_fallback, h_per_row);
             break;
         default:
             return -2;
@@ -633,7 +735,7 @@ int bvt_v33_pair8k_encode_blk32_device(
     return (cudaGetLastError() == cudaSuccess) ? 0 : -3;
 #else
     (void)rate_id; (void)target; (void)h_diag; (void)g_pair4096_h2; (void)prev_v;
-    (void)hyst_bonus; (void)q_out; (void)v_out; (void)N; (void)top_k_fallback;
+    (void)hyst_bonus; (void)q_out; (void)v_out; (void)N; (void)wava_revs; (void)top_k_fallback;
     (void)h_per_row; (void)stream_vp;
     return -1;
 #endif

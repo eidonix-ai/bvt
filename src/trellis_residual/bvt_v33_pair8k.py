@@ -93,7 +93,7 @@ def build_canonical_pair8k_table() -> Tuple[np.ndarray, np.ndarray]:
     """Build the deterministic 4,096-entry E4M3 x E4M3 pair table (8 KiB SMEM, 0 reachable NaNs).
 
     Uses a 128-point Gaussian quantile magnitude alphabet snapped to exact finite E4M3 codes
-    (RMS = 2.2) indexed via the standard 32-bit BVT Weyl/Korobov 1-MAD hash on 12-bit windows.
+    (RMS = 2.2) indexed via the standard 32-bit BVT 1-IMAD Weyl-mix hash on 12-bit windows.
     Higher-rate L=13 and L=14 windows reuse the exact same 8 KiB table via sign-bit XOR on bits 12..13.
     """
     e4m3_vals, e4m3_codes = _all_pos_e4m3()
@@ -422,6 +422,7 @@ def quant_blk32_pair8k_wava(
                 return_v_steps=return_v_steps,
                 prev_v_steps=prev_v_steps,
                 hyst_tau=hyst_tau,
+                wava_revs=wava_revs,
                 top_k_fallback=top_k_fallback,
             )
 
@@ -571,16 +572,72 @@ def quant_blk32_pair8k_wava(
 
 
 @torch.no_grad()
+def prepare_pair8k_hpack_chol(
+    H_in: Optional[torch.Tensor],
+    K: int,
+    device: torch.device,
+    *,
+    damp: float = 0.03,
+    apply_h128: bool = True,
+    qmma_col_order: bool = True,
+) -> Dict[str, torch.Tensor]:
+    """Precompute damped rotated Hessian, Cholesky factor, and batched 32x32 block inverses.
+
+    Reusable across TP ranks sharing `H_in` (replaces 192 sequential Python triangular solves
+    with 1 batched CUDA solve and avoids redundant Cholesky factorizations).
+    """
+    if H_in is not None:
+        H0 = 0.5 * (H_in.to(device=device, dtype=torch.float32) + H_in.to(device=device, dtype=torch.float32).t())
+        H_rot = fwht128_torch(fwht128_torch(H0).t()).t() if apply_h128 else H0
+        diag_mean = torch.diagonal(H_rot).mean().clamp(min=1e-6)
+        if damp > 0.0:
+            H_rot = H_rot + (damp * diag_mean) * torch.eye(K, device=device, dtype=torch.float32)
+    else:
+        H_rot = torch.eye(K, device=device, dtype=torch.float32)
+
+    if qmma_col_order:
+        perm_full = (
+            torch.arange(K // 128, device=device)[:, None] * 128
+            + torch.from_numpy(QMMA_LANE128_TO_H128).to(device)[None, :]
+        ).reshape(-1)
+        H_enc = H_rot.index_select(0, perm_full).index_select(1, perm_full)
+    else:
+        H_enc = H_rot
+
+    try:
+        L_chol = torch.linalg.cholesky(H_enc)
+    except torch.linalg.LinAlgError:
+        dm = torch.diagonal(H_enc).mean().clamp(min=1e-6)
+        H_enc = H_enc + (0.05 * dm) * torch.eye(K, device=device, dtype=torch.float32)
+        L_chol = torch.linalg.cholesky(H_enc)
+
+    L_diag = torch.diagonal(L_chol).clamp(min=1e-6)
+    h_diag = L_diag * L_diag
+    n_blk32 = K // 32
+    eye32 = torch.eye(32, device=device, dtype=torch.float32).expand(n_blk32, 32, 32)
+    L_blks = L_chol.view(n_blk32, 32, n_blk32, 32).diagonal(dim1=0, dim2=2).permute(2, 0, 1).contiguous()
+    L_blk_inv = torch.linalg.solve_triangular(L_blks, eye32, upper=False)
+    return {
+        "H_enc": H_enc,
+        "L_chol": L_chol,
+        "h_diag": h_diag,
+        "L_blk_inv": L_blk_inv,
+    }
+
+
+@torch.no_grad()
 def encode_bvt33_pair8k_matrix(
     W: torch.Tensor,
     rate_id: int,
     *,
     H_in: Optional[torch.Tensor] = None,
+    hpack_chol: Optional[Dict[str, torch.Tensor]] = None,
     damp: float = 0.03,
     scale_iters: int = 2,
     apply_h128: bool = True,
     fuse_w2_h512: bool = False,
     qmma_col_order: bool = True,
+    wava_revs: int = 2,
     top_k_fallback: int = 8,
     use_cuda_kernel: bool = True,
 ) -> Dict[str, Any]:
@@ -601,42 +658,18 @@ def encode_bvt33_pair8k_matrix(
     W_rot = fwht128_torch(W_work) if apply_h128 else W_work.clone()
     W_enc = permute_h128_to_lane128(W_rot) if qmma_col_order else W_rot
 
-    if H_in is not None:
-        H0 = 0.5 * (H_in.to(device=dev, dtype=torch.float32) + H_in.to(device=dev, dtype=torch.float32).t())
-        H_rot = fwht128_torch(fwht128_torch(H0).t()).t() if apply_h128 else H0
-        diag_mean = torch.diagonal(H_rot).mean().clamp(min=1e-6)
-        if damp > 0.0:
-            H_rot = H_rot + (damp * diag_mean) * torch.eye(K, device=dev, dtype=torch.float32)
-    else:
-        H_rot = torch.eye(K, device=dev, dtype=torch.float32)
-
-    if qmma_col_order:
-        perm_full = (
-            torch.arange(K // 128, device=dev)[:, None] * 128
-            + torch.from_numpy(QMMA_LANE128_TO_H128).to(dev)[None, :]
-        ).reshape(-1)
-        H_enc = H_rot.index_select(0, perm_full).index_select(1, perm_full)
-    else:
-        H_enc = H_rot
-
-    try:
-        L_chol = torch.linalg.cholesky(H_enc)
-    except torch.linalg.LinAlgError:
-        dm = torch.diagonal(H_enc).mean().clamp(min=1e-6)
-        H_enc = H_enc + (0.05 * dm) * torch.eye(K, device=dev, dtype=torch.float32)
-        L_chol = torch.linalg.cholesky(H_enc)
-
-    L_diag = torch.diagonal(L_chol).clamp(min=1e-6)
-    h_diag = L_diag * L_diag
-    n_blk32 = K // 32
-    eye32 = torch.eye(32, device=dev, dtype=torch.float32)
-    L_blk_inv = torch.empty((n_blk32, 32, 32), device=dev, dtype=torch.float32)
-    for b in range(n_blk32):
-        L_blk_inv[b] = torch.linalg.solve_triangular(
-            L_chol[32 * b : 32 * b + 32, 32 * b : 32 * b + 32], eye32, upper=False
+    if hpack_chol is None:
+        hpack_chol = prepare_pair8k_hpack_chol(
+            H_in, K, dev, damp=damp, apply_h128=apply_h128, qmma_col_order=qmma_col_order
         )
+    H_enc = hpack_chol["H_enc"]
+    L_chol = hpack_chol["L_chol"]
+    h_diag = hpack_chol["h_diag"]
+    L_blk_inv = hpack_chol["L_blk_inv"]
+    n_blk32 = K // 32
 
-    rms = W_enc.pow(2).mean(dim=1).sqrt().clamp(min=1e-8)
+    h_w = h_diag / h_diag.mean().clamp(min=1e-12)
+    rms = (W_enc.pow(2) * h_w[None, :]).mean(dim=1).sqrt().clamp(min=1e-8)
     row_scale = (rms * (sp.g_nom / 0.94)).to(torch.float16).float().clamp(min=1e-6)
 
     Q_best = torch.empty_like(W_enc)
@@ -656,6 +689,7 @@ def encode_bvt33_pair8k_matrix(
                 h_diag[c0:c1],
                 rid,
                 return_v_steps=last_it,
+                wava_revs=wava_revs,
                 top_k_fallback=top_k_fallback,
                 use_cuda_kernel=use_cuda_kernel,
             )
@@ -843,6 +877,7 @@ __all__ = [
     "pack_pair8k_sb_bytes",
     "pack_v_steps_to_tile_words_np",
     "pair8k_sb_bytes",
+    "prepare_pair8k_hpack_chol",
     "quant_blk32_pair8k_wava",
     "solve_pair8k_rate_allocation",
     "unpack_pair8k_sb_to_k32_np",

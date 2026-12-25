@@ -337,6 +337,8 @@ def quant_blk32_viterbi_exact_v32(
     return_u_steps: bool = True,
     row_chunk: int = 256,
     use_cuda_kernel: bool = True,
+    use_wava: bool = False,
+    wava_revs: int = 2,
 ) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
     """Exact diagonal-Hessian-weighted circular Viterbi quantization of `target [N, 32]` with per-ks `delta2`.
 
@@ -362,12 +364,14 @@ def quant_blk32_viterbi_exact_v32(
         q_hi, u_hi = quant_blk32_viterbi_exact_v32(
             target, hd_safe, 1, d2_packed=d2_packed, return_u_steps=return_u_steps,
             row_chunk=row_chunk, use_cuda_kernel=use_cuda_kernel,
+            use_wava=use_wava, wava_revs=wava_revs,
         )
         # Residual in target-space scaled by 4.0 so k_bvt32_viterbi_encode_blk32 divides by 2^d2 -> exact 4*(target/2^d2 - q_hi)!
         res_tgt = 4.0 * (target - q_hi * mult)
         q_lo, u_lo = quant_blk32_viterbi_exact_v32(
             res_tgt, hd_safe, 1, d2_packed=d2_packed, return_u_steps=return_u_steps,
             row_chunk=row_chunk, use_cuda_kernel=use_cuda_kernel,
+            use_wava=use_wava, wava_revs=wava_revs,
         )
         q_tot = q_hi + 0.25 * q_lo
         u_tot = torch.stack([u_hi, u_lo], dim=1) if (return_u_steps and u_hi is not None and u_lo is not None) else None
@@ -382,16 +386,29 @@ def quant_blk32_viterbi_exact_v32(
             q_out = torch.empty((N_rows, 32), device=dev, dtype=torch.float32)
             u_out = torch.empty((N_rows, 8), device=dev, dtype=torch.int64) if return_u_steps else None
             stream = torch.cuda.current_stream(dev).cuda_stream
-            rc = lib.bvt_v32_encode_blk32_device(
-                tgt_c.data_ptr(),
-                hd_c.data_ptr(),
-                0 if d2_c is None else d2_c.data_ptr(),
-                rid,
-                q_out.data_ptr(),
-                0 if u_out is None else u_out.data_ptr(),
-                int(N_rows),
-                stream,
-            )
+            if use_wava and hasattr(lib, "bvt_v32_encode_blk32_wava_device"):
+                rc = lib.bvt_v32_encode_blk32_wava_device(
+                    tgt_c.data_ptr(),
+                    hd_c.data_ptr(),
+                    0 if d2_c is None else d2_c.data_ptr(),
+                    rid,
+                    q_out.data_ptr(),
+                    0 if u_out is None else u_out.data_ptr(),
+                    int(N_rows),
+                    int(wava_revs),
+                    stream,
+                )
+            else:
+                rc = lib.bvt_v32_encode_blk32_device(
+                    tgt_c.data_ptr(),
+                    hd_c.data_ptr(),
+                    0 if d2_c is None else d2_c.data_ptr(),
+                    rid,
+                    q_out.data_ptr(),
+                    0 if u_out is None else u_out.data_ptr(),
+                    int(N_rows),
+                    stream,
+                )
             if rc != 0:
                 raise RuntimeError(f"bvt_v32_encode_blk32_device failed rc={rc} rate={rid}")
             return q_out, u_out
@@ -498,12 +515,77 @@ def _select_delta2_k128_exact(
 
 
 @torch.no_grad()
+def prepare_bvt32_hpack_chol(
+    H_in: Optional[torch.Tensor],
+    K: int,
+    device: torch.device,
+    *,
+    hpack: Optional[Dict[str, Any]] = None,
+    damp: float = 0.03,
+    apply_h128: bool = True,
+    qmma_col_order: bool = True,
+    need_k128_inv: bool = False,
+) -> Dict[str, Any]:
+    """Precompute damped rotated Hessian, Cholesky factor, and batched 32x32 (optional 128x128) inverses.
+
+    Reusable across all TP ranks sharing `H_in` (replaces 192+48 sequential Python triangular
+    solves with 1 batched CUDA solve and avoids 4x redundant Cholesky factorizations).
+    """
+    if hpack is not None:
+        ci = hpack["col_idx"]
+        if not torch.equal(ci, torch.arange(K, device=ci.device, dtype=ci.dtype)):
+            raise ValueError("BVT v3.2 strictly requires actorder=False, block8_actorder=False!")
+        H_rot = hpack["H_d"].to(device=device, dtype=torch.float32)
+    elif H_in is not None:
+        H0 = 0.5 * (H_in.to(device=device, dtype=torch.float32) + H_in.to(device=device, dtype=torch.float32).t())
+        H_rot = fwht128_torch(fwht128_torch(H0).t()).t() if apply_h128 else H0
+        diag_mean = torch.diagonal(H_rot).mean().clamp(min=1e-6)
+        if damp > 0.0:
+            H_rot = H_rot + (damp * diag_mean) * torch.eye(K, device=device, dtype=torch.float32)
+    else:
+        H_rot = torch.eye(K, device=device, dtype=torch.float32)
+
+    if qmma_col_order:
+        perm_full = (
+            torch.arange(K // 128, device=device)[:, None] * 128
+            + torch.from_numpy(QMMA_LANE128_TO_H128).to(device)[None, :]
+        ).reshape(-1)
+        H_enc = H_rot.index_select(0, perm_full).index_select(1, perm_full)
+    else:
+        H_enc = H_rot
+
+    L_chol = torch.linalg.cholesky(H_enc)
+    L_diag = torch.diagonal(L_chol).clamp(min=1e-6)
+    h_diag = L_diag * L_diag
+    n_blk32 = K // 32
+    eye32 = torch.eye(32, device=device, dtype=torch.float32).expand(n_blk32, 32, 32)
+    L_blks = L_chol.view(n_blk32, 32, n_blk32, 32).diagonal(dim1=0, dim2=2).permute(2, 0, 1).contiguous()
+    L_blk_inv = torch.linalg.solve_triangular(L_blks, eye32, upper=False)
+
+    L_k128_inv: Optional[torch.Tensor] = None
+    if need_k128_inv:
+        n_k128 = K // 128
+        eye128 = torch.eye(128, device=device, dtype=torch.float32).expand(n_k128, 128, 128)
+        L_k128_blks = L_chol.view(n_k128, 128, n_k128, 128).diagonal(dim1=0, dim2=2).permute(2, 0, 1).contiguous()
+        L_k128_inv = torch.linalg.solve_triangular(L_k128_blks, eye128, upper=False)
+
+    return {
+        "H_enc": H_enc,
+        "L_chol": L_chol,
+        "h_diag": h_diag,
+        "L_blk_inv": L_blk_inv,
+        "L_k128_inv": L_k128_inv,
+    }
+
+
+@torch.no_grad()
 def encode_bvt32_matrix(
     W: torch.Tensor,
     rate_id: int,
     *,
     H_in: Optional[torch.Tensor] = None,
     hpack: Optional[Dict[str, Any]] = None,
+    hpack_chol: Optional[Dict[str, Any]] = None,
     damp: float = 0.03,
     scale_iters: int = 2,
     apply_h128: bool = True,
@@ -511,12 +593,17 @@ def encode_bvt32_matrix(
     qmma_col_order: bool = True,
     verify_e2m1: bool = True,
     enable_delta2: bool = True,
+    final_h_scale: bool = True,
+    use_wava: bool = False,
+    wava_revs: int = 2,
 ) -> Dict[str, Any]:
     """Encode weight matrix `W [N, K]` into bit-exact `BVT v3.2` super-blocks + `sfb_delta`.
 
     Supports all 9 rates (`0..7` single-plane + `8 = BVT32_400_DUAL2`), with exact
     Block-32 LDLQ error feedback using the actual `2^delta2`-scaled quantized weights
-    and closed-form Hessian-optimal continuous FP16 `row_scale` refinement.
+    and closed-form Hessian-optimal continuous FP16 `row_scale` refinement (including
+    after the final iteration when `final_h_scale=True`, enabling fast `scale_iters=1`).
+    Pass `hpack_chol` from `prepare_bvt32_hpack_chol()` to share Cholesky across TP ranks.
     """
     dev = W.device
     Wf = W.to(dtype=torch.float32)
@@ -527,50 +614,25 @@ def encode_bvt32_matrix(
     W_rot = fwht128_torch(W_work) if apply_h128 else W_work.clone()
     W_enc = permute_h128_to_lane128(W_rot) if qmma_col_order else W_rot
 
-    if hpack is not None:
-        ci = hpack["col_idx"]
-        if not torch.equal(ci, torch.arange(K, device=ci.device, dtype=ci.dtype)):
-            raise ValueError("BVT v3.2 strictly requires actorder=False, block8_actorder=False!")
-        H_rot = hpack["H_d"].to(device=dev, dtype=torch.float32)
-    elif H_in is not None:
-        H0 = 0.5 * (H_in.to(device=dev, dtype=torch.float32) + H_in.to(device=dev, dtype=torch.float32).t())
-        H_rot = fwht128_torch(fwht128_torch(H0).t()).t() if apply_h128 else H0
-        diag_mean = torch.diagonal(H_rot).mean().clamp(min=1e-6)
-        H_rot = H_rot + (damp * diag_mean) * torch.eye(K, device=dev, dtype=torch.float32)
-    else:
-        H_rot = torch.eye(K, device=dev, dtype=torch.float32)
-
-    if qmma_col_order:
-        perm_full = (
-            torch.arange(K // 128, device=dev)[:, None] * 128
-            + torch.from_numpy(QMMA_LANE128_TO_H128).to(dev)[None, :]
-        ).reshape(-1)
-        H_enc = H_rot.index_select(0, perm_full).index_select(1, perm_full)
-    else:
-        H_enc = H_rot
-
-    L_chol = torch.linalg.cholesky(H_enc)
-    L_diag = torch.diagonal(L_chol).clamp(min=1e-6)
-    h_diag = L_diag * L_diag
+    if hpack_chol is None or (enable_delta2 and hpack_chol.get("L_k128_inv") is None):
+        hpack_chol = prepare_bvt32_hpack_chol(
+            H_in, K, dev, hpack=hpack, damp=damp,
+            apply_h128=apply_h128, qmma_col_order=qmma_col_order,
+            need_k128_inv=enable_delta2,
+        )
+    H_enc = hpack_chol["H_enc"]
+    L_chol = hpack_chol["L_chol"]
+    h_diag = hpack_chol["h_diag"]
+    L_blk_inv = hpack_chol["L_blk_inv"]
+    L_k128_inv = hpack_chol["L_k128_inv"]
 
     n_blk32 = K // 32
     n_k128 = K // 128
-    eye32 = torch.eye(32, device=dev, dtype=torch.float32)
-    L_blk_inv = torch.empty((n_blk32, 32, 32), device=dev, dtype=torch.float32)
-    for b in range(n_blk32):
-        L_blk_inv[b] = torch.linalg.solve_triangular(
-            L_chol[32 * b : 32 * b + 32, 32 * b : 32 * b + 32], eye32, upper=False
-        )
-    eye128 = torch.eye(128, device=dev, dtype=torch.float32)
-    L_k128_inv = torch.empty((n_k128, 128, 128), device=dev, dtype=torch.float32)
-    for kb in range(n_k128):
-        L_k128_inv[kb] = torch.linalg.solve_triangular(
-            L_chol[128 * kb : 128 * kb + 128, 128 * kb : 128 * kb + 128], eye128, upper=False
-        )
 
     rid = int(rate_id)
     sp = BVT32_RATE_SPECS[rid]
-    rms = W_enc.pow(2).mean(dim=1).sqrt().clamp(min=1e-8)
+    h_w = h_diag / h_diag.mean().clamp(min=1e-12)
+    rms = (W_enc.pow(2) * h_w[None, :]).mean(dim=1).sqrt().clamp(min=1e-8)
     # Center initial s0 at 0.5 * rms * g_nom so delta2=1 matches v3.1 baseline exactly,
     # delta2=0 gives 0.5x finer resolution for quiet k32 blocks, and delta2=2,3 give 2x,4x for spikes!
     init_mult = 0.5 if enable_delta2 else 1.0
@@ -596,6 +658,7 @@ def encode_bvt32_matrix(
         for kb in range(n_k128 - 1, -1, -1):
             c128_0, c128_1 = 128 * kb, 128 * kb + 128
             if enable_delta2:
+                assert L_k128_inv is not None
                 T_128 = (W_enc[:, c128_0:c128_1] + acc_res[:, c128_0:c128_1] @ L_k128_inv[kb]) / row_scale[:, None]
                 d2_kb = _select_delta2_k128_exact(T_128, h_diag[c128_0:c128_1], rid)
             else:
@@ -608,7 +671,8 @@ def encode_bvt32_matrix(
                 c0, c1 = 32 * b, 32 * b + 32
                 target = (W_enc[:, c0:c1] + acc_res[:, c0:c1] @ L_blk_inv[b]) / row_scale[:, None]
                 q_b, u_b = quant_blk32_viterbi_exact_v32(
-                    target, h_diag[c0:c1], rid, d2_packed=d2_kb, return_u_steps=last_it
+                    target, h_diag[c0:c1], rid, d2_packed=d2_kb, return_u_steps=last_it,
+                    use_wava=use_wava, wava_revs=wava_revs,
                 )
                 q_eff_b = q_b * mult_32
                 Q_raw_best[:, c0:c1] = q_b
@@ -619,7 +683,7 @@ def encode_bvt32_matrix(
                 if b > 0:
                     acc_res[:, :c0].addmm_(err_b, L_chol[c0:c1, :c0])
 
-        if not last_it:
+        if (not last_it) or final_h_scale:
             QH = Q_eff_best @ H_enc
             num = (W_enc * QH).sum(dim=1)
             den = (Q_eff_best * QH).sum(dim=1).clamp(min=1e-12)
@@ -744,6 +808,7 @@ __all__ = [
     "pack_sfb_delta_bytes_np",
     "pack_u_steps_to_tile_words_np",
     "permute_h128_to_lane128",
+    "prepare_bvt32_hpack_chol",
     "quant_blk32_viterbi_exact_v32",
     "rate_sb_bytes",
     "unpermute_lane128_to_h128",

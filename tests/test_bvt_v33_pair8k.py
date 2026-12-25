@@ -331,3 +331,37 @@ def test_cuda_kernel_source_and_host_decoder_parity(tmp_path: Path) -> None:
                 row_scale_fp16=enc["row_scale_fp16"].to(dev),
             ).cpu().numpy()
             assert float(np.max(np.abs(got_gpu - enc["W_k32_ref"].cpu().numpy()))) == 0.0
+
+        # NaN/Inf resilience & wava_revs=3 test on GPU (guards Pass-3 SMEM init)
+        X_nan = X.clone()
+        X_nan[0, :] = float("nan")
+        X_nan[1, 0] = float("inf")
+        for rid in PAIR8K_MENU:
+            q_nan, v_nan = quant_blk32_pair8k_cuda(X_nan, H_row, rid, return_v_steps=True, wava_revs=3)
+            assert v_nan is not None
+            assert torch.isfinite(q_nan).all()
+            tw = pack_v_steps_to_tile_words_np(v_nan.cpu().numpy(), rid)
+            assert float(np.max(np.abs(decode_tile_words_ref_np(tw, rid) - q_nan.cpu().numpy()))) == 0.0
+
+
+def test_prepare_hpack_chol_parity() -> None:
+    from src.trellis_residual.bvt_v32 import encode_bvt32_matrix, prepare_bvt32_hpack_chol
+    from src.trellis_residual.bvt_v33_pair8k import prepare_pair8k_hpack_chol
+
+    torch.manual_seed(77)
+    N, K = 16, 128
+    W = torch.randn((N, K), dtype=torch.float32) * 0.05
+    A = torch.randn((256, K), dtype=torch.float32)
+    H = (A.t() @ A) / 256.0 + 0.05 * torch.eye(K)
+
+    hc_p8k = prepare_pair8k_hpack_chol(H, K, torch.device("cpu"), damp=0.03)
+    e1 = encode_bvt33_pair8k_matrix(W, 5, H_in=H, damp=0.03, scale_iters=1, use_cuda_kernel=False)
+    e2 = encode_bvt33_pair8k_matrix(W, 5, hpack_chol=hc_p8k, scale_iters=1, use_cuda_kernel=False)
+    assert np.array_equal(e1["codes_sb"], e2["codes_sb"])
+    assert torch.equal(e1["row_scale_fp16"], e2["row_scale_fp16"])
+
+    hc_v32 = prepare_bvt32_hpack_chol(H, K, torch.device("cpu"), damp=0.03, need_k128_inv=False)
+    v1 = encode_bvt32_matrix(W, 3, H_in=H, damp=0.03, scale_iters=1, enable_delta2=False, verify_e2m1=True)
+    v2 = encode_bvt32_matrix(W, 3, hpack_chol=hc_v32, scale_iters=1, enable_delta2=False, verify_e2m1=True)
+    assert np.array_equal(v1["tile_words_u32"], v2["tile_words_u32"])
+    assert torch.equal(v1["row_scale_fp16"], v2["row_scale_fp16"])
