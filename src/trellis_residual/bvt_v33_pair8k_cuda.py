@@ -23,10 +23,12 @@ import torch
 from .bvt_v32 import detect_cuda_arch
 from .bvt_v33_pair8k import (
     PAIR8K_F32,
+    PAIR8K_FULL_MENU,
     PAIR8K_MENU,
     PAIR8K_RATE_SPECS,
     PAIR8K_U16,
     _normalize_h_diag,
+    pair8k_sb_bytes,
 )
 
 _LOADED_LIBS: Dict[str, ctypes.CDLL] = {}
@@ -225,12 +227,25 @@ def unpack_pair8k_sb_cuda(
     row_scale_fp16: Optional[torch.Tensor] = None,
     lib: Optional[ctypes.CDLL] = None,
 ) -> torch.Tensor:
-    """Fast GPU unpacker from `(N16, K128)` super-block bytes -> FP32 `[N, K]` in `K32_PERM` order."""
+    """Fast GPU unpacker from `(N16, K128)` super-block bytes -> FP32 `[N, K]` in `K32_PERM` order (supports 2.00-6.00 bpw)."""
     if not codes_sb.is_cuda:
         raise ValueError("unpack_pair8k_sb_cuda requires a CUDA tensor")
     dev = codes_sb.device
+    rid = int(rate_id)
+    sp = PAIR8K_RATE_SPECS[rid]
     c_u8 = codes_sb.detach().to(torch.uint8).contiguous()
     rs_c = None if row_scale_fp16 is None else row_scale_fp16.detach().to(device=dev, dtype=torch.float16).contiguous()
+    if sp.is_dual2:
+        n_sb = (N // 16) * (K // 128)
+        sb_hi_b = pair8k_sb_bytes(sp.hi_rate)
+        sb_lo_b = pair8k_sb_bytes(sp.lo_rate)
+        sb_all = c_u8.reshape(n_sb, sb_hi_b + sb_lo_b)
+        q_hi = unpack_pair8k_sb_cuda(sb_all[:, :sb_hi_b].contiguous(), sp.hi_rate, N, K, row_scale_fp16=None, lib=lib)
+        q_lo = unpack_pair8k_sb_cuda(sb_all[:, sb_hi_b:].contiguous(), sp.lo_rate, N, K, row_scale_fp16=None, lib=lib)
+        out = q_hi + float(2.0 ** (-sp.dual_shift)) * q_lo
+        if rs_c is not None:
+            out = out * rs_c.float()[:, None]
+        return out
     out = torch.empty((N, K), device=dev, dtype=torch.float32)
     pair_h2 = _get_device_pair_h2(dev)
     clib = lib or load_bvt33_pair8k_lib()
@@ -259,17 +274,30 @@ def decode_pair8k_sb_host(
     row_scale_fp16: Optional[np.ndarray | torch.Tensor] = None,
     lib: Optional[ctypes.CDLL] = None,
 ) -> np.ndarray:
-    """Bit-exact C host decoder from `(N16, K128)` super-block bytes -> FP32 `[N, K]` in `K32_PERM` order."""
+    """Bit-exact C host decoder from `(N16, K128)` super-block bytes -> FP32 `[N, K]` in `K32_PERM` order (supports 2.00-6.00 bpw)."""
     c_np = np.ascontiguousarray(
         codes_sb.detach().cpu().numpy() if isinstance(codes_sb, torch.Tensor) else codes_sb,
         dtype=np.uint8,
     )
+    rid = int(rate_id)
+    sp = PAIR8K_RATE_SPECS[rid]
     rs_np: Optional[np.ndarray] = None
     if row_scale_fp16 is not None:
         rs_np = np.ascontiguousarray(
             row_scale_fp16.detach().cpu().numpy() if isinstance(row_scale_fp16, torch.Tensor) else row_scale_fp16,
             dtype=np.float16,
         )
+    if sp.is_dual2:
+        n_sb = (N // 16) * (K // 128)
+        sb_hi_b = pair8k_sb_bytes(sp.hi_rate)
+        sb_lo_b = pair8k_sb_bytes(sp.lo_rate)
+        sb_all = c_np.reshape(n_sb, sb_hi_b + sb_lo_b)
+        q_hi = decode_pair8k_sb_host(sb_all[:, :sb_hi_b], sp.hi_rate, N, K, row_scale_fp16=None, lib=lib)
+        q_lo = decode_pair8k_sb_host(sb_all[:, sb_hi_b:], sp.lo_rate, N, K, row_scale_fp16=None, lib=lib)
+        out = q_hi + np.float32(2.0 ** (-sp.dual_shift)) * q_lo
+        if rs_np is not None:
+            out = out * rs_np.astype(np.float32)[:, None]
+        return out
     pair_u16 = np.ascontiguousarray(PAIR8K_U16, dtype=np.uint16)
     out = np.empty((N, K), dtype=np.float32)
     clib = lib or load_bvt33_pair8k_lib()

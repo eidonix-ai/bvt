@@ -31,7 +31,15 @@ python3 examples/quickstart_bvt3.py
 # 3. Run standalone test suite
 PYTHONPATH=. pytest -v tests/
 
-# 4. Compile libbvt_v32.so for Blackwell (sm_120a or sm_121a)
+# 4. Unified multi-GPU PTQ safetensors encode (`e4m3_pair8k` 2.00–6.00 bpw default, or `e2m1`)
+python3 scripts/encode_bvt.py \
+  --model-dir /path/to/base_hf \
+  --calib-dir /path/to/phase1_banks \
+  --out-dir /path/to/bvt_shards \
+  --codebook e4m3_pair8k --target-bpw 3.30 --tp 4 --gpus 0,1,2,3 \
+  --pack-hf-dir /path/to/standalone_hf_out
+
+# 5. Compile libbvt_v32.so for Blackwell (sm_120a or sm_121a)
 nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
   --ptxas-options=-v,-warn-spills \
   -gencode=arch=compute_120a,code=sm_120a \
@@ -53,7 +61,8 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
 | `src/trellis_residual/cuda/bvt_v33_pair8k_kernels.cu` | Zero-spill `sm_120a`/`sm_121a` `O(S)` circular tail-biting WAVA encoder & super-block unpacker (`h_per_row` + hysteresis) |
 | `src/trellis_residual/calibration_qc.py` | Zero-overhead Phase-1 `LayerSensitivityRecorder`, routing-health audit & pre-encode `allocation_qc.json` gate |
 | `src/flare_bvt_v32_moe/` | `BVT v3.2` FLARE MoE runtime bindings & 3-stage decode megakernel |
-| `scripts/encode_bvt_v32_coupled_ldlq.py` | Multi-GPU `BVT v3.2` static PTQ encoder (uncoupled `H_mid`, Vernier dual-plane, `W_ldlq`, fail-closed QC gate) |
+| `scripts/encode_bvt.py` | **Unified multi-GPU BVT PTQ safetensors encoder** (`--codebook e4m3_pair8k` `2.00–6.00 bpw` default, `e2m1` compat, auto-detect BF16/FP8/MXFP4, async prefetch, direct `--pack-hf-dir`) |
+| `scripts/encode_bvt_v32_coupled_ldlq.py` | Legacy `BVT v3.2` (`e2m1`) coupled-LDLQ & FLARE smoke encoder |
 | `scripts/pack_hf_bvt_checkpoint.py` | Standalone Hugging Face safetensors pack/unpack tool (`quant_method: "bvt"`, zero-copy pure non-expert shards) |
 | `src/trellis_residual/cuda/bvt_v3_kernels.cu` | `BVT v3.1` single-plane CUDA kernels & runtime (`src/flare_bvt_v3_moe/`, backwards compatible) |
 | `flare_patch/` | `hyperflare-recipes` integration patch & shard extractor |

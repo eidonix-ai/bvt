@@ -44,13 +44,17 @@ from .bvt_v32 import (
 class Pair8kRateSpec:
     rate_id: int
     name: str
-    B: int          # bytes per 64-weight warp lane (sb_bytes = 32 * B)
-    bpw: float      # payload bits per weight (0 extra scale bytes, sfb = 127)
-    k_step: int     # bits advanced per 2-weight trellis step (16 steps = 32 weights)
-    L: int          # trellis window width in bits (L = S_bits + k_step)
-    S_bits: int     # state overlap bits (S = 2^S_bits states)
-    g_nom: float    # nominal unit-RMS scale factor (1 / PAIR8K_RMS)
-    n01_mse: float  # verified N(0,1) normalized MSE
+    B: int              # bytes per 64-weight warp lane (sb_bytes = 32 * B)
+    bpw: float          # payload bits per weight (0 extra scale bytes, sfb = 127)
+    k_step: int         # bits advanced per 2-weight trellis step (16 steps = 32 weights)
+    L: int              # trellis window width in bits (L = S_bits + k_step)
+    S_bits: int         # state overlap bits (S = 2^S_bits states)
+    g_nom: float        # nominal unit-RMS scale factor (1 / PAIR8K_RMS)
+    n01_mse: float      # verified N(0,1) normalized MSE
+    is_dual2: bool = False  # True for Vernier dual-plane W_hi + 2^-dual_shift * W_lo
+    hi_rate: int = -1       # high-plane single-plane rate_id when is_dual2=True
+    lo_rate: int = -1       # low-plane single-plane rate_id when is_dual2=True
+    dual_shift: int = 0     # hardware UE8M0 shift (sfb_lo = 127 - dual_shift)
 
     @property
     def S(self) -> int:
@@ -62,13 +66,18 @@ class Pair8kRateSpec:
 
 
 PAIR8K_RATE_SPECS: Dict[int, Pair8kRateSpec] = {
-    1: Pair8kRateSpec(1, "P8K_R200", 16, 2.00, 4, 12, 8, 0.4545, 0.074871),
-    3: Pair8kRateSpec(3, "P8K_R250", 20, 2.50, 5, 13, 8, 0.4545, 0.037795),
-    5: Pair8kRateSpec(5, "P8K_R300", 24, 3.00, 6, 14, 8, 0.4545, 0.019071),
-    6: Pair8kRateSpec(6, "P8K_R350", 28, 3.50, 7, 14, 7, 0.4545, 0.009812),
-    7: Pair8kRateSpec(7, "P8K_R400", 32, 4.00, 8, 14, 6, 0.4545, 0.005145),
+    1:  Pair8kRateSpec(1,  "P8K_R200",       16, 2.00, 4, 12, 8, 0.4545, 0.074871),
+    3:  Pair8kRateSpec(3,  "P8K_R250",       20, 2.50, 5, 13, 8, 0.4545, 0.037795),
+    5:  Pair8kRateSpec(5,  "P8K_R300",       24, 3.00, 6, 14, 8, 0.4545, 0.019071),
+    6:  Pair8kRateSpec(6,  "P8K_R350",       28, 3.50, 7, 14, 7, 0.4545, 0.009812),
+    7:  Pair8kRateSpec(7,  "P8K_R400",       32, 4.00, 8, 14, 6, 0.4545, 0.005145),
+    # Vernier dual-plane E4M3 + 2^-shift * E4M3 (zero extra scale bytes, same 8 KiB Pair-LUT!)
+    8:  Pair8kRateSpec(8,  "P8K_R500_DUAL2", 40, 5.00, 6, 14, 8, 0.4545, 0.001430, True, 5, 1, 3),
+    9:  Pair8kRateSpec(9,  "P8K_R550_DUAL2", 44, 5.50, 7, 14, 7, 0.4545, 0.000735, True, 6, 1, 3),
+    10: Pair8kRateSpec(10, "P8K_R600_DUAL2", 48, 6.00, 8, 14, 6, 0.4545, 0.000385, True, 7, 1, 4),
 }
 PAIR8K_MENU: Tuple[int, ...] = (1, 3, 5, 6, 7)
+PAIR8K_FULL_MENU: Tuple[int, ...] = (1, 3, 5, 6, 7, 8, 9, 10)
 
 
 def pair8k_sb_bytes(rate_id: int) -> int:
@@ -262,7 +271,7 @@ def decode_tile_words_ref_np(words: np.ndarray, rate_id: int) -> np.ndarray:
 
 
 def pack_pair8k_sb_bytes(tile_words_u32: np.ndarray | torch.Tensor, rate_id: int) -> np.ndarray:
-    """Pack `[N, K//32, 4]` uint32 lane-tile words into BVT-v3.2-compatible `(N16, K128)` super-blocks."""
+    """Pack `[N, K//32, 4]` (or `[2, N, K//32, 4]` for Vernier dual-plane) into `(N16, K128)` super-blocks."""
     if isinstance(tile_words_u32, torch.Tensor):
         w_u32 = tile_words_u32.detach().cpu().numpy().astype(np.uint32, copy=False)
     else:
@@ -270,6 +279,15 @@ def pack_pair8k_sb_bytes(tile_words_u32: np.ndarray | torch.Tensor, rate_id: int
 
     rid = int(rate_id)
     sp = PAIR8K_RATE_SPECS[rid]
+    if sp.is_dual2:
+        assert w_u32.ndim == 4 and w_u32.shape[0] == 2 and w_u32.shape[3] == 4, (
+            f"Expected [2, N, K//32, 4] for dual-plane rate_id={rid}, got {w_u32.shape}"
+        )
+        N, n_blk32 = w_u32.shape[1], w_u32.shape[2]
+        n_sb = (N // 16) * (n_blk32 // 4)
+        sb_hi = pack_pair8k_sb_bytes(w_u32[0], sp.hi_rate).reshape(n_sb, pair8k_sb_bytes(sp.hi_rate))
+        sb_lo = pack_pair8k_sb_bytes(w_u32[1], sp.lo_rate).reshape(n_sb, pair8k_sb_bytes(sp.lo_rate))
+        return np.ascontiguousarray(np.concatenate([sb_hi, sb_lo], axis=1).reshape(-1))
     assert w_u32.ndim == 3 and w_u32.shape[2] == 4, f"Expected [N, K//32, 4], got {w_u32.shape}"
     N, n_blk32, _ = w_u32.shape
     K = n_blk32 * 32
@@ -320,6 +338,21 @@ def unpack_pair8k_sb_to_k32_np(
     assert N % 16 == 0 and K % 128 == 0
     sp = PAIR8K_RATE_SPECS[int(rate_id)]
     n_n16, n_k128 = N // 16, K // 128
+    if sp.is_dual2:
+        n_sb = n_n16 * n_k128
+        sb_hi_b = pair8k_sb_bytes(sp.hi_rate)
+        sb_lo_b = pair8k_sb_bytes(sp.lo_rate)
+        sb_all = np.ascontiguousarray(raw).reshape(n_sb, sb_hi_b + sb_lo_b)
+        q_hi = unpack_pair8k_sb_to_k32_np(sb_all[:, :sb_hi_b], sp.hi_rate, N, K, row_scale_fp16=None)
+        q_lo = unpack_pair8k_sb_to_k32_np(sb_all[:, sb_hi_b:], sp.lo_rate, N, K, row_scale_fp16=None)
+        q_k32 = q_hi + np.float32(2.0 ** (-sp.dual_shift)) * q_lo
+        if row_scale_fp16 is not None:
+            if isinstance(row_scale_fp16, torch.Tensor):
+                rs = row_scale_fp16.detach().cpu().to(torch.float16).float().numpy()
+            else:
+                rs = np.asarray(row_scale_fp16, dtype=np.float16).astype(np.float32)
+            q_k32 = q_k32 * rs[:, None]
+        return q_k32
     B = sp.B
     sb = np.ascontiguousarray(raw).reshape(n_n16, n_k128, 32 * B)
 
@@ -403,10 +436,33 @@ def quant_blk32_pair8k_wava(
     """
     rid = int(rate_id)
     if rid not in PAIR8K_RATE_SPECS:
-        raise ValueError(f"Unsupported PAIR8K rate_id={rid}; expected one of {PAIR8K_MENU}")
+        raise ValueError(f"Unsupported PAIR8K rate_id={rid}; expected one of {PAIR8K_FULL_MENU}")
 
     dev = target_blk32.device
     N = int(target_blk32.shape[0])
+    sp = PAIR8K_RATE_SPECS[rid]
+    if sp.is_dual2:
+        if N == 0:
+            q_empty = torch.empty((0, 32), device=dev, dtype=torch.float32)
+            v_empty = torch.empty((0, 2, 16), device=dev, dtype=torch.uint8) if return_v_steps else None
+            return q_empty, v_empty
+        pv_hi = prev_v_steps[:, 0, :] if (prev_v_steps is not None and prev_v_steps.ndim == 3) else None
+        pv_lo = prev_v_steps[:, 1, :] if (prev_v_steps is not None and prev_v_steps.ndim == 3) else None
+        q_hi, v_hi = quant_blk32_pair8k_wava(
+            target_blk32, h_diag32, sp.hi_rate,
+            return_v_steps=return_v_steps, prev_v_steps=pv_hi, hyst_tau=hyst_tau,
+            top_k_fallback=top_k_fallback, wava_revs=wava_revs, use_cuda_kernel=use_cuda_kernel,
+        )
+        scale_lo = float(1 << sp.dual_shift)
+        q_lo, v_lo = quant_blk32_pair8k_wava(
+            scale_lo * (target_blk32 - q_hi), h_diag32, sp.lo_rate,
+            return_v_steps=return_v_steps, prev_v_steps=pv_lo, hyst_tau=hyst_tau,
+            top_k_fallback=top_k_fallback, wava_revs=wava_revs, use_cuda_kernel=use_cuda_kernel,
+        )
+        q_tot = q_hi + (1.0 / scale_lo) * q_lo
+        v_tot = torch.stack([v_hi, v_lo], dim=1) if (return_v_steps and v_hi is not None and v_lo is not None) else None
+        return q_tot, v_tot
+
     if N == 0:
         q_empty = torch.empty((0, 32), device=dev, dtype=torch.float32)
         v_empty = torch.empty((0, 16), device=dev, dtype=torch.uint8) if return_v_steps else None
@@ -674,7 +730,10 @@ def encode_bvt33_pair8k_matrix(
 
     Q_best = torch.empty_like(W_enc)
     W_ldlq_enc = torch.empty_like(W_enc)
-    v_best = torch.empty((N, n_blk32, 16), device=dev, dtype=torch.uint8)
+    if sp.is_dual2:
+        v_best = torch.empty((N, n_blk32, 2, 16), device=dev, dtype=torch.uint8)
+    else:
+        v_best = torch.empty((N, n_blk32, 16), device=dev, dtype=torch.uint8)
 
     n_iters = max(1, int(scale_iters))
     for it in range(n_iters):
@@ -694,7 +753,7 @@ def encode_bvt33_pair8k_matrix(
                 use_cuda_kernel=use_cuda_kernel,
             )
             if last_it and v_b is not None:
-                v_best[:, b, :] = v_b
+                v_best[:, b] = v_b
                 W_ldlq_enc[:, c0:c1] = w_t
             Q_best[:, c0:c1] = q_b
             err_b = W_enc[:, c0:c1] - q_b * row_scale[:, None]
@@ -709,7 +768,13 @@ def encode_bvt33_pair8k_matrix(
         rs_opt = torch.where(den < 1e-10, row_scale, rs_opt)
         row_scale = rs_opt.to(torch.float16).float().clamp(min=1e-6)
 
-    tile_words_u32 = pack_v_steps_to_tile_words_np(v_best.cpu().numpy(), rid)
+    v_np = v_best.cpu().numpy()
+    if sp.is_dual2:
+        tw_hi = pack_v_steps_to_tile_words_np(v_np[:, :, 0, :], sp.hi_rate)
+        tw_lo = pack_v_steps_to_tile_words_np(v_np[:, :, 1, :], sp.lo_rate)
+        tile_words_u32 = np.stack([tw_hi, tw_lo], axis=0)
+    else:
+        tile_words_u32 = pack_v_steps_to_tile_words_np(v_np, rid)
     codes_sb = pack_pair8k_sb_bytes(tile_words_u32, rid)
 
     row_scale_fp16 = row_scale.to(torch.float16).contiguous()
@@ -864,6 +929,7 @@ def solve_pair8k_rate_allocation(
 
 __all__ = [
     "PAIR8K_F32",
+    "PAIR8K_FULL_MENU",
     "PAIR8K_MENU",
     "PAIR8K_RATE_SPECS",
     "PAIR8K_RMS",
