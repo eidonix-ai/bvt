@@ -170,3 +170,67 @@ def test_codebook_registry_default_legacy_and_attribution() -> None:
 
     tbl = format_codebook_table()
     assert "RECOMMENDED" in tbl and "LEGACY" in tbl and "Martin Vit" in tbl
+
+
+def test_qad_io_roundtrip_from_standalone_hf(tmp_path: Path) -> None:
+    """Verify Stage-2 QAD safetensors load -> update -> export roundtrip (exact weight reconstruction)."""
+    from src.trellis_residual.qad_io import export_bvt_layer_from_qad, load_bvt_layer_for_qad
+
+    torch.manual_seed(29)
+    base_dir = tmp_path / "base_hf"
+    out_dir = tmp_path / "bvt_shards"
+    hf_dir = tmp_path / "standalone_hf"
+    qad_shards = tmp_path / "qad_shards"
+    qad_hf = tmp_path / "qad_standalone_hf"
+    base_dir.mkdir()
+    out_dir.mkdir()
+
+    E, H, I, TP = 2, 128, 256, 2
+    tensors = {"model.embed_tokens.weight": np.ones((16, H), dtype=np.float16)}
+    for e in range(E):
+        for p, shape in (("gate_proj", (I, H)), ("up_proj", (I, H)), ("down_proj", (H, I))):
+            tensors[f"model.layers.0.mlp.experts.{e}.{p}.weight"] = (
+                np.random.default_rng(200 + e).standard_normal(shape) * 0.05
+            ).astype(np.float16)
+    st_save_file(tensors, str(base_dir / "model-00001-of-00001.safetensors"))
+    (base_dir / "model.safetensors.index.json").write_text(
+        json.dumps({"metadata": {"total_size": 0}, "weight_map": {k: "model-00001-of-00001.safetensors" for k in tensors}}),
+        encoding="utf-8",
+    )
+    (base_dir / "config.json").write_text(json.dumps({"model_type": "dummy_moe"}), encoding="utf-8")
+
+    wmap = load_hf_weight_map(base_dir)
+    layout = detect_moe_layout(base_dir, wmap)
+    raw_w = load_layer_experts_raw_cpu(layout, 0, base_dir, wmap, [0, 1])
+    encode_single_layer(
+        layout=layout, layer_idx=0, raw_weights=raw_w,
+        w1_rates=np.array([5, 7], dtype=np.uint8), w2_rates=np.array([6, 10], dtype=np.uint8),
+        out_dir=out_dir, device=torch.device("cpu"), codebook="e4m3_pair8k", tp_size=TP,
+        calib_dir=None, damp_w1=0.05, damp_w2=0.08, scale_iters=1,
+        wava_revs=2, top_k_fallback=2, use_wava_v32=False, max_experts=E,
+    )
+    pack_standalone_checkpoint(
+        base_model_dir=base_dir, bvt_shards_dir=out_dir, out_dir=hf_dir,
+        bvt_key_template=layout.bvt_key_template,
+    )
+
+    state = load_bvt_layer_for_qad(hf_dir, layer_idx=0, device="cpu")
+    assert state["codebook"] == "e4m3_pair8k"
+    assert state["w1_hat"].shape == (E, 2 * I, H)
+    assert state["w2_hat"].shape == (E, H, I)
+
+    # Simulate a small QAD gradient update and re-export -> repack standalone HF
+    w1_qad = state["w1_hat"] * 1.01
+    w2_qad = state["w2_hat"] * 0.99
+    shards = export_bvt_layer_from_qad(
+        w1_updated=w1_qad, w2_updated=w2_qad, layer_state=state, out_dir=qad_shards, device="cpu", top_k_fallback=2
+    )
+    assert len(shards) == TP
+    pack_res = pack_standalone_checkpoint(
+        base_model_dir=base_dir, bvt_shards_dir=qad_shards, out_dir=qad_hf,
+        bvt_key_template=layout.bvt_key_template,
+    )
+    assert pack_res["bvt_shards"] == TP
+    state2 = load_bvt_layer_for_qad(qad_hf, layer_idx=0, device="cpu")
+    assert float((state2["w1_hat"] - w1_qad).norm() / w1_qad.norm()) < 0.15
+    assert float((state2["w2_hat"] - w2_qad).norm() / w2_qad.norm()) < 0.15

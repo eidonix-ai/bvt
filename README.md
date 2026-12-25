@@ -62,6 +62,7 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
 | `src/trellis_residual/bvt_v33_pair8k.py` | `BVT v3.3 PAIR8K` single-plane `E4M3 × E4M3` 8 KiB Pair-LUT codec + `O(S)` circular WAVA + Block-32 LDLQ |
 | `src/trellis_residual/bvt_v33_pair8k_cuda.py` | `BVT v3.3 PAIR8K` `nvcc` JIT wrapper for `sm_120a`/`sm_121a` `O(S)` WAVA encoder, GPU unpacker & C host decoder |
 | `src/trellis_residual/cuda/bvt_v33_pair8k_kernels.cu` | Zero-spill `sm_120a`/`sm_121a` `O(S)` circular tail-biting WAVA encoder & super-block unpacker (`h_per_row` + hysteresis) |
+| `src/trellis_residual/qad_io.py` | Stage-2 QAD safetensors I/O (`load_bvt_layer_for_qad` / `export_bvt_layer_from_qad` for `e4m3_pair8k` & `e2m1`) |
 | `src/trellis_residual/calibration_qc.py` | Zero-overhead Phase-1 `LayerSensitivityRecorder`, routing-health audit & pre-encode `allocation_qc.json` gate |
 | `src/flare_bvt_v32_moe/` | `BVT v3.2` FLARE MoE runtime bindings & 3-stage decode megakernel |
 | `scripts/encode_bvt.py` | **Unified multi-GPU BVT PTQ safetensors encoder** (`--list-codebooks`, sane default `e4m3_pair8k` `2.00–6.00 bpw` + legacy `e2m1`, `--quality {fast,balanced,max}`, auto-detect BF16/FP8/MXFP4, async prefetch, direct `--pack-hf-dir`) |
@@ -71,6 +72,7 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
 | `flare_patch/` | `hyperflare-recipes` integration patch & shard extractor |
 | `examples/quickstart_bvt3.py` | 1-command encode/decode verification across bitrates (`quickstart_pair8k.py` for `BVT v3.3 PAIR8K`) |
 | `docs/BVT_V33_PAIR8K.md` | `BVT v3.3 PAIR8K` format spec, 8 KiB `E4M3` Pair-LUT, `O(S)` WAVA algorithm (by Martin Vit `@voipmonitor`) & Blackwell `e4m3×e4m3` unpack contract |
+| `docs/PIPELINE_ARCHITECTURE.md` | Canonical 3-stage pipeline guide (Stage 1 PTQ → Stage 2 QAD → Stage 3 Runtime Cores + slow-uplink deployment notes) |
 | `docs/CLOUD_PTQ_SUB1HR_STRATEGY.md` | Measured `sm_120a` benchmarks & sub-1-hour cloud PTQ pipeline strategy for frontier MoE models |
 | `docs/PTQ_CALIBRATION_GUIDE.md` | Standard `Phase 1 → QC → Encode` contract, token-budgeted `EidoCal-PTQ` mixing & steering guide |
 | `docs/BVT_V31_PTQ_NOTES.md` | PTQ methodology, negative results, and PDL barrier notes |
