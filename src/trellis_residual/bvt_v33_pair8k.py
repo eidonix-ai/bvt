@@ -204,6 +204,40 @@ def _get_viterbi_tables(rate_id: int, device: torch.device) -> Tuple[torch.Tenso
 # =============================================================================
 
 
+def pack_v_steps_to_tile_words_torch(v_steps: torch.Tensor, rate_id: int) -> torch.Tensor:
+    """Bit-exact GPU/Torch circular bitstream packer (`[..., 16]` uint8 -> `[..., 4]` int32/u32 bits)."""
+    sp = PAIR8K_RATE_SPECS[int(rate_id)]
+    v = v_steps.to(torch.int64)
+    lead = v.shape[:-1]
+    assert v.shape[-1] == 16, f"Expected [..., 16] step symbols, got {tuple(v.shape)}"
+    total_bits = 4 * sp.B
+    k = sp.k_step
+    s_bits = sp.S_bits
+    mask = (1 << k) - 1
+    w = [torch.zeros(lead, device=v.device, dtype=torch.int64) for _ in range(4)]
+
+    for t in range(16):
+        val = v[..., t] & mask
+        bit_pos = (t * k + s_bits) % total_bits
+        if bit_pos + k <= total_bits:
+            w_idx = bit_pos // 32
+            b_off = bit_pos % 32
+            w[w_idx] = w[w_idx] | ((val << b_off) & 0xFFFFFFFF)
+            if b_off + k > 32:
+                w[w_idx + 1] = w[w_idx + 1] | (val >> (32 - b_off))
+        else:
+            n_lo = total_bits - bit_pos
+            lo_val = val & ((1 << n_lo) - 1)
+            hi_val = val >> n_lo
+            w_idx = bit_pos // 32
+            b_off = bit_pos % 32
+            w[w_idx] = w[w_idx] | ((lo_val << b_off) & 0xFFFFFFFF)
+            if b_off + n_lo > 32:
+                w[w_idx + 1] = w[w_idx + 1] | (lo_val >> (32 - b_off))
+            w[0] = w[0] | (hi_val & 0xFFFFFFFF)
+    return torch.stack(w, dim=-1).to(torch.int32)
+
+
 def pack_v_steps_to_tile_words_np(v_steps: np.ndarray, rate_id: int) -> np.ndarray:
     """Pack `[..., 16]` step symbols `v[t]` -> `[..., 4]` uint32 words (circular tail-biting exact)."""
     sp = PAIR8K_RATE_SPECS[int(rate_id)]
@@ -276,18 +310,13 @@ def pack_pair8k_sb_bytes(tile_words_u32: np.ndarray | torch.Tensor, rate_id: int
     rid = int(rate_id)
     sp = PAIR8K_RATE_SPECS[rid]
     if sp.is_dual2:
-        w_u32 = (
-            tile_words_u32.detach().cpu().numpy().astype(np.uint32, copy=False)
-            if isinstance(tile_words_u32, torch.Tensor)
-            else np.asarray(tile_words_u32, dtype=np.uint32)
+        assert tile_words_u32.ndim == 4 and tile_words_u32.shape[0] == 2 and tile_words_u32.shape[3] == 4, (
+            f"Expected [2, N, K//32, 4] for dual-plane rate_id={rid}, got {tuple(tile_words_u32.shape)}"
         )
-        assert w_u32.ndim == 4 and w_u32.shape[0] == 2 and w_u32.shape[3] == 4, (
-            f"Expected [2, N, K//32, 4] for dual-plane rate_id={rid}, got {w_u32.shape}"
-        )
-        N, n_blk32 = w_u32.shape[1], w_u32.shape[2]
+        N, n_blk32 = int(tile_words_u32.shape[1]), int(tile_words_u32.shape[2])
         n_sb = (N // 16) * (n_blk32 // 4)
-        sb_hi = pack_pair8k_sb_bytes(w_u32[0], sp.hi_rate).reshape(n_sb, pair8k_sb_bytes(sp.hi_rate))
-        sb_lo = pack_pair8k_sb_bytes(w_u32[1], sp.lo_rate).reshape(n_sb, pair8k_sb_bytes(sp.lo_rate))
+        sb_hi = pack_pair8k_sb_bytes(tile_words_u32[0], sp.hi_rate).reshape(n_sb, pair8k_sb_bytes(sp.hi_rate))
+        sb_lo = pack_pair8k_sb_bytes(tile_words_u32[1], sp.lo_rate).reshape(n_sb, pair8k_sb_bytes(sp.lo_rate))
         return np.ascontiguousarray(np.concatenate([sb_hi, sb_lo], axis=1).reshape(-1))
     return pack_lane_words_to_sb_bytes(tile_words_u32, sp.B)
 
@@ -666,6 +695,7 @@ def encode_bvt33_pair8k_matrix(
     wava_revs: int = 2,
     top_k_fallback: int = 8,
     use_cuda_kernel: bool = True,
+    return_tile_words: bool = True,
 ) -> Dict[str, Any]:
     """Encode `W [N, K]` into bit-exact `BVT v3.3 PAIR8K` super-blocks + FP16 row scales.
 
@@ -738,14 +768,24 @@ def encode_bvt33_pair8k_matrix(
         rs_opt = torch.where(den < 1e-10, row_scale, rs_opt)
         row_scale = rs_opt.to(torch.float16).float().clamp(min=1e-6)
 
-    v_np = v_best.cpu().numpy()
-    if sp.is_dual2:
-        tw_hi = pack_v_steps_to_tile_words_np(v_np[:, :, 0, :], sp.hi_rate)
-        tw_lo = pack_v_steps_to_tile_words_np(v_np[:, :, 1, :], sp.lo_rate)
-        tile_words_u32 = np.stack([tw_hi, tw_lo], axis=0)
+    if v_best.is_cuda:
+        if sp.is_dual2:
+            tw_hi_t = pack_v_steps_to_tile_words_torch(v_best[:, :, 0, :], sp.hi_rate)
+            tw_lo_t = pack_v_steps_to_tile_words_torch(v_best[:, :, 1, :], sp.lo_rate)
+            tw_t = torch.stack([tw_hi_t, tw_lo_t], dim=0)
+        else:
+            tw_t = pack_v_steps_to_tile_words_torch(v_best, rid)
+        codes_sb = pack_pair8k_sb_bytes(tw_t, rid)
+        tile_words_u32 = tw_t.cpu().numpy().view(np.uint32) if return_tile_words else None
     else:
-        tile_words_u32 = pack_v_steps_to_tile_words_np(v_np, rid)
-    codes_sb = pack_pair8k_sb_bytes(tile_words_u32, rid)
+        v_np = v_best.cpu().numpy()
+        if sp.is_dual2:
+            tw_hi = pack_v_steps_to_tile_words_np(v_np[:, :, 0, :], sp.hi_rate)
+            tw_lo = pack_v_steps_to_tile_words_np(v_np[:, :, 1, :], sp.lo_rate)
+            tile_words_u32 = np.stack([tw_hi, tw_lo], axis=0)
+        else:
+            tile_words_u32 = pack_v_steps_to_tile_words_np(v_np, rid)
+        codes_sb = pack_pair8k_sb_bytes(tile_words_u32, rid)
 
     row_scale_fp16 = row_scale.to(torch.float16).contiguous()
     W_hat_enc = Q_best * row_scale_fp16.float()[:, None]

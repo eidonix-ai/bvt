@@ -24,6 +24,7 @@ checkpoint (not a runtime-locked compiled binary), it can be:
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -35,6 +36,13 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 from safetensors import safe_open
 from safetensors.numpy import save_file as st_save_file
+
+try:
+    import torch
+    from safetensors.torch import save_file as st_save_file_pt
+except ImportError:  # pragma: no cover
+    torch = None
+    st_save_file_pt = None
 
 DEFAULT_ROUTED_EXPERT_REGEX = r"(?:^|\.)experts\.\d+\."
 BVT_SHARD_RE = re.compile(r"^layer_(\d+)_r(\d+)\.safetensors$")
@@ -72,13 +80,19 @@ def _sha256_file(path: Path, chunk_bytes: int = 8 * 1024 * 1024) -> str:
     return h.hexdigest()
 
 
-def _detect_layer_prefix(weight_map: Mapping[str, str]) -> str:
-    """Detect whether the base HF checkpoint uses `model.layers.` or `layers.`."""
+def _detect_layer_prefix(weight_map: Mapping[str, str], routed_re: Optional[re.Pattern[str]] = None) -> str:
+    """Detect HF layer prefix (e.g. `model.language_model.layers.`, `model.layers.`, `layers.`)."""
+    pat = re.compile(r"^(.*?(?:^|\.)layers\.)\d+\.")
+    if routed_re is not None:
+        for k in weight_map:
+            if routed_re.search(k):
+                m = pat.match(k)
+                if m:
+                    return m.group(1)
     for k in weight_map:
-        if k.startswith("model.layers."):
-            return "model.layers."
-        if k.startswith("layers."):
-            return "layers."
+        m = pat.match(k)
+        if m:
+            return m.group(1)
     return "model.layers."
 
 
@@ -175,7 +189,7 @@ def plan_standalone_checkpoint(
         missing = sorted(expected_pairs - actual_pairs)
         raise ValueError(f"Incomplete BVT shard grid; missing (layer, rank) pairs: {missing[:10]}")
 
-    layer_prefix = _detect_layer_prefix(base_wm)
+    layer_prefix = _detect_layer_prefix(base_wm, routed_re)
     mlp_attr = _detect_mlp_attr(base_wm, routed_re)
     if bvt_key_template is None:
         bvt_key_template = f"{layer_prefix}{{layer}}.{mlp_attr}.bvt_tp{{tp}}_r{{rank}}.{{tensor}}"
@@ -296,7 +310,13 @@ def pack_standalone_checkpoint(
         if dst.exists():
             dst.unlink()
         if hardlink_pure_shards:
-            os.link(src, dst)
+            try:
+                os.link(src, dst)
+            except OSError as exc:
+                if exc.errno == errno.EXDEV:
+                    shutil.copy2(src, dst)
+                else:
+                    raise
         else:
             shutil.copy2(src, dst)
         hdr = _read_safetensors_header(dst)
@@ -305,8 +325,10 @@ def pack_standalone_checkpoint(
             total_tensor_bytes += _header_tensor_nbytes(hdr, k)
 
     # 2. Mixed shards: strip routed expert keys and repack preserved non-expert tensors
+    # Use PyTorch backend when available so BF16 / FP8_E4M3 / FP8_E5M2 tensors round-trip cleanly.
+    use_pt = torch is not None and st_save_file_pt is not None
     max_bytes = int(max(max_shard_gb, 0.1) * (1024**3))
-    cur_tensors: Dict[str, np.ndarray] = {}
+    cur_tensors: Dict[str, Any] = {}
     cur_bytes = 0
     repacked_files: List[Tuple[Path, List[str]]] = []
 
@@ -316,7 +338,11 @@ def pack_standalone_checkpoint(
             return
         idx = len(repacked_files) + 1
         tmp_name = out_dir / f"_non_expert_tmp_{idx:05d}.safetensors"
-        st_save_file(cur_tensors, str(tmp_name))
+        if use_pt:
+            assert st_save_file_pt is not None
+            st_save_file_pt(cur_tensors, str(tmp_name))
+        else:
+            st_save_file(cur_tensors, str(tmp_name))
         repacked_files.append((tmp_name, list(cur_tensors.keys())))
         cur_tensors = {}
         cur_bytes = 0
@@ -324,10 +350,10 @@ def pack_standalone_checkpoint(
     for sh in plan["mixed_shards"]:
         src = base_model_dir / sh
         keys = sorted(shard_to_non_exp[sh])
-        with safe_open(str(src), framework="numpy") as f:
+        with safe_open(str(src), framework="pt" if use_pt else "numpy") as f:
             for k in keys:
                 arr = f.get_tensor(k)
-                nbytes = int(arr.nbytes)
+                nbytes = int(arr.numel() * arr.element_size()) if use_pt else int(arr.nbytes)
                 if cur_tensors and (cur_bytes + nbytes > max_bytes):
                     _flush_non_expert()
                 cur_tensors[k] = arr

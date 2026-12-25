@@ -138,3 +138,77 @@ def test_pack_and_unpack_standalone_hf_checkpoint(tmp_path: Path) -> None:
         meta = json.loads((unpacked_dir / f"layer_00_r{rk}.json").read_text(encoding="utf-8"))
         assert meta["format"] == "bvt_v32"
         assert "w1_codes" in meta["tensor_sha256"]
+
+
+def test_pack_bf16_fp8_nested_language_model_prefix(tmp_path: Path) -> None:
+    """Verify BF16 + FP8_E4M3 mixed shards and `model.language_model.layers.` prefix round-trip."""
+    import torch
+    from safetensors.torch import save_file as st_save_pt
+
+    base_dir = tmp_path / "base_glm"
+    bvt_dir = tmp_path / "bvt_glm"
+    out_dir = tmp_path / "packed_glm"
+    base_dir.mkdir()
+    bvt_dir.mkdir()
+
+    attn_bf16 = torch.randn(4, 4, dtype=torch.bfloat16)
+    attn_fp8 = torch.randn(4, 32, dtype=torch.float32).to(torch.float8_e4m3fn)
+    attn_sc = torch.full((4, 1), 127, dtype=torch.uint8)
+    routed_fp8 = torch.zeros(4, 32, dtype=torch.float8_e4m3fn)
+    st_save_pt(
+        {
+            "model.language_model.layers.3.self_attn.q_a_proj.weight": attn_fp8,
+            "model.language_model.layers.3.self_attn.q_a_proj.weight_scale_inv": attn_sc,
+            "model.language_model.layers.3.input_layernorm.weight": attn_bf16,
+            "model.language_model.layers.3.mlp.experts.0.gate_proj.weight": routed_fp8,
+        },
+        str(base_dir / "model-00001-of-00001.safetensors"),
+    )
+    (base_dir / "model.safetensors.index.json").write_text(
+        json.dumps(
+            {
+                "metadata": {"total_size": 0},
+                "weight_map": {
+                    "model.language_model.layers.3.self_attn.q_a_proj.weight": "model-00001-of-00001.safetensors",
+                    "model.language_model.layers.3.self_attn.q_a_proj.weight_scale_inv": "model-00001-of-00001.safetensors",
+                    "model.language_model.layers.3.input_layernorm.weight": "model-00001-of-00001.safetensors",
+                    "model.language_model.layers.3.mlp.experts.0.gate_proj.weight": "model-00001-of-00001.safetensors",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (base_dir / "config.json").write_text(json.dumps({"model_type": "glm_loop"}), encoding="utf-8")
+
+    st_save_file(
+        {"w1_codes": np.ones((32,), dtype=np.uint8), "w1_row_scales": np.ones((1, 4), dtype=np.float16)},
+        str(bvt_dir / "layer_03_r0.safetensors"),
+    )
+    (bvt_dir / "layer_03_r0.json").write_text(
+        json.dumps(
+            {
+                "format": "bvt_v33_pair8k",
+                "version": "3.3",
+                "codebook": "e4m3_pair8k",
+                "layer": 3,
+                "rank": 0,
+                "num_experts": 1,
+                "hidden_in": 128,
+                "fc1_out": 4,
+                "intermediate": 128,
+                "byte_ledger": {"total_resident_bytes": 412, "total_weights": 1000},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    res = pack_standalone_checkpoint(base_model_dir=base_dir, bvt_shards_dir=bvt_dir, out_dir=out_dir)
+    assert res["repacked_non_expert_shards"] == 1
+    idx = json.loads((out_dir / "model.safetensors.index.json").read_text(encoding="utf-8"))
+    wm = idx["weight_map"]
+    assert "model.language_model.layers.3.mlp.bvt_tp1_r0.w1_codes" in wm
+    assert "model.language_model.layers.3.mlp.experts.0.gate_proj.weight" not in wm
+    repacked_file = out_dir / wm["model.language_model.layers.3.self_attn.q_a_proj.weight"]
+    with safe_open(str(repacked_file), framework="pt") as f:
+        assert f.get_tensor("model.language_model.layers.3.self_attn.q_a_proj.weight").dtype == torch.float8_e4m3fn
+        assert torch.equal(f.get_tensor("model.language_model.layers.3.input_layernorm.weight"), attn_bf16)

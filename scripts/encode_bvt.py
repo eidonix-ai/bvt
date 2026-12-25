@@ -582,6 +582,37 @@ def _apply_activation(z_gate: Optional[torch.Tensor], z_up: torch.Tensor, activa
 # 5. Multi-GPU Layer Worker (Async Prefetch + Full-Rank H + Stacked W1)
 # =============================================================================
 
+def _find_layer_bank_files(calib_dir: Optional[Path], layer_idx: int) -> List[Path]:
+    if calib_dir is None:
+        return []
+    single = calib_dir / f"layer_{layer_idx:02d}.pt"
+    if single.is_file():
+        return [single]
+    return sorted(calib_dir.glob(f"layer_{layer_idx:02d}_rank*.pt"))
+
+
+def _load_layer_bank_tensors(
+    bank_files: Sequence[Path], device: torch.device
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Load single or multi-rank Phase-1 bank (supports bf16 X or fp8 X_fp8 + X_scale)."""
+    x_parts: List[torch.Tensor] = []
+    r_parts: List[torch.Tensor] = []
+    for bp in bank_files:
+        bank = torch.load(bp, map_location="cpu", weights_only=False)
+        if "X" in bank:
+            x_parts.append(bank["X"].to(device=device, dtype=torch.bfloat16))
+        elif "X_fp8" in bank:
+            xf = bank["X_fp8"].to(device=device).float() * bank["X_scale"].to(device=device, dtype=torch.float32)
+            x_parts.append(xf.to(torch.bfloat16))
+        else:
+            raise KeyError(f"Phase-1 bank {bp} missing 'X' or 'X_fp8' key (got {list(bank.keys())})")
+        r_parts.append(bank["route_ids"].to(device=device, dtype=torch.int64))
+        del bank
+    if len(x_parts) == 1:
+        return x_parts[0], r_parts[0]
+    return torch.cat(x_parts, dim=0), torch.cat(r_parts, dim=0)
+
+
 @torch.no_grad()
 def encode_single_layer(
     *,
@@ -602,6 +633,7 @@ def encode_single_layer(
     top_k_fallback: int,
     max_experts: Optional[int],
     eval_heldout: bool = False,
+    delete_calib_after_encode: bool = False,
 ) -> Dict[str, Any]:
     t0 = time.perf_counter()
     n_exp = layout.num_experts if max_experts is None else min(layout.num_experts, int(max_experts))
@@ -613,18 +645,16 @@ def encode_single_layer(
     )
     FC1_local = 2 * I_local if layout.gated else I_local
 
-    # Load Phase-1 activation bank once per layer onto GPU
+    # Load Phase-1 activation bank once per layer onto GPU (single file or multi-rank shards)
     X_gpu: Optional[torch.Tensor] = None
     exp_tok_idx: List[Optional[torch.Tensor]] = [None] * n_exp
     H_in_global_sum: Optional[torch.Tensor] = None
     n_tok_global = 0
     act_source = "identity_H"
 
-    bank_path = (calib_dir / f"layer_{layer_idx:02d}.pt") if calib_dir is not None else None
-    if bank_path is not None and bank_path.is_file():
-        bank = torch.load(bank_path, map_location="cpu", weights_only=False)
-        X_gpu = bank["X"].to(device=device, dtype=torch.bfloat16)
-        rids = bank["route_ids"].to(device=device, dtype=torch.int64)
+    bank_files = _find_layer_bank_files(calib_dir, layer_idx)
+    if bank_files:
+        X_gpu, rids = _load_layer_bank_tensors(bank_files, device)
         n_tok_global = int(X_gpu.shape[0])
         H_in_global_sum = torch.zeros((H_dim, H_dim), device=device, dtype=torch.float32)
         for c0 in range(0, n_tok_global, 4096):
@@ -710,6 +740,7 @@ def encode_single_layer(
             enc1 = encode_bvt33_pair8k_matrix(
                 w1_full, rate_id=rid1, hpack_chol=chol1, damp=0.0,
                 scale_iters=scale_iters, wava_revs=wava_revs, top_k_fallback=top_k_fallback,
+                return_tile_words=False,
             )
             w1_codes_full = enc1["codes_sb"]
             w1_rs_full = enc1["row_scale_fp16"].cpu().numpy()
@@ -733,18 +764,19 @@ def encode_single_layer(
             r_w1_slabs[r].append(w1_rank_slabs[r])
             r_w1_scales[r][e] = w1_rank_rs[r]
 
-        # True uncoupled H_mid(A_q) on quantized W1_hat intermediates (chunked, full-rank)
+        # True uncoupled H_mid(A_q) on quantized W1_hat intermediates (BF16 Tensor Core linear + FP32 Hessian)
         H_mid_ranks: List[Optional[torch.Tensor]] = [None] * tp_size
         if X_gpu is not None and t_tr_idx is not None and t_tr_idx.numel() >= 64:
             nt_e = int(t_tr_idx.numel())
             H_mid_acc = [torch.zeros((I_local, I_local), device=device, dtype=torch.float32) for _ in range(tp_size)]
+            w1_hat_bf16 = w1_hat.to(torch.bfloat16)
             for c0 in range(0, nt_e, 4096):
-                xc = X_gpu[t_tr_idx[c0 : c0 + 4096]].float()
+                xc_bf16 = X_gpu[t_tr_idx[c0 : c0 + 4096]]
                 if layout.gated:
-                    z = F.linear(xc, w1_hat)
+                    z = F.linear(xc_bf16, w1_hat_bf16)
                     aq = _apply_activation(z[:, :I_full], z[:, I_full:], layout.activation, layout.clamp_scale)
                 else:
-                    aq = _apply_activation(None, F.linear(xc, w1_hat), layout.activation, layout.clamp_scale)
+                    aq = _apply_activation(None, F.linear(xc_bf16, w1_hat_bf16), layout.activation, layout.clamp_scale)
                 for r in range(tp_size):
                     aqr = aq[:, r * I_local : (r + 1) * I_local]
                     H_mid_acc[r].addmm_(aqr.t(), aqr)
@@ -761,6 +793,7 @@ def encode_single_layer(
                 enc2 = encode_bvt33_pair8k_matrix(
                     w2_r, rate_id=rid2, hpack_chol=chol2, damp=0.0,
                     scale_iters=scale_iters, wava_revs=wava_revs, top_k_fallback=top_k_fallback,
+                    return_tile_words=False,
                 )
                 r_w2_slabs[r].append(enc2["codes_sb"])
                 r_w2_scales[r][e] = enc2["row_scale_fp16"].cpu().numpy()
@@ -819,6 +852,13 @@ def encode_single_layer(
         )
         shards.append({"rank": r, "safetensors": str(st_p), "meta_json": str(meta_p), "byte_ledger": ledger})
 
+    if delete_calib_after_encode and bank_files:
+        for bp in bank_files:
+            try:
+                bp.unlink()
+            except OSError:
+                pass
+
     dt = time.perf_counter() - t0
     rec: Dict[str, Any] = {
         "layer": int(layer_idx),
@@ -845,6 +885,7 @@ def _worker_main(
 ) -> None:
     gpu_id = gpu_ids[rank_idx]
     torch.cuda.set_device(gpu_id)
+    torch.backends.cuda.matmul.allow_tf32 = True
     device = torch.device(f"cuda:{gpu_id}")
 
     model_dir = Path(cfg_dict["model_dir"])
@@ -897,6 +938,7 @@ def _worker_main(
                 top_k_fallback=int(cfg_dict["top_k_fallback"]),
                 max_experts=max_exp,
                 eval_heldout=bool(cfg_dict["eval_heldout"]),
+                delete_calib_after_encode=bool(cfg_dict.get("delete_calib_after_encode", False)),
             )
             rec["prefetch_wait_s"] = round(wait_s, 2)
             ev_s = f" | heldout_NSE={rec['heldout_e2e_nse']:.6f}" if "heldout_e2e_nse" in rec else ""
@@ -958,7 +1000,7 @@ def _load_route_counts(calib_dir: Optional[Path], layers: Tuple[int, ...], num_e
 
 def main() -> None:
     ap = argparse.ArgumentParser(
-        description="Unified Multi-GPU BVT PTQ Safetensors Encoder (default codebook: e4m3_pair8k 2.00-6.00 bpw; legacy: e2m1).",
+        description="Unified Multi-GPU BVT PTQ Safetensors Encoder (default codebook: e4m3_pair8k 2.00-4.00 bpw; legacy: e2m1).",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=format_codebook_table(),
     )
@@ -999,6 +1041,7 @@ def main() -> None:
     ap.add_argument("--max-experts", type=int, default=None, help="Optional expert cap for quick smoke benchmarks.")
     ap.add_argument("--eval-heldout", action="store_true", help="Hold out 15% of per-expert tokens to report exact held-out E2E NSE.")
     ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--delete-calib-after-encode", action="store_true", help="Delete each layer's Phase-1 bank file(s) immediately after its TP shards are written (saves NVMe on cloud pods).")
     ap.add_argument("--pack-hf-dir", type=Path, default=None, help="Optional standalone HF safetensors output directory (runs pack_hf_bvt_checkpoint).")
     ap.add_argument("--hardlink-pure-shards", action="store_true")
     args = ap.parse_args()
@@ -1165,6 +1208,7 @@ def main() -> None:
         "top_k_fallback": top_k_fallback,
         "max_experts": args.max_experts,
         "eval_heldout": bool(args.eval_heldout),
+        "delete_calib_after_encode": bool(args.delete_calib_after_encode),
     }
 
     n_workers = min(len(gpu_ids), len(target_layers))
