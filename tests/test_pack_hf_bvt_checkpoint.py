@@ -308,3 +308,92 @@ def test_save_bvt_shard_embeds_codebook_lut_u16_and_r150_roundtrip(tmp_path: Pat
     assert meta["lut"]["sha256"] == PAIR8K_LUT_SHA256
     assert meta["pair8k_lut_sha256"] == PAIR8K_LUT_SHA256
     assert ledger["lut_bytes"] == 8192
+
+
+def test_pack_mistral_consolidated_preserves_mtp_and_detects_params_clamp(tmp_path: Path) -> None:
+    """Verify consolidated.safetensors.index.json + params.json + tekken.json + MTP expert preservation."""
+    from scripts.encode_bvt import detect_moe_layout, load_hf_weight_map
+    from trellis_residual.shard_io import save_bvt_shard
+
+    base = tmp_path / "base_mistral5"
+    shards = tmp_path / "bvt_shards"
+    out = tmp_path / "packed_hf"
+    base.mkdir()
+    shards.mkdir()
+
+    # Base Mistral5-like consolidated checkpoint (ungated layers.5.experts.* + mtp_layers.0.experts.*)
+    st_save_file(
+        {
+            "tok_embeddings.weight": np.zeros((16, 128), dtype=np.float16),
+            "layers.5.experts.0.w1.weight": np.zeros((16, 64), dtype=np.uint8),
+            "layers.5.experts.0.w1.weight_scale": np.ones((16, 4), dtype=np.uint8),
+            "layers.5.experts.0.w2.weight": np.zeros((128, 8), dtype=np.uint8),
+            "layers.5.experts.0.w2.weight_scale": np.ones((128, 1), dtype=np.uint8),
+            "mtp_layers.0.experts.0.w1.weight": np.ones((16, 64), dtype=np.uint8),
+            "mtp_layers.0.experts.0.w2.weight": np.ones((128, 8), dtype=np.uint8),
+        },
+        str(base / "consolidated-00001-of-00001.safetensors"),
+    )
+    wm = {
+        k: "consolidated-00001-of-00001.safetensors"
+        for k in (
+            "tok_embeddings.weight",
+            "layers.5.experts.0.w1.weight",
+            "layers.5.experts.0.w1.weight_scale",
+            "layers.5.experts.0.w2.weight",
+            "layers.5.experts.0.w2.weight_scale",
+            "mtp_layers.0.experts.0.w1.weight",
+            "mtp_layers.0.experts.0.w2.weight",
+        )
+    }
+    (base / "consolidated.safetensors.index.json").write_text(
+        json.dumps({"metadata": {}, "weight_map": wm}, indent=2) + "\n", encoding="utf-8"
+    )
+    (base / "params.json").write_text(
+        json.dumps({"n_layers": 92, "ffn_type": "squared_relu", "squared_relu_tanh_clamp_scale": 16.0}) + "\n",
+        encoding="utf-8",
+    )
+    (base / "tekken.json").write_text('{"config": {"version": "v13"}}\n', encoding="utf-8")
+
+    # Verify encode_bvt layout detection on params.json without config.json
+    wmap_loaded = load_hf_weight_map(base)
+    layout = detect_moe_layout(base, wmap_loaded)
+    assert layout.gated is False
+    assert layout.activation == "clamped_relu2"
+    assert layout.clamp_scale == 16.0
+    assert layout.moe_layers == (5,)
+    assert layout.hidden_in == 128 and layout.inter_full == 16
+
+    save_bvt_shard(
+        out_dir=shards,
+        layer_idx=5,
+        rank=0,
+        codebook="e4m3_pair8k",
+        codebook_status="RECOMMENDED",
+        codebook_contributors="test",
+        w1_slabs=[np.zeros((384,), dtype=np.uint8)],
+        w1_scales=np.ones((1, 16), dtype=np.float16),
+        w1_rates=np.array([0], dtype=np.uint8),
+        w2_slabs=[np.zeros((384,), dtype=np.uint8)],
+        w2_scales=np.ones((1, 128), dtype=np.float16),
+        w2_rates=np.array([0], dtype=np.uint8),
+        hidden_in=128,
+        inter_local=16,
+        gated=False,
+        activation="clamped_relu2",
+        clamp_scale=16.0,
+    )
+
+    pack_standalone_checkpoint(base_model_dir=base, bvt_shards_dir=shards, out_dir=out)
+    assert (out / "params.json").is_file()
+    assert (out / "tekken.json").is_file()
+    assert (out / "model.safetensors.index.json").is_file()
+    assert (out / "consolidated.safetensors.index.json").is_file()
+
+    packed_wm = json.loads((out / "model.safetensors.index.json").read_text(encoding="utf-8"))["weight_map"]
+    # Backbone routed layer 5 replaced by BVT tensors; MTP experts strictly preserved!
+    assert "layers.5.experts.0.w1.weight" not in packed_wm
+    assert "layers.5.bvt_tp1_r0.w1_codes" in packed_wm
+    assert "layers.5.bvt_tp1_r0.codebook_lut_u16" in packed_wm
+    assert "mtp_layers.0.experts.0.w1.weight" in packed_wm
+    assert "mtp_layers.0.experts.0.w2.weight" in packed_wm

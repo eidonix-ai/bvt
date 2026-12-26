@@ -54,6 +54,8 @@ BVT_SHARD_RE = re.compile(r"^layer_(\d+)_r(\d+)\.safetensors$")
 
 # Base-checkpoint non-weight files to carry over into the standalone HF repo.
 COPY_CONFIG_PATTERNS: Tuple[str, ...] = (
+    "params.json",
+    "tekken.json",
     "tokenizer*.json",
     "tokenizer*.model",
     "vocab.*",
@@ -102,12 +104,14 @@ def _detect_layer_prefix(weight_map: Mapping[str, str], routed_re: Optional[re.P
 
 
 def _detect_mlp_attr(weight_map: Mapping[str, str], routed_re: re.Pattern[str]) -> str:
-    """Detect whether MoE blocks live under `.ffn.` or `.mlp.` or `.block_sparse_moe.`."""
+    """Detect whether MoE blocks live under `.ffn.`, `.mlp.`, `.block_sparse_moe.`, or directly under `layers.L.`."""
     for k in weight_map:
         if routed_re.search(k):
             for cand in (".ffn.", ".mlp.", ".block_sparse_moe."):
                 if cand in k:
                     return cand.strip(".")
+            if re.search(r"(?:^|\.)layers\.\d+\.experts\.", k):
+                return ""
     return "mlp"
 
 
@@ -130,19 +134,42 @@ def discover_bvt_shards(bvt_shards_dir: Path) -> List[Tuple[int, int, Path, Path
 
 
 def load_base_index(base_model_dir: Path) -> Tuple[Dict[str, str], Dict[str, Any]]:
-    """Load `model.safetensors.index.json` (or synthesize a weight map for single-file repos)."""
-    idx_path = base_model_dir / "model.safetensors.index.json"
-    if idx_path.is_file():
-        idx = json.loads(idx_path.read_text(encoding="utf-8"))
-        return dict(idx["weight_map"]), dict(idx.get("metadata", {}))
+    """Load `model.safetensors.index.json` / `consolidated.safetensors.index.json` (or synthesize for single-file repos)."""
+    for idx_name in ("model.safetensors.index.json", "consolidated.safetensors.index.json"):
+        idx_path = base_model_dir / idx_name
+        if idx_path.is_file():
+            idx = json.loads(idx_path.read_text(encoding="utf-8"))
+            return dict(idx["weight_map"]), dict(idx.get("metadata", {}))
     single = base_model_dir / "model.safetensors"
     if single.is_file():
         with safe_open(str(single), framework="numpy") as f:
             wm = {k: "model.safetensors" for k in f.keys()}
         return wm, {}
     raise FileNotFoundError(
-        f"Neither model.safetensors.index.json nor model.safetensors found in {base_model_dir}"
+        f"Neither model.safetensors.index.json, consolidated.safetensors.index.json, "
+        f"nor model.safetensors found in {base_model_dir}"
     )
+
+
+_LAYER_IDX_RE = re.compile(r"(?:^|\.)layers\.(\d+)\.")
+
+
+def _is_replaced_routed_key(
+    key: str,
+    routed_re: re.Pattern[str],
+    encoded_layers: Sequence[int],
+) -> bool:
+    """Return True iff `key` is a routed expert tensor belonging to one of the encoded BVT layers.
+
+    Explicitly preserves auxiliary expert blocks such as `mtp_layers.0.experts.*` or any
+    layer not present in `encoded_layers`.
+    """
+    if not routed_re.search(key):
+        return False
+    m = _LAYER_IDX_RE.search(key)
+    if m is None:
+        return False
+    return int(m.group(1)) in set(encoded_layers)
 
 
 def _safetensors_tensor_bytes(st_path: Path, keys: Iterable[str]) -> int:
@@ -197,20 +224,21 @@ def plan_standalone_checkpoint(
     layer_prefix = _detect_layer_prefix(base_wm, routed_re)
     mlp_attr = _detect_mlp_attr(base_wm, routed_re)
     if bvt_key_template is None:
-        bvt_key_template = f"{layer_prefix}{{layer}}.{mlp_attr}.bvt_tp{{tp}}_r{{rank}}.{{tensor}}"
+        mid = f"{mlp_attr}." if mlp_attr else ""
+        bvt_key_template = f"{layer_prefix}{{layer}}.{mid}bvt_tp{{tp}}_r{{rank}}.{{tensor}}"
 
-    # Partition base keys into replaced routed experts vs preserved non-expert tensors
+    # Partition base keys into replaced routed experts (encoded layers only) vs preserved non-expert tensors
     routed_keys: List[str] = []
     non_expert_keys: List[str] = []
     for k in base_wm:
-        if routed_re.search(k):
+        if _is_replaced_routed_key(k, routed_re, layers):
             routed_keys.append(k)
         else:
             non_expert_keys.append(k)
 
     if not routed_keys:
         raise ValueError(
-            f"routed_expert_regex={routed_expert_regex!r} matched 0 keys in {base_model_dir}. "
+            f"routed_expert_regex={routed_expert_regex!r} matched 0 keys for encoded layers {layers[:5]}.. in {base_model_dir}. "
             "Refusing to pack without verifying which routed expert tensors are replaced."
         )
 
@@ -218,7 +246,7 @@ def plan_standalone_checkpoint(
     shard_to_non_exp: Dict[str, List[str]] = {}
     shard_has_routed: Dict[str, bool] = {}
     for k, sh in base_wm.items():
-        if routed_re.search(k):
+        if _is_replaced_routed_key(k, routed_re, layers):
             shard_has_routed[sh] = True
         else:
             shard_to_non_exp.setdefault(sh, []).append(k)
@@ -304,9 +332,10 @@ def pack_standalone_checkpoint(
     total_tensor_bytes = 0
 
     # 1. Pure non-expert shards (e.g., Engram, vision, embeddings): copy or hardlink unchanged
+    encoded_layers = plan["layers"]
     shard_to_non_exp: Dict[str, List[str]] = {}
     for k, sh in base_wm.items():
-        if not routed_re.search(k):
+        if not _is_replaced_routed_key(k, routed_re, encoded_layers):
             shard_to_non_exp.setdefault(sh, []).append(k)
 
     for sh in plan["pure_non_expert_shards"]:
@@ -466,6 +495,7 @@ def pack_standalone_checkpoint(
         checkpoint_lut_block = {**first_lut_meta, "sha256": checkpoint_lut_sha256}
 
     # 4. Write standard Hugging Face `model.safetensors.index.json`
+    #    (plus `consolidated.safetensors.index.json` when base checkpoint uses Mistral consolidated layout)
     index_payload = {
         "metadata": {
             "total_size": total_tensor_bytes,
@@ -475,9 +505,10 @@ def pack_standalone_checkpoint(
         },
         "weight_map": dict(sorted(weight_map.items())),
     }
-    (out_dir / "model.safetensors.index.json").write_text(
-        json.dumps(index_payload, indent=2) + "\n", encoding="utf-8"
-    )
+    index_json = json.dumps(index_payload, indent=2) + "\n"
+    (out_dir / "model.safetensors.index.json").write_text(index_json, encoding="utf-8")
+    if (base_model_dir / "consolidated.safetensors.index.json").is_file():
+        (out_dir / "consolidated.safetensors.index.json").write_text(index_json, encoding="utf-8")
 
     # 5. Copy tokenizer/processor/license files & write augmented `config.json`
     for pat in COPY_CONFIG_PATTERNS:

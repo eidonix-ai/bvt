@@ -58,6 +58,7 @@ from src.trellis_residual.bvt_v32 import (
 from src.trellis_residual.bvt_v32_cuda import load_bvt32_lib, pack_bvt32_from_enc
 from src.trellis_residual.bvt_v33_pair8k import (
     PAIR8K_FULL_MENU,
+    PAIR8K_LOW_RATE_MENU,
     PAIR8K_MENU,
     PAIR8K_RATE_SPECS,
     encode_bvt33_pair8k_matrix,
@@ -96,10 +97,10 @@ CODEBOOK_SPECS: Dict[str, CodebookSpec] = {
         aliases=("fp8", "pair8k"),
         status="RECOMMENDED (default)",
         alphabet="FP8 E4M3 (8 KiB Pair-LUT)",
-        bpw_range="2.00-4.00 bpw",
+        bpw_range="1.50-4.00 bpw",
         max_bpw=4.00,
         contributors="Martin Vit (@voipmonitor) [PAIR8K & O(S) WAVA]; Derek Yates (@yatesdr / Eidonix) [LDS.128 & 4-CTA/SM]",
-        description="Default for all new BVT safetensors builds: highest accuracy across 2.00-4.00 bpw + fast O(S) WAVA (experimental 5-6 bpw via --experimental-dual2).",
+        description="Default for all new BVT safetensors builds: highest accuracy across 1.50-4.00 bpw + fast O(S) WAVA (experimental 5-6 bpw via --experimental-dual2).",
     ),
     "e2m1": CodebookSpec(
         canonical="e2m1",
@@ -155,6 +156,7 @@ def format_codebook_table() -> str:
 
 CODEBOOK_MENUS: Dict[str, Dict[str, Tuple[int, ...]]] = {
     "e4m3_pair8k": {
+        "low": PAIR8K_LOW_RATE_MENU,       # 1.50, 2.00, 2.50, 3.00, 3.50, 4.00 bpw (1 MMA, includes R150)
         "single": PAIR8K_MENU,             # 2.00, 2.50, 3.00, 3.50, 4.00 bpw (1 MMA)
         "full": PAIR8K_FULL_MENU,          # 2.00..4.00 + 5.00, 5.50, 6.00 bpw (Vernier dual-plane)
         "high": (5, 6, 7, 8, 9, 10),       # 3.00..6.00 bpw
@@ -312,8 +314,15 @@ def detect_moe_layout(model_dir: Path, wmap: Dict[str, str]) -> DetectedMoELayou
         mtype = str(cfg.get("model_type", "")).lower()
         if "deepseek" in mtype and "v4" in mtype:
             clamp_scale = 10.0
-        elif not gated:
-            clamp_scale = 16.0
+    params_p = model_dir / "params.json"
+    if params_p.is_file():
+        params = json.loads(params_p.read_text(encoding="utf-8"))
+        if num_hidden_layers is None and params.get("n_layers") is not None:
+            num_hidden_layers = int(params["n_layers"])
+        if params.get("squared_relu_tanh_clamp_scale") is not None:
+            clamp_scale = float(params["squared_relu_tanh_clamp_scale"])
+    if not gated and clamp_scale <= 0.0:
+        clamp_scale = 16.0
 
     all_layers = tuple(sorted(layers_set))
     mtp_layers = tuple(l for l in all_layers if num_hidden_layers is not None and l >= num_hidden_layers)
@@ -1020,7 +1029,7 @@ def main() -> None:
         default="balanced",
         help="Speed/quality preset: 'fast' (k=2), 'balanced' (k=4, default), or 'max' (k=8). Overridden by explicit --top-k-fallback / --scale-iters.",
     )
-    ap.add_argument("--rate-menu", choices=("single", "full", "high"), default=None, help="Rate subset (default: 'single'; 'full'/'high' require --experimental-dual2).")
+    ap.add_argument("--rate-menu", choices=("low", "single", "full", "high"), default=None, help="Rate subset ('low' includes R150 1.50..4.00; default: 'single' 2.00..4.00; 'full'/'high' require --experimental-dual2).")
     ap.add_argument("--target-bpw", type=float, default=3.30)
     ap.add_argument("--tp", type=int, default=4, help="Tensor-parallel shard degree for W1/W2 slabs.")
     ap.add_argument("--gpus", default="0", help="Comma-separated GPU IDs (e.g. 0,1,2,3).")
