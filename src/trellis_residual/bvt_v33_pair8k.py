@@ -68,6 +68,7 @@ class Pair8kRateSpec:
 
 
 PAIR8K_RATE_SPECS: Dict[int, Pair8kRateSpec] = {
+    0:  Pair8kRateSpec(0,  "P8K_R150",       12, 1.50, 3, 11, 8, 0.4545, 0.145000),
     1:  Pair8kRateSpec(1,  "P8K_R200",       16, 2.00, 4, 12, 8, 0.4545, 0.074871),
     3:  Pair8kRateSpec(3,  "P8K_R250",       20, 2.50, 5, 13, 8, 0.4545, 0.037795),
     5:  Pair8kRateSpec(5,  "P8K_R300",       24, 3.00, 6, 14, 8, 0.4545, 0.019071),
@@ -79,6 +80,7 @@ PAIR8K_RATE_SPECS: Dict[int, Pair8kRateSpec] = {
     10: Pair8kRateSpec(10, "P8K_R600_DUAL2", 48, 6.00, 8, 14, 6, 0.4545, 0.000385, True, 7, 1, 4),
 }
 PAIR8K_MENU: Tuple[int, ...] = (1, 3, 5, 6, 7)
+PAIR8K_LOW_RATE_MENU: Tuple[int, ...] = (0, 1, 3, 5, 6, 7)
 PAIR8K_FULL_MENU: Tuple[int, ...] = (1, 3, 5, 6, 7, 8, 9, 10)
 
 
@@ -136,17 +138,37 @@ def build_canonical_pair8k_table() -> Tuple[np.ndarray, np.ndarray]:
     return pair_u16, pair_f32
 
 
-def validate_pair8k_lut_u16(lut_u16: np.ndarray) -> np.ndarray:
-    """Fail-closed validation for an 8 KiB `pair8k_lut_u16` (`uint16[4096]`, 0 E4M3 NaN/Inf bytes)."""
+def validate_codebook_lut_u16(lut_u16: np.ndarray) -> np.ndarray:
+    """Fail-closed validation for a `bvt_pair_e4m3_v1` codebook LUT (`uint16[lut_entries]` or `[num_luts, lut_entries]`).
+
+    Requires power-of-two `lut_entries in [16, 16384]` (32 B .. 32 KiB) and zero OCP FP8 E4M3 NaN/Inf bytes (0x7F/0xFF).
+    """
     arr = np.ascontiguousarray(lut_u16)
-    if arr.dtype != np.uint16 or arr.shape != (4096,):
+    if arr.dtype != np.uint16 or arr.ndim not in (1, 2):
         raise ValueError(
-            f"pair8k_lut_u16 must have dtype=uint16 and shape=(4096,); got dtype={arr.dtype}, shape={arr.shape}"
+            f"codebook_lut_u16 must be 1D or 2D uint16; got dtype={arr.dtype}, shape={arr.shape}"
         )
+    lut_entries = int(arr.shape[-1])
+    if lut_entries < 16 or lut_entries > 16384 or (lut_entries & (lut_entries - 1)) != 0:
+        raise ValueError(
+            f"codebook_lut_u16 lut_entries must be a power of 2 in [16, 16384]; got {lut_entries}"
+        )
+    if arr.ndim == 2 and int(arr.shape[0]) < 1:
+        raise ValueError(f"codebook_lut_u16 num_luts must be >= 1; got {arr.shape[0]}")
     lo = arr & np.uint16(0xFF)
     hi = (arr >> np.uint16(8)) & np.uint16(0xFF)
     if bool(((lo & np.uint16(0x7F)) == np.uint16(0x7F)).any() or ((hi & np.uint16(0x7F)) == np.uint16(0x7F)).any()):
-        raise ValueError("pair8k_lut_u16 contains forbidden OCP FP8 E4M3 NaN/Inf byte (0x7F or 0xFF)")
+        raise ValueError("codebook_lut_u16 contains forbidden OCP FP8 E4M3 NaN/Inf byte (0x7F or 0xFF)")
+    return arr
+
+
+def validate_pair8k_lut_u16(lut_u16: np.ndarray) -> np.ndarray:
+    """Fail-closed validation for an 8 KiB `pair8k_lut_u16` (`uint16[4096]`, 0 E4M3 NaN/Inf bytes)."""
+    arr = validate_codebook_lut_u16(lut_u16)
+    if arr.shape != (4096,):
+        raise ValueError(
+            f"pair8k_lut_u16 must have dtype=uint16 and shape=(4096,); got dtype={arr.dtype}, shape={arr.shape}"
+        )
     return arr
 
 
@@ -374,24 +396,31 @@ def unpack_pair8k_sb_to_k32_np(
 
     a = np.zeros((n_n16, n_k128, 32, 4), dtype=np.uint32)
     b = np.zeros((n_n16, n_k128, 32, 4), dtype=np.uint32)
-    v0 = sb[:, :, 0:512].view(np.uint32).reshape(n_n16, n_k128, 32, 4)
-    a[..., 0], a[..., 1], b[..., 0], b[..., 1] = v0[..., 0], v0[..., 1], v0[..., 2], v0[..., 3]
-    if B == 20:
-        e16 = sb[:, :, 512:640].view(np.uint32).reshape(n_n16, n_k128, 32)
-        a[..., 2] = e16 & 0xFFFF
-        b[..., 2] = e16 >> 16
-    elif B == 24:
-        v1 = sb[:, :, 512:768].view(np.uint32).reshape(n_n16, n_k128, 32, 2)
-        a[..., 2], b[..., 2] = v1[..., 0], v1[..., 1]
-    elif B == 28:
-        v1 = sb[:, :, 512:768].view(np.uint32).reshape(n_n16, n_k128, 32, 2)
-        h16 = sb[:, :, 768:896].view(np.uint32).reshape(n_n16, n_k128, 32)
-        a[..., 2], b[..., 2] = v1[..., 0], v1[..., 1]
-        a[..., 3] = h16 & 0xFFFF
-        b[..., 3] = h16 >> 16
-    elif B == 32:
-        v1 = sb[:, :, 512:1024].view(np.uint32).reshape(n_n16, n_k128, 32, 4)
-        a[..., 2], a[..., 3], b[..., 2], b[..., 3] = v1[..., 0], v1[..., 1], v1[..., 2], v1[..., 3]
+    if B == 12:
+        v0 = sb[:, :, 0:256].view(np.uint32).reshape(n_n16, n_k128, 32, 2)
+        m16 = sb[:, :, 256:384].view(np.uint32).reshape(n_n16, n_k128, 32)
+        a[..., 0], b[..., 0] = v0[..., 0], v0[..., 1]
+        a[..., 1] = m16 & 0xFFFF
+        b[..., 1] = m16 >> 16
+    else:
+        v0 = sb[:, :, 0:512].view(np.uint32).reshape(n_n16, n_k128, 32, 4)
+        a[..., 0], a[..., 1], b[..., 0], b[..., 1] = v0[..., 0], v0[..., 1], v0[..., 2], v0[..., 3]
+        if B == 20:
+            e16 = sb[:, :, 512:640].view(np.uint32).reshape(n_n16, n_k128, 32)
+            a[..., 2] = e16 & 0xFFFF
+            b[..., 2] = e16 >> 16
+        elif B == 24:
+            v1 = sb[:, :, 512:768].view(np.uint32).reshape(n_n16, n_k128, 32, 2)
+            a[..., 2], b[..., 2] = v1[..., 0], v1[..., 1]
+        elif B == 28:
+            v1 = sb[:, :, 512:768].view(np.uint32).reshape(n_n16, n_k128, 32, 2)
+            h16 = sb[:, :, 768:896].view(np.uint32).reshape(n_n16, n_k128, 32)
+            a[..., 2], b[..., 2] = v1[..., 0], v1[..., 1]
+            a[..., 3] = h16 & 0xFFFF
+            b[..., 3] = h16 >> 16
+        elif B == 32:
+            v1 = sb[:, :, 512:1024].view(np.uint32).reshape(n_n16, n_k128, 32, 4)
+            a[..., 2], a[..., 3], b[..., 2], b[..., 3] = v1[..., 0], v1[..., 1], v1[..., 2], v1[..., 3]
 
     # Reconstruct [n_n16, 2, 8, n_k128, 4, 4] -> [N, K//32, 4] tile words
     ab = np.stack([a, b], axis=2).reshape(n_n16, n_k128, 2, 8, 4, 4)
@@ -958,6 +987,8 @@ __all__ = [
     "PAIR8K_F32",
     "PAIR8K_FULL_MENU",
     "PAIR8K_MENU",
+    "PAIR8K_LOW_RATE_MENU",
+    "validate_codebook_lut_u16",
     "PAIR8K_RATE_SPECS",
     "PAIR8K_RMS",
     "PAIR8K_U16",

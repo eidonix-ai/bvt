@@ -214,10 +214,15 @@ def test_pack_bf16_fp8_nested_language_model_prefix(tmp_path: Path) -> None:
         assert f.get_tensor("model.language_model.layers.3.self_attn.q_a_proj.weight").dtype == torch.float8_e4m3fn
         assert torch.equal(f.get_tensor("model.language_model.layers.3.input_layernorm.weight"), attn_bf16)
 
-    # PAIR8K packing automatically embeds and validates the 8 KiB `pair8k_lut_u16`
-    from trellis_residual.bvt_v33_pair8k import PAIR8K_LUT_SHA256, PAIR8K_U16, validate_pair8k_lut_u16
+    # PAIR8K packing automatically embeds and validates canonical `codebook_lut_u16` (`bvt_pair_e4m3_v1`)
+    from trellis_residual.bvt_v33_pair8k import (
+        PAIR8K_LUT_SHA256,
+        PAIR8K_U16,
+        validate_codebook_lut_u16,
+        validate_pair8k_lut_u16,
+    )
 
-    lut_key = "model.language_model.layers.3.mlp.bvt_tp1_r0.pair8k_lut_u16"
+    lut_key = "model.language_model.layers.3.mlp.bvt_tp1_r0.codebook_lut_u16"
     assert lut_key in wm
     with safe_open(str(out_dir / wm[lut_key]), framework="numpy") as f:
         lut = f.get_tensor(lut_key)
@@ -225,10 +230,16 @@ def test_pack_bf16_fp8_nested_language_model_prefix(tmp_path: Path) -> None:
         assert np.array_equal(lut, PAIR8K_U16)
     mf = json.loads((out_dir / "bvt_manifest.json").read_text(encoding="utf-8"))
     cfg = json.loads((out_dir / "config.json").read_text(encoding="utf-8"))
+    assert mf["codec_contract"] == "bvt_pair_e4m3_v1"
+    assert mf["lut"]["tensor_name"] == "codebook_lut_u16"
+    assert mf["lut"]["lut_entries"] == 4096 and mf["lut"]["num_luts"] == 1
+    assert mf["lut"]["sha256"] == PAIR8K_LUT_SHA256
     assert mf["pair8k_lut_sha256"] == PAIR8K_LUT_SHA256
+    assert cfg["quantization_config"]["codec_contract"] == "bvt_pair_e4m3_v1"
+    assert cfg["quantization_config"]["lut"]["sha256"] == PAIR8K_LUT_SHA256
     assert cfg["quantization_config"]["pair8k_lut_sha256"] == PAIR8K_LUT_SHA256
 
-    # Fail-closed rejection of OCP FP8 E4M3 NaN/Inf bytes (0x7F / 0xFF)
+    # Fail-closed rejection of OCP FP8 E4M3 NaN/Inf bytes (0x7F / 0xFF) & 2D per-rate LUT acceptance
     bad = PAIR8K_U16.copy()
     bad[0] = np.uint16(0x007F)
     with pytest.raises(ValueError, match="NaN/Inf"):
@@ -237,12 +248,36 @@ def test_pack_bf16_fp8_nested_language_model_prefix(tmp_path: Path) -> None:
     bad2[7] = np.uint16(0xFF00)
     with pytest.raises(ValueError, match="NaN/Inf"):
         validate_pair8k_lut_u16(bad2)
+    per_rate = np.stack([PAIR8K_U16 for _ in range(8)], axis=0)
+    assert validate_codebook_lut_u16(per_rate).shape == (8, 4096)
 
 
-def test_save_bvt_shard_embeds_pair8k_lut_u16(tmp_path: Path) -> None:
-    """Verify `save_bvt_shard` embeds validated `pair8k_lut_u16` by default for `e4m3_pair8k`."""
-    from trellis_residual.bvt_v33_pair8k import PAIR8K_LUT_SHA256, PAIR8K_U16
+def test_save_bvt_shard_embeds_codebook_lut_u16_and_r150_roundtrip(tmp_path: Path) -> None:
+    """Verify `save_bvt_shard` emits `codebook_lut_u16` (`bvt_pair_e4m3_v1`) and R150 (B=12, 384 B/SB) packs/unpacks bit-exact."""
+    import torch
+
+    from trellis_residual.bvt_v32 import unpermute_lane128_to_k32
+    from trellis_residual.bvt_v33_pair8k import (
+        PAIR8K_LUT_SHA256,
+        PAIR8K_RATE_SPECS,
+        PAIR8K_U16,
+        decode_tile_words_ref_np,
+        pack_pair8k_sb_bytes,
+        pack_v_steps_to_tile_words_np,
+        unpack_pair8k_sb_to_k32_np,
+    )
     from trellis_residual.shard_io import save_bvt_shard
+
+    # Bit-exact R150 (rate_id=0, B=12, sb_bytes=384, k_step=3, L=11, S_bits=8) round-trip
+    assert PAIR8K_RATE_SPECS[0].B == 12 and PAIR8K_RATE_SPECS[0].sb_bytes == 384
+    rng = np.random.default_rng(150)
+    v_steps = rng.integers(0, 8, size=(16, 4, 16), dtype=np.uint8)
+    words = pack_v_steps_to_tile_words_np(v_steps, rate_id=0)
+    sb = pack_pair8k_sb_bytes(words, rate_id=0)
+    assert sb.shape == (384,)
+    ref_k32 = unpermute_lane128_to_k32(torch.from_numpy(decode_tile_words_ref_np(words, rate_id=0).reshape(16, 128))).numpy()
+    got = unpack_pair8k_sb_to_k32_np(sb, rate_id=0, N=16, K=128)
+    assert np.array_equal(ref_k32, got)
 
     st_path, meta_path, ledger = save_bvt_shard(
         out_dir=tmp_path,
@@ -251,12 +286,12 @@ def test_save_bvt_shard_embeds_pair8k_lut_u16(tmp_path: Path) -> None:
         codebook="e4m3_pair8k",
         codebook_status="RECOMMENDED",
         codebook_contributors="test",
-        w1_slabs=[np.zeros((512,), dtype=np.uint8)],
+        w1_slabs=[np.zeros((384 * 2,), dtype=np.uint8)],
         w1_scales=np.ones((1, 32), dtype=np.float16),
-        w1_rates=np.array([1], dtype=np.uint8),
-        w2_slabs=[np.zeros((512,), dtype=np.uint8)],
+        w1_rates=np.array([0], dtype=np.uint8),
+        w2_slabs=[np.zeros((384,), dtype=np.uint8)],
         w2_scales=np.ones((1, 16), dtype=np.float16),
-        w2_rates=np.array([1], dtype=np.uint8),
+        w2_rates=np.array([0], dtype=np.uint8),
         hidden_in=128,
         inter_local=16,
         gated=True,
@@ -264,9 +299,12 @@ def test_save_bvt_shard_embeds_pair8k_lut_u16(tmp_path: Path) -> None:
         clamp_scale=0.0,
     )
     with safe_open(str(st_path), framework="numpy") as f:
-        lut = f.get_tensor("pair8k_lut_u16")
+        lut = f.get_tensor("codebook_lut_u16")
         assert lut.dtype == np.uint16 and lut.shape == (4096,)
         assert np.array_equal(lut, PAIR8K_U16)
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert meta["codec_contract"] == "bvt_pair_e4m3_v1"
+    assert meta["lut"]["tensor_name"] == "codebook_lut_u16"
+    assert meta["lut"]["sha256"] == PAIR8K_LUT_SHA256
     assert meta["pair8k_lut_sha256"] == PAIR8K_LUT_SHA256
     assert ledger["lut_bytes"] == 8192

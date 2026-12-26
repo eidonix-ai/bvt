@@ -40,7 +40,10 @@ def _pack_lane_words_to_sb_bytes_cuda(tile_words: torch.Tensor, B: int) -> np.nd
     def _u16_bytes(t64: torch.Tensor) -> torch.Tensor:
         return t64.to(torch.int16).contiguous().view(torch.uint8).reshape(n_n16, n_k128, -1)
 
-    if B == 14:
+    if B == 12:
+        out[:, :, 0:256] = _u32_bytes(torch.stack([a[..., 0], b[..., 0]], dim=-1))
+        out[:, :, 256:384] = _u32_bytes((a[..., 1] & 0xFFFF) | ((b[..., 1] & 0xFFFF) << 16))
+    elif B == 14:
         out[:, :, 0:256] = _u32_bytes(torch.stack([a[..., 0], b[..., 0]], dim=-1))
         out[:, :, 256:384] = _u32_bytes((a[..., 1] & 0xFFFF) | ((b[..., 1] & 0xFFFF) << 16))
         out[:, :, 384:448] = _u16_bytes(((a[..., 1] >> 16) & 0xFF) | (((b[..., 1] >> 16) & 0xFF) << 8))
@@ -94,7 +97,11 @@ def pack_lane_words_to_sb_bytes(tile_words_u32: np.ndarray | torch.Tensor, B: in
     b = arr[:, :, 1, :, :]
 
     out = np.zeros((n_n16, n_k128, sb_b), dtype=np.uint8)
-    if B == 14:
+    if B == 12:
+        out[:, :, 0:256] = np.stack([a[..., 0], b[..., 0]], axis=-1).astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 256)
+        m16 = (a[..., 1] & 0xFFFF) | ((b[..., 1] & 0xFFFF) << 16)
+        out[:, :, 256:384] = m16.astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 128)
+    elif B == 14:
         out[:, :, 0:256] = np.stack([a[..., 0], b[..., 0]], axis=-1).astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 256)
         m16 = (a[..., 1] & 0xFFFF) | ((b[..., 1] & 0xFFFF) << 16)
         out[:, :, 256:384] = m16.astype(np.uint32).view(np.uint8).reshape(n_n16, n_k128, 128)
@@ -219,13 +226,21 @@ def save_bvt_shard(
     }
     lut_bytes = 0
     lut_sha256: str | None = None
+    lut_meta: Dict[str, Any] | None = None
     if codebook == "e4m3_pair8k":
-        from .bvt_v33_pair8k import PAIR8K_U16, validate_pair8k_lut_u16
+        from .bvt_v33_pair8k import PAIR8K_U16, validate_codebook_lut_u16
 
-        lut_arr = validate_pair8k_lut_u16(PAIR8K_U16 if pair8k_lut_u16 is None else pair8k_lut_u16)
-        tensors["pair8k_lut_u16"] = lut_arr
+        lut_arr = validate_codebook_lut_u16(PAIR8K_U16 if pair8k_lut_u16 is None else pair8k_lut_u16)
+        tensors["codebook_lut_u16"] = lut_arr
         lut_bytes = int(lut_arr.nbytes)
         lut_sha256 = hashlib.sha256(lut_arr.tobytes()).hexdigest()
+        lut_meta = {
+            "tensor_name": "codebook_lut_u16",
+            "lut_entries": int(lut_arr.shape[-1]),
+            "num_luts": 1 if lut_arr.ndim == 1 else int(lut_arr.shape[0]),
+            "sign_xor_mode": "pair_msb",
+            "sha256": lut_sha256,
+        }
 
     st_path = out_dir / f"layer_{layer_idx:02d}_r{rank}.safetensors"
     meta_path = out_dir / f"layer_{layer_idx:02d}_r{rank}.json"
@@ -256,6 +271,7 @@ def save_bvt_shard(
     }
 
     meta_payload = {
+        **({"codec_contract": "bvt_pair_e4m3_v1"} if codebook == "e4m3_pair8k" else {}),
         "format": fmt,
         "version": "3.3" if codebook == "e4m3_pair8k" else "3.2",
         "codebook": codebook,
@@ -274,7 +290,7 @@ def save_bvt_shard(
         "w2_output_h512_fused": bool(w2_output_h512_fused),
         "enable_delta2": False,
         "sfb": 127,
-        **({"pair8k_lut_sha256": lut_sha256} if lut_sha256 is not None else {}),
+        **({"lut": lut_meta, "pair8k_lut_sha256": lut_sha256} if lut_meta is not None and lut_sha256 is not None else {}),
         "byte_ledger": ledger,
         "tensor_sha256": tensor_sha256,
         **(extra_meta or {}),
