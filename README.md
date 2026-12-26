@@ -5,7 +5,7 @@
 **BVT (Block-Scaled Vernier Trellis)** is a hardware-co-designed mixed-rate MoE weight quantizer and CUDA C++ inference kernel suite targeting block-scaled tensor cores on NVIDIA Blackwell GPUs (`sm_120a` and `sm_121a`).
 
 - **Whitepaper:** [paper/bvt.pdf](paper/bvt.pdf) ([LaTeX source](paper/bvt.tex))
-- **Calibration Corpus:** [`eidonix/eidocal-ptq`](https://huggingface.co/datasets/eidonix/eidocal-ptq) (`7,680` stratified permissive-SPDX rows across 8 domains & 3 interaction styles)
+- **Calibration Corpus:** [`eidonix/eidocal-ptq`](https://huggingface.co/datasets/eidonix/eidocal-ptq) (`v1.1.0`, `7,680` stratified, strictly non-ShareAlike permissive-SPDX rows across 8 domains & 3 interaction styles)
 
 `BVT v3.2` combines a zero-shared-memory, single-plane (`1× e2m1`) circular trellis across `1.75–3.50 bpw` with a zero-scale-overhead **Vernier dual-plane (`R400_DUAL2`)** superposition (`W_hi + 2⁻² W_lo` at `4.00 bpw`) for the most sensitive experts, executing inside a single **Uniform W4A8** (`mxf8f6f4`, `e4m3 × e2m1`) kernel pipeline with **0 bytes of SMEM lookup tables** and **0 register spills**. *(The `v3.1` single-plane modules remain included under `bvt_v3*` / `flare_bvt_v3_moe` for backwards compatibility.)*
 
@@ -66,7 +66,7 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
 | `src/trellis_residual/calibration_qc.py` | Zero-overhead Phase-1 `LayerSensitivityRecorder`, routing-health audit & pre-encode `allocation_qc.json` gate |
 | `src/flare_bvt_v32_moe/` | `BVT v3.2` FLARE MoE runtime bindings & 3-stage decode megakernel |
 | `scripts/encode_bvt.py` | **Unified multi-GPU BVT PTQ safetensors encoder** (`--list-codebooks`, sane default `e4m3_pair8k` `2.00–4.00 bpw` + legacy `e2m1`, `--quality {fast,balanced,max}`, auto-detect BF16/FP8/MXFP4, async prefetch, direct `--pack-hf-dir`) |
-| `scripts/pack_hf_bvt_checkpoint.py` | Standalone Hugging Face safetensors pack/unpack tool (`quant_method: "bvt"`, zero-copy pure non-expert shards) |
+| `scripts/pack_hf_bvt_checkpoint.py` | Standalone Hugging Face safetensors pack/unpack tool (`quant_method: "bvt"`, zero-copy pure non-expert shards, embeds validated `8 KiB` `pair8k_lut_u16` by default) |
 | `src/trellis_residual/cuda/bvt_v3_kernels.cu` | `BVT v3.1` single-plane CUDA kernels & runtime (`src/flare_bvt_v3_moe/`, backwards compatible) |
 | `flare_patch/` | `hyperflare-recipes` integration patch & shard extractor |
 | `examples/quickstart_bvt3.py` | 1-command encode/decode verification across bitrates (`quickstart_pair8k.py` for `BVT v3.3 PAIR8K`) |
@@ -78,15 +78,17 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
 | `docs/ROADMAP_V32.md` | `BVT v3.2` & post-v3.2 roadmap (`FP8` alphabets, `prepacked_a`, portable kernels) |
 | `tests/` | Standalone codec, kernel & calibration QC verification tests |
 
-## Pre-Built FLARE Cores & Calibration Data
+## Pre-Built Checkpoints, FLARE Cores & Calibration Data
 
-- [`eidonix/eidocal-ptq`](https://huggingface.co/datasets/eidonix/eidocal-ptq) — Open permissive-SPDX PTQ calibration & evaluation corpus
+- [`eidonix/eidocal-ptq`](https://huggingface.co/datasets/eidonix/eidocal-ptq) (`v1.1.0`) — Strictly non-ShareAlike permissive-SPDX PTQ calibration & evaluation corpus (`0` `CC-BY-SA` rows)
+- [`eidonix/GLM-5.4-BVT32-E4M3-3.30bpw-TP4`](https://huggingface.co/eidonix/GLM-5.4-BVT32-E4M3-3.30bpw-TP4) — Standalone `GLM-5.4` (`754B`) `3.30 bpw` BVT safetensors checkpoint
 - [`eidonix/DeepSeek-V4.1-Flash-1214-BVT3-2.42bpw-TP2-FLARE`](https://huggingface.co/eidonix/DeepSeek-V4.1-Flash-1214-BVT3-2.42bpw-TP2-FLARE) (`@gb202`, `@gb10`)
 - [`eidonix/NemoChonk-Flash-422B-A24B-Preview-BVT3-2.50bpw-TP2-FLARE`](https://huggingface.co/eidonix/NemoChonk-Flash-422B-A24B-Preview-BVT3-2.50bpw-TP2-FLARE) (`@gb202`, `@gb10`)
 
 ## Acknowledgments & License
 
 - **`BVT v3.3 PAIR8K` & `O(S)` Circular WAVA:** Originally contributed by **Martin Vit (`@voipmonitor`)** ([#1](https://github.com/eidonix-ai/bvt/pull/1)), with subsequent Blackwell `LDS.128` vectorization, `4 CTAs/SM` SMEM carveout tuning, NaN-safe hardening, and batched-LDLQ integration.
+- **Coalition Collaboration:** **Brandon M. Music (`@brandonmusic`)** (`TrellisMX v2`, Apache-2.0) for cross-layer 2-rate Fisher-KLD DP allocation insights, ESS-damped KL-LDLQ guidance, SM120 `BM=128` warpgroup-specialized prefill collaboration, and ShareAlike license hygiene review on `EidoCal-PTQ v1.1.0`.
 - Licensed under the **Apache License, Version 2.0**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 *NVIDIA, Blackwell, RTX, CUDA, and DGX Spark are trademarks of NVIDIA Corporation. Eidonix is not affiliated with or endorsed by NVIDIA Corporation.*

@@ -44,11 +44,13 @@ recorder.save(
    - **Sensitivity-to-bitrate alignment (`build_allocation_qc`):** Computes Spearman and Pearson `r(sens, assigned_bpw)` and flags any above-median-sensitivity layer sitting more than `0.15 bpw` below target.
 
 ### Stage C — Multi-GPU Uncoupled `H_mid` Encoding
-Quantize $W_1$ under $H_{\text{in}} = X_0^\top X_0 + \lambda_1 I$, compute quantized intermediates $A_q = \operatorname{act}(\hat{W}_1 X_0)$, and quantize original pre-trained $W_2$ **uncoupled** (`--no-coupled --no-joint-gain --no-per-expert-beta`) under the quantized post-activation Hessian $H_{\text{mid}} = A_q^\top A_q + \lambda_{\text{eff}} I$ with `eff_rank`-adaptive damping.
+Quantize $W_1$ under $H_{\text{in}} = X_0^\top X_0 + \lambda_1 I$, compute quantized intermediates $A_q = \operatorname{act}(\hat{W}_1 X_0)$, and quantize original pre-trained $W_2$ **uncoupled** (`--no-coupled --no-joint-gain --no-per-expert-beta`) under the quantized post-activation Hessian $H_{\text{mid}} = A_q^\top A_q + \lambda_{\text{eff}} I$ with `eff_rank`-adaptive damping. When combining token-weighted KL-LDLQ with adaptive Hessian damping, pass the Effective Sample Size ($\mathrm{ESS} = (\sum w_i)^2 / \sum w_i^2$) rather than raw token count so rarely routed experts are not under-damped.
 
 ---
 
-## 2. Calibration Dataset Construction (`eidonix/eidocal-ptq`)
+## 2. Calibration Dataset Construction (`eidonix/eidocal-ptq` v1.1.0)
+
+`eidonix/eidocal-ptq` **v1.1.0** is **100% ShareAlike-free** (`0` `CC-BY-SA` rows across all `7,680` calibration and evaluation rows — strictly restricted to `Public-Domain`, `CC0-1.0`, `MIT`, `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `BSD-3-Clause`, and `CC-BY-4.0`) so downstream MIT/Apache-2.0 quant and QAD releases carry zero copyleft taint.
 
 Sample **~1.0M active tokens** (`~435–450` sequences at `max_seq_len = 4096`) stratified across **3 interaction styles** and **8 domains**:
 

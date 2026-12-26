@@ -32,6 +32,7 @@ Every `PAIR8K` rate preserves exact `BVT v3.2` `(N=16, K=128)` super-block byte 
   - `L = 13` (`P8K_R250`): `pair ^= ((win >> 12) & 1) * 0x8080` (flips both signs).
   - `L = 14` (`P8K_R300 / R350 / R400`): `pair ^= (((win >> 12) & 1) << 7) | (((win >> 13) & 1) << 15)` (independent sign flip per weight).
 - **Blackwell Serving Unpack Contract:** Four `ld.shared.u16` pair lookups + two `prmt.b32` (`0x5410`) assemble the 8-byte `(b0, b1)` B-fragment directly for `mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32.row.col.f32.e4m3.e4m3.f32.ue8m0` at `sfb = 127` (same `1.0×` Tensor Core pipe rate as `e4m3 × e2m1`), and low-batch decode converts pairs directly via `cvt.rn.f16x2.e4m3x2` + `fma.rn.f16x2`.
+- **Embedded Checkpoint LUT (Default):** Both per-layer BVT shards and standalone packed HF checkpoints embed the validated `4096 × uint16` (`8 KiB`, zero E4M3 `NaN`/`Inf`) `pair8k_lut_u16` tensor by default so serving runtimes load the codebook as checkpoint data rather than hardcoding tables.
 
 ---
 
@@ -69,3 +70,13 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
   -gencode=arch=compute_120a,code=sm_120a \
   src/trellis_residual/cuda/bvt_v33_pair8k_kernels.cu -o libbvt_v33_pair8k_sm120a.so
 ```
+
+---
+
+## 5. Data-Driven Codebook Contract (`bvt_pair_e4m3_v1`, Active Coalition Roadmap)
+
+To support arbitrary E4M3 pair codebooks and new MoE architectures without per-model or per-codebook runtime PRs, the BVT coalition (**Eidonix**, **Martin Vit `@voipmonitor`**, and **Brandon M. Music `@brandonmusic`**) is aligning `eidonix-ai/bvt` and upstream FLARE (`flashinfer#767`/`#787`, `hyperflare-blackwell-recipes#730`/`#747`) on the following extensions (in progress):
+
+- **6-rate single-plane `0.50 bpw` ladder (`R150..R400`):** Adding `P8K_R150` (`rate_id = 0`, `B = 12` / `384 B` per SB loaded as `3 × uint32`, `k_step = 3`, `L = 11`, `S = 256`, 11-bit direct LUT index) alongside `R200..R400`, with quarter-bit and dual-plane IDs cleanly reserved in the rate enum.
+- **Per-rate `8 KiB` SMEM LUTs (`codebook_lut_u16`, fallback alias `pair8k_lut_u16`):** Direct `rate_id`-indexed `[num_luts, 4096]` `uint16` checkpoint LUTs (`num_luts = 1` shared or `num_luts = 8` per-rate) so each CTA still stages only one `8 KiB` active row (preserving full SM120 occupancy: `6 CTAs/SM` on `M16W2`, `2 CTAs/SM` on prefill) while allowing per-rate centroid optimization at `R150`/`R200`.
+- **Decoupled 2-rate `(W1_gate_up, W2_down)` Fisher-KLD DP allocation + ESS-damped KL-LDLQ:** Allocating `W2` (`down_proj`) independently from `W1` (`gate_proj`/`up_proj`) across layers on the `R150..R400` ladder.
