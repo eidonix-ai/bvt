@@ -30,8 +30,13 @@ import json
 import os
 import re
 import shutil
+import sys
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+_REPO_SRC = Path(__file__).resolve().parents[1] / "src"
+if _REPO_SRC.is_dir() and str(_REPO_SRC) not in sys.path:
+    sys.path.insert(0, str(_REPO_SRC))
 
 import numpy as np
 from safetensors import safe_open
@@ -369,31 +374,70 @@ def pack_standalone_checkpoint(
             weight_map[k] = final_name
 
     # 3. BVT quantized MoE expert shards: write with canonical HF keys & record manifest
+    # For PAIR8K (`e4m3_pair8k`), always embed and validate the 8 KiB `pair8k_lut_u16` (`uint16[4096]`,
+    # zero E4M3 NaN/Inf bytes) so checkpoints are 100% self-describing for data-driven runtimes.
+    first_meta_pre = plan["first_shard_meta"] or {}
+    codebook_pre = first_meta_pre.get("codebook") or (
+        "e4m3_pair8k" if "pair8k" in str(plan["format"]) else "e2m1"
+    )
+    pair8k_default_lut: Optional[np.ndarray] = None
+    validate_lut_fn: Any = None
+    if codebook_pre == "e4m3_pair8k":
+        from trellis_residual.bvt_v33_pair8k import PAIR8K_U16, validate_pair8k_lut_u16
+
+        pair8k_default_lut = PAIR8K_U16
+        validate_lut_fn = validate_pair8k_lut_u16
+
     manifest_shards: List[Dict[str, Any]] = []
+    lut_hashes_seen: List[str] = []
     for li, rk, st_p, meta_p in bvt_shards:
         meta = json.loads(meta_p.read_text(encoding="utf-8"))
         out_name = f"bvt_layer_{li:02d}_r{rk}.safetensors"
         out_st = out_dir / out_name
         prefixed: Dict[str, np.ndarray] = {}
         key_mapping: Dict[str, str] = {}
+        shard_lut_sha: Optional[str] = None
         with safe_open(str(st_p), framework="numpy") as f:
             for raw_k in f.keys():
                 arr = f.get_tensor(raw_k)
+                if raw_k == "pair8k_lut_u16" and validate_lut_fn is not None:
+                    arr = validate_lut_fn(arr)
+                    shard_lut_sha = hashlib.sha256(arr.tobytes()).hexdigest()
                 hf_k = key_tmpl.format(layer=li, tp=tp_degree, rank=rk, tensor=raw_k)
                 prefixed[hf_k] = arr
                 key_mapping[raw_k] = hf_k
                 weight_map[hf_k] = out_name
                 total_tensor_bytes += int(arr.nbytes)
+        if pair8k_default_lut is not None and "pair8k_lut_u16" not in key_mapping:
+            arr = validate_lut_fn(pair8k_default_lut)
+            hf_k = key_tmpl.format(layer=li, tp=tp_degree, rank=rk, tensor="pair8k_lut_u16")
+            prefixed[hf_k] = arr
+            key_mapping["pair8k_lut_u16"] = hf_k
+            weight_map[hf_k] = out_name
+            total_tensor_bytes += int(arr.nbytes)
+            shard_lut_sha = hashlib.sha256(arr.tobytes()).hexdigest()
+        if shard_lut_sha is not None:
+            lut_hashes_seen.append(shard_lut_sha)
         st_save_file(prefixed, str(out_st), metadata={"bvt_layer": str(li), "bvt_rank": str(rk)})
+        shard_meta_clean = {k: v for k, v in meta.items() if k != "tensor_sha256"}
+        if shard_lut_sha is not None:
+            shard_meta_clean["pair8k_lut_sha256"] = shard_lut_sha
         manifest_shards.append(
             {
                 "layer": li,
                 "rank": rk,
                 "file": out_name,
                 "key_mapping": key_mapping,
-                "meta": {k: v for k, v in meta.items() if k != "tensor_sha256"},
+                "meta": shard_meta_clean,
             }
         )
+
+    unique_lut_hashes = sorted(set(lut_hashes_seen))
+    checkpoint_lut_sha256: Optional[str] = (
+        unique_lut_hashes[0]
+        if len(unique_lut_hashes) == 1
+        else ("per_shard" if len(unique_lut_hashes) > 1 else None)
+    )
 
     # 4. Write standard Hugging Face `model.safetensors.index.json`
     index_payload = {
@@ -442,6 +486,7 @@ def pack_standalone_checkpoint(
         "apply_h128_in": first_meta.get("apply_h128_in"),
         "apply_h128_mid": first_meta.get("apply_h128_mid"),
         "w2_output_h512_fused": first_meta.get("w2_output_h512_fused"),
+        **({"pair8k_lut_tensor": "pair8k_lut_u16", "pair8k_lut_sha256": checkpoint_lut_sha256} if checkpoint_lut_sha256 else {}),
         "bvt_key_template": key_tmpl,
         "bvt_manifest": "bvt_manifest.json",
     }
@@ -460,6 +505,7 @@ def pack_standalone_checkpoint(
         "tp_degree": tp_degree,
         "layers": plan["layers"],
         "ranks": plan["ranks"],
+        **({"pair8k_lut_tensor": "pair8k_lut_u16", "pair8k_lut_sha256": checkpoint_lut_sha256} if checkpoint_lut_sha256 else {}),
         "bvt_key_template": key_tmpl,
         "routed_expert_regex": routed_expert_regex,
         "shards": manifest_shards,

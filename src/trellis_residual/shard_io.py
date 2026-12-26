@@ -185,6 +185,7 @@ def save_bvt_shard(
     w2_output_h512_fused: bool = False,
     apply_h128_in: bool = True,
     apply_h128_mid: bool = True,
+    pair8k_lut_u16: np.ndarray | None = None,
     extra_meta: Dict[str, Any] | None = None,
 ) -> Tuple[Path, Path, Dict[str, Any]]:
     """Save canonical `layer_XX_rY.{safetensors,json}` directly compatible with `pack_hf_bvt_checkpoint.py`."""
@@ -216,6 +217,16 @@ def save_bvt_shard(
         "w2_expert_rates": w2_rates_u8,
         "w2_row_scales": w2_rs_f16,
     }
+    lut_bytes = 0
+    lut_sha256: str | None = None
+    if codebook == "e4m3_pair8k":
+        from .bvt_v33_pair8k import PAIR8K_U16, validate_pair8k_lut_u16
+
+        lut_arr = validate_pair8k_lut_u16(PAIR8K_U16 if pair8k_lut_u16 is None else pair8k_lut_u16)
+        tensors["pair8k_lut_u16"] = lut_arr
+        lut_bytes = int(lut_arr.nbytes)
+        lut_sha256 = hashlib.sha256(lut_arr.tobytes()).hexdigest()
+
     st_path = out_dir / f"layer_{layer_idx:02d}_r{rank}.safetensors"
     meta_path = out_dir / f"layer_{layer_idx:02d}_r{rank}.json"
     st_save_file(tensors, str(st_path))
@@ -238,6 +249,7 @@ def save_bvt_shard(
         "payload_bytes": payload_bytes,
         "align_pad_bytes": 0,
         "row_scale_bytes": row_scale_bytes,
+        "lut_bytes": lut_bytes,
         "total_resident_bytes": total_resident,
         "code_bpw": round(8.0 * payload_bytes / total_weights, 6),
         "effective_bpw": round(8.0 * total_resident / total_weights, 6),
@@ -262,6 +274,7 @@ def save_bvt_shard(
         "w2_output_h512_fused": bool(w2_output_h512_fused),
         "enable_delta2": False,
         "sfb": 127,
+        **({"pair8k_lut_sha256": lut_sha256} if lut_sha256 is not None else {}),
         "byte_ledger": ledger,
         "tensor_sha256": tensor_sha256,
         **(extra_meta or {}),

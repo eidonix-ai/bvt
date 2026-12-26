@@ -16,6 +16,7 @@ byte layout to BVT v3.2 (512, 640, 768, 896, 1024 B/SB):
 """
 from __future__ import annotations
 
+import hashlib
 import heapq
 import math
 from dataclasses import dataclass
@@ -135,7 +136,23 @@ def build_canonical_pair8k_table() -> Tuple[np.ndarray, np.ndarray]:
     return pair_u16, pair_f32
 
 
+def validate_pair8k_lut_u16(lut_u16: np.ndarray) -> np.ndarray:
+    """Fail-closed validation for an 8 KiB `pair8k_lut_u16` (`uint16[4096]`, 0 E4M3 NaN/Inf bytes)."""
+    arr = np.ascontiguousarray(lut_u16)
+    if arr.dtype != np.uint16 or arr.shape != (4096,):
+        raise ValueError(
+            f"pair8k_lut_u16 must have dtype=uint16 and shape=(4096,); got dtype={arr.dtype}, shape={arr.shape}"
+        )
+    lo = arr & np.uint16(0xFF)
+    hi = (arr >> np.uint16(8)) & np.uint16(0xFF)
+    if bool(((lo & np.uint16(0x7F)) == np.uint16(0x7F)).any() or ((hi & np.uint16(0x7F)) == np.uint16(0x7F)).any()):
+        raise ValueError("pair8k_lut_u16 contains forbidden OCP FP8 E4M3 NaN/Inf byte (0x7F or 0xFF)")
+    return arr
+
+
 PAIR8K_U16, PAIR8K_F32 = build_canonical_pair8k_table()
+PAIR8K_U16 = validate_pair8k_lut_u16(PAIR8K_U16)
+PAIR8K_LUT_SHA256: str = hashlib.sha256(PAIR8K_U16.tobytes()).hexdigest()
 PAIR8K_RMS: float = float(np.sqrt(np.mean(PAIR8K_F32 ** 2)))  # ~2.2002
 
 _LUT_CACHE: Dict[Tuple[int, str], torch.Tensor] = {}
