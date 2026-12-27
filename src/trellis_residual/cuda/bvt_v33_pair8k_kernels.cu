@@ -508,9 +508,9 @@ P8K_GLOBAL P8K_LB(256, 2) void k_pair8k_unpack_k32(
     int N,
     int K
 ) {
-    constexpr int B = (RATE_ID == 1) ? 16 : (RATE_ID == 3) ? 20 : (RATE_ID == 5) ? 24 : (RATE_ID == 6) ? 28 : 32;
+    constexpr int B = (RATE_ID == 0) ? 12 : (RATE_ID == 1) ? 16 : (RATE_ID == 3) ? 20 : (RATE_ID == 5) ? 24 : (RATE_ID == 6) ? 28 : 32;
     constexpr int K_STEP = B / 4;
-    constexpr int L = (RATE_ID == 1) ? 12 : (RATE_ID == 3) ? 13 : 14;
+    constexpr int L = (RATE_ID == 0) ? 11 : (RATE_ID == 1) ? 12 : (RATE_ID == 3) ? 13 : 14;
     constexpr int TOTAL_BITS = 4 * B;
     constexpr int SB_BYTES = 32 * B;
 
@@ -539,8 +539,15 @@ P8K_GLOBAL P8K_LB(256, 2) void k_pair8k_unpack_k32(
 
         uint32_t a[4] = {0u, 0u, 0u, 0u};
         uint32_t b[4] = {0u, 0u, 0u, 0u};
-        const uint4 v0 = reinterpret_cast<const uint4*>(sb)[lane];
-        a[0] = v0.x; a[1] = v0.y; b[0] = v0.z; b[1] = v0.w;
+        if constexpr (B == 12) {
+            const uint2 v0 = reinterpret_cast<const uint2*>(sb)[lane];
+            const uint32_t m16 = reinterpret_cast<const uint32_t*>(sb + 256)[lane];
+            a[0] = v0.x; b[0] = v0.y;
+            a[1] = m16 & 0xFFFFu; b[1] = m16 >> 16;
+        } else {
+            const uint4 v0 = reinterpret_cast<const uint4*>(sb)[lane];
+            a[0] = v0.x; a[1] = v0.y; b[0] = v0.z; b[1] = v0.w;
+        }
         if constexpr (B == 20) {
             const uint32_t e16 = reinterpret_cast<const uint32_t*>(sb + 512)[lane];
             a[2] = e16 & 0xFFFFu; b[2] = e16 >> 16;
@@ -647,6 +654,7 @@ static inline uint32_t host_extract_l_bits_circular(
 
 static inline bool host_rate_params(int rate_id, int& B, int& k_step, int& L) {
     switch (rate_id) {
+        case 0: B = 12; k_step = 3; L = 11; return true;
         case 1: B = 16; k_step = 4; L = 12; return true;
         case 3: B = 20; k_step = 5; L = 13; return true;
         case 5: B = 24; k_step = 6; L = 14; return true;
@@ -688,6 +696,7 @@ int bvt_v33_pair8k_encode_blk32_device(
     // Unlock max SMEM carveout (100 KiB on sm_120a/sm_121a) so 4 CTAs/SM fit at ~18-23 KiB/CTA.
     static bool s_carveout_init = false;
     if (!s_carveout_init) {
+        (void)cudaFuncSetAttribute(bvt_v33_pair8k::k_pair8k_wava_blk32<3, 11, 8, 4>, cudaFuncAttributePreferredSharedMemoryCarveout, cudaSharedmemCarveoutMaxShared);
         (void)cudaFuncSetAttribute(bvt_v33_pair8k::k_pair8k_wava_blk32<4, 12, 8, 4>, cudaFuncAttributePreferredSharedMemoryCarveout, cudaSharedmemCarveoutMaxShared);
         (void)cudaFuncSetAttribute(bvt_v33_pair8k::k_pair8k_wava_blk32<5, 13, 8, 4>, cudaFuncAttributePreferredSharedMemoryCarveout, cudaSharedmemCarveoutMaxShared);
         (void)cudaFuncSetAttribute(bvt_v33_pair8k::k_pair8k_wava_blk32<6, 14, 8, 4>, cudaFuncAttributePreferredSharedMemoryCarveout, cudaSharedmemCarveoutMaxShared);
@@ -697,6 +706,10 @@ int bvt_v33_pair8k_encode_blk32_device(
     }
     const int grid = (N < 1504) ? N : 1504;
     switch (rate_id) {
+        case 0:
+            bvt_v33_pair8k::k_pair8k_wava_blk32<3, 11, 8, 4><<<grid, 256, 0, stream>>>(
+                target, h_diag, p, prev_v, hyst_bonus, q_out, v_out, N, wava_revs, top_k_fallback, h_per_row);
+            break;
         case 1:
             bvt_v33_pair8k::k_pair8k_wava_blk32<4, 12, 8, 4><<<grid, 256, 0, stream>>>(
                 target, h_diag, p, prev_v, hyst_bonus, q_out, v_out, N, wava_revs, top_k_fallback, h_per_row);
@@ -749,6 +762,9 @@ int bvt_v33_pair8k_unpack_device(
     int grid = (total_sbs + warps_per_cta - 1) / warps_per_cta;
     if (grid > 752) grid = 752;
     switch (rate_id) {
+        case 0:
+            bvt_v33_pair8k::k_pair8k_unpack_k32<0><<<grid, 256, 0, stream>>>(codes, p, rs, out_f32, N, K);
+            break;
         case 1:
             bvt_v33_pair8k::k_pair8k_unpack_k32<1><<<grid, 256, 0, stream>>>(codes, p, rs, out_f32, N, K);
             break;
@@ -805,9 +821,18 @@ int bvt_v33_pair8k_decode_host(
             for (int lane = 0; lane < 32; ++lane) {
                 uint32_t a[4] = {0u, 0u, 0u, 0u};
                 uint32_t b[4] = {0u, 0u, 0u, 0u};
-                uint32_t v0[4] = {0u, 0u, 0u, 0u};
-                std::memcpy(v0, sb + lane * 16, 16);
-                a[0] = v0[0]; a[1] = v0[1]; b[0] = v0[2]; b[1] = v0[3];
+                if (B == 12) {
+                    uint32_t v0[2] = {0u, 0u};
+                    uint32_t m16 = 0u;
+                    std::memcpy(v0, sb + lane * 8, 8);
+                    std::memcpy(&m16, sb + 256 + lane * 4, 4);
+                    a[0] = v0[0]; b[0] = v0[1];
+                    a[1] = m16 & 0xFFFFu; b[1] = m16 >> 16;
+                } else {
+                    uint32_t v0[4] = {0u, 0u, 0u, 0u};
+                    std::memcpy(v0, sb + lane * 16, 16);
+                    a[0] = v0[0]; a[1] = v0[1]; b[0] = v0[2]; b[1] = v0[3];
+                }
                 if (B == 20) {
                     uint32_t e16 = 0u;
                     std::memcpy(&e16, sb + 512 + lane * 4, 4);
