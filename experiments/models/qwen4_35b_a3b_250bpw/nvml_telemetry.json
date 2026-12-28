@@ -1,0 +1,8 @@
+{
+  "driver_version": "580.178.04",
+  "cuda_driver_version": "13.0",
+  "rc_gpc_vf_offset": 0,
+  "nvml_gpc_vf_offset": 0,
+  "rc_mem_vf_offset": 3,
+  "nvml_mem_vf_offset": null
+}
