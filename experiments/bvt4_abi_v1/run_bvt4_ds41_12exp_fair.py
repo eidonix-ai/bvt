@@ -201,23 +201,28 @@ def main():
 
         if arm == "PAIR8K":
             # Exact PAIR8K D=16 blk_K=32 LDLQ reference!
+            # NOTE: quant_blk32_pair8k_cuda operates in raw PAIR8K E4M3 domain (rms_cb = 1 / (g_nom / 0.94) ~ 16.0),
+            # NOT unit-RMS! Must divide initial row scale by rms_cb (fixed after D-Rock caught the -3.40 dB bug!).
+            from bvt33.pair8k_codec import PAIR8K_RATE_SPECS
             rid_map = {3: 0, 4: 1, 5: 3, 6: 5, 8: 7}
             rid = rid_map[ks]
+            rms_cb = 1.0 / (PAIR8K_RATE_SPECS[rid].g_nom / 0.94)
+            s_p8 = (s / rms_cb).clamp_min(1e-6)
             for _ in range(scale_iters):
                 W_work = W_h.clone()
                 for b in range(n_blk):
                     c0, c1 = b * 32, (b + 1) * 32
                     d = torch.diagonal(U[c0:c1, c0:c1]).clamp_min(1e-6)
                     h_k = (1.0 / (d * d)).contiguous()
-                    q_b, _ = quant_blk32_pair8k_cuda((W_work[:, c0:c1] / s[:, None]).contiguous(), h_k, rid)
-                    Q_blk = q_b * s[:, None]
+                    q_b, _ = quant_blk32_pair8k_cuda((W_work[:, c0:c1] / s_p8[:, None]).contiguous(), h_k, rid, return_v_steps=False, top_k_fallback=8)
+                    Q_blk = q_b * s_p8[:, None]
                     Q_full[:, c0:c1] = Q_blk
                     if b + 1 < n_blk:
                         err = W_work[:, c0:c1] - Q_blk
                         err_u = torch.linalg.solve_triangular(U[c0:c1, c0:c1].t(), err.t(), upper=False).t()
                         W_work[:, c1:] -= err_u @ U[c0:c1, c1:]
                 QH = Q_full @ Hr
-                s = s * ((W_h * QH).sum(dim=1) / (Q_full * QH).sum(dim=1).clamp_min(1e-12)).clamp(0.5, 2.0)
+                s_p8 = s_p8 * ((W_h * QH).sum(dim=1) / (Q_full * QH).sum(dim=1).clamp_min(1e-12)).clamp(0.5, 2.0)
         else:
             for _ in range(scale_iters):
                 W_work = W_h.clone()

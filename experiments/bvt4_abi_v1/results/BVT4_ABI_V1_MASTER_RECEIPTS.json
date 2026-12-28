@@ -2619,5 +2619,20 @@
         "delta_db": 0.557
       }
     }
+  },
+  "ds41_12exp_pair8k_erratum": {
+    "bug": "f5e8056 passed unit-RMS targets into quant_blk32_pair8k_cuda without dividing row_scale by PAIR8K rms_cb=1/(g_nom/0.94) (~16x), causing a -3.40 dB artifact ONLY in the PAIR8K column (HYB-E4M3, 1MAD-E4M3, and Vernier internally scale by lut_rms and are 100% unaffected).",
+    "verified_true_pair8k_12exp_same_experts_from_results_ds41": {
+      "R200": 10.349,
+      "R250": 13.3,
+      "R300": 16.27,
+      "R400": 21.89
+    },
+    "true_hyb8k_d2_vs_pair8k_delta_db": {
+      "R200": 0.306,
+      "R250": 0.245,
+      "R300": 0.295,
+      "R400": 0.319
+    }
   }
 }
