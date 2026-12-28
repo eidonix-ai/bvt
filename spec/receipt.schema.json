@@ -36,7 +36,15 @@
         "revision": { "type": "string" },
         "bpw_resident": { "type": "number" },
         "calibration_dataset": { "type": "string" },
-        "calibration_commit": { "type": "string" }
+        "calibration_commit": { "type": "string" },
+        "qad_stage": {
+          "type": "string",
+          "enum": ["ptq_step0", "qad_v22_discrete", "qad_continuous_opd"]
+        },
+        "teacher_engine": {
+          "type": "string",
+          "enum": ["same_engine_bf16", "b200_ref", "native_tp4"]
+        }
       }
     },
     "codec": {
@@ -76,6 +84,8 @@
         "cuda": { "type": "string" },
         "clocks_mem_max_mhz": { "type": "integer" },
         "clocks_mem_active_mhz": { "type": "integer" },
+        "nvml_mem_vf_offset": { "type": "integer" },
+        "nvml_gpc_vf_offset": { "type": "integer" },
         "power_limit_w": { "type": "number" },
         "power_default_limit_w": { "type": "number" },
         "zero_offset_verified": { "type": "boolean" },
@@ -97,9 +107,41 @@
     "metrics": {
       "type": "object",
       "properties": {
-        "quality": { "type": "object" },
+        "quality": {
+          "type": "object",
+          "properties": {
+            "decoding": {
+              "type": "object",
+              "description": "Pinned per-model-family decoding settings logged verbatim for reasoning evals.",
+              "properties": {
+                "temperature": { "type": "number" },
+                "top_p": { "type": "number" },
+                "top_k": { "type": ["integer", "null"] },
+                "max_new_tokens": { "type": "integer" },
+                "reasoning_effort": { "type": ["string", "null"] },
+                "seed": { "type": ["integer", "null"] }
+              }
+            }
+          }
+        },
         "silicon": { "type": "object" },
-        "serving": { "type": "object" },
+        "serving": {
+          "type": "object",
+          "properties": {
+            "topology": {
+              "type": "object",
+              "required": ["tp", "dcp", "mtp_depth", "concurrency", "kv_cache_tokens"],
+              "properties": {
+                "tp": { "type": "integer", "minimum": 1 },
+                "dcp": { "type": "integer", "minimum": 1 },
+                "mtp_depth": { "type": "integer", "minimum": 0 },
+                "concurrency": { "type": "integer", "minimum": 1 },
+                "kv_cache_tokens": { "type": "integer", "minimum": 0 }
+              }
+            },
+            "tool_call_multiturn_errors": { "type": "integer", "minimum": 0 }
+          }
+        },
         "encode": { "type": "object" }
       }
     },
@@ -107,5 +149,67 @@
       "type": "array",
       "items": { "type": "string" }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "tier": { "const": "tier2_paper" } },
+        "required": ["tier"]
+      },
+      "then": {
+        "properties": {
+          "model": {
+            "required": ["qad_stage", "teacher_engine"]
+          },
+          "hardware": {
+            "required": ["nvml_mem_vf_offset", "nvml_gpc_vf_offset"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tier": { "const": "tier2_paper" },
+          "hardware": {
+            "properties": { "zero_offset_verified": { "const": true } },
+            "required": ["zero_offset_verified"]
+          }
+        },
+        "required": ["tier", "hardware"]
+      },
+      "then": {
+        "properties": {
+          "hardware": {
+            "properties": {
+              "nvml_mem_vf_offset": { "const": 0 },
+              "nvml_gpc_vf_offset": { "const": 0 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tier": { "const": "tier2_paper" },
+          "metrics": {
+            "required": ["serving"]
+          }
+        },
+        "required": ["tier", "metrics"]
+      },
+      "then": {
+        "properties": {
+          "metrics": {
+            "properties": {
+              "serving": {
+                "required": ["topology"]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
