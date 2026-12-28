@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/eidonix-ai/bvt/spec/receipt.schema.json",
+  "title": "BVT v4 Standardized Experiment Receipt",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "tier",
+    "timestamp_utc",
+    "model",
+    "codec",
+    "hardware",
+    "safety",
+    "metrics",
+    "artifacts"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "bvt.receipt.v1"
+    },
+    "tier": {
+      "type": "string",
+      "enum": ["tier1_dev", "tier2_paper"]
+    },
+    "timestamp_utc": {
+      "type": "string"
+    },
+    "git_commit": {
+      "type": "string"
+    },
+    "model": {
+      "type": "object",
+      "required": ["name", "bpw_resident", "calibration_dataset"],
+      "properties": {
+        "name": { "type": "string" },
+        "revision": { "type": "string" },
+        "bpw_resident": { "type": "number" },
+        "calibration_dataset": { "type": "string" },
+        "calibration_commit": { "type": "string" }
+      }
+    },
+    "codec": {
+      "type": "object",
+      "required": ["token", "tile_layout", "sign_xor_mode", "rate_ids", "rate_s_bits"],
+      "properties": {
+        "token": {
+          "type": "string",
+          "enum": ["HYB-E4M3", "1MAD-E4M3", "LUT-E4M3", "1MAD-E2M1"]
+        },
+        "tile_layout": { "type": "string" },
+        "sign_xor_mode": { "type": "string" },
+        "rate_ids": { "type": "array", "items": { "type": "integer" } },
+        "rate_s_bits": { "type": "array", "items": { "type": "integer" } },
+        "lut_plane1_sha256": { "type": ["string", "null"] },
+        "lut_plane2_sha256": { "type": ["string", "null"] },
+        "vernier_delta": { "type": ["integer", "null"] }
+      }
+    },
+    "hardware": {
+      "type": "object",
+      "required": [
+        "gpu_sku",
+        "gpu_count",
+        "driver",
+        "cuda",
+        "clocks_mem_max_mhz",
+        "clocks_mem_active_mhz",
+        "power_limit_w",
+        "zero_offset_verified",
+        "cold_l2_flush_mib"
+      ],
+      "properties": {
+        "gpu_sku": { "type": "string" },
+        "gpu_count": { "type": "integer", "minimum": 1 },
+        "driver": { "type": "string" },
+        "cuda": { "type": "string" },
+        "clocks_mem_max_mhz": { "type": "integer" },
+        "clocks_mem_active_mhz": { "type": "integer" },
+        "power_limit_w": { "type": "number" },
+        "power_default_limit_w": { "type": "number" },
+        "zero_offset_verified": { "type": "boolean" },
+        "cold_l2_flush_mib": { "type": "integer", "minimum": 0 },
+        "notes": { "type": "string" }
+      }
+    },
+    "safety": {
+      "type": "object",
+      "required": ["memcheck_errors", "max_local_bytes", "max_stl_ldl", "inhomog_row_scale_rel_err"],
+      "properties": {
+        "memcheck_errors": { "type": "integer" },
+        "max_local_bytes": { "type": "integer" },
+        "max_stl_ldl": { "type": "integer" },
+        "inhomog_row_scale_rel_err": { "type": "number" },
+        "pytest_passed": { "type": "string" }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "quality": { "type": "object" },
+        "silicon": { "type": "object" },
+        "serving": { "type": "object" },
+        "encode": { "type": "object" }
+      }
+    },
+    "artifacts": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}
