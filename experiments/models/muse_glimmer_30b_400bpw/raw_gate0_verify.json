@@ -1,0 +1,136 @@
+{
+  "schema": "bvt_v4_frozen.muse_400.gate0.v1",
+  "timestamp_utc": "2026-12-28T19:23:37Z",
+  "abi_commit": "79a056b",
+  "bench_commit": "313d22b",
+  "encoder_commit": "4989ee3",
+  "codec": {
+    "token": "HYB-E4M3",
+    "tile_layout": "hyb_n32k64",
+    "sign_xor_mode": "hash_msb_d2",
+    "rate_ids": [
+      7
+    ],
+    "rate_s_bits": [
+      11,
+      11,
+      11,
+      10,
+      9,
+      8
+    ],
+    "lut_plane1_sha256": "40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49",
+    "lut_plane2_sha256": null,
+    "vernier_delta": null
+  },
+  "nvml_telemetry": {
+    "gpu_name_nvml": "NVIDIA GB10",
+    "gpu_sku": "NVIDIA DGX Spark (GB10)",
+    "gpu_count": 1,
+    "driver": "580.178.04",
+    "cuda_driver": "13.0",
+    "cuda_torch": "13.2",
+    "clocks_gr_max_mhz": 3003,
+    "clocks_mem_max_mhz": null,
+    "clocks_mem_active_mhz": null,
+    "nvml_mem_vf_offset": null,
+    "nvml_gpc_vf_offset": 0,
+    "power_limit_w": null,
+    "power_default_limit_w": null,
+    "power_draw_idle_w": 5.24,
+    "unified_lpddr5x_note": "NVIDIA DGX Spark GB10 uses unified LPDDR5X system memory; NVML returns NVMLError_NotSupported for clocks_mem_*, nvml_mem_vf_offset, and power_limit_w. nvmlDeviceGetGpcClkVfOffset=0 (verified stock 0)."
+  },
+  "lut_p1_8k_d2": {
+    "name": "P1_8K_D2",
+    "perm_name": "MUL_0xCB622CEC",
+    "n_entries": 4096,
+    "lut_bits": 12,
+    "is_d4": false,
+    "sigma": 16.0,
+    "smem_bytes": 8192,
+    "sha256": "40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49",
+    "rms": 15.998380375949774,
+    "max_val": 64.0,
+    "n_unique": 1812,
+    "n_reachable_nans": 0,
+    "sign_xor_mode": "hash_msb_d2",
+    "method": "polar_r2_gaussian_quadrant_4096_sigma16_mul_0xCB622CEC"
+  },
+  "n01_direct_16384x128_ultra_encoder": {
+    "sqnr_db": 23.1561,
+    "nmse": 0.004835,
+    "wall_ms": 460.1,
+    "direct_close_pct": 15.6,
+    "ring_cpu_diff": 0.0
+  },
+  "n01_direct_16384x128_fp32_wava": {
+    "sqnr_db": 23.1593,
+    "nmse": 0.0048314,
+    "wall_ms": 206.1,
+    "speedup_vs_ultra": 2.23,
+    "direct_close_pct": 99.3,
+    "ring_cpu_diff": 0.0
+  },
+  "n01_hyb_n32k64_1024x2048": {
+    "tensor_sha256": "818129a5419cf359947e39ab798216b196467b5ceec48dc29b19ae712d459636",
+    "sqnr_db": 23.1374,
+    "nmse": 0.0048558,
+    "wall_ms": 1307.7,
+    "direct_close_pct": 99.21,
+    "diff_cuda": 0.0,
+    "diff_cpu": 0.0,
+    "pack_circular_ring_u32_exact_match": true
+  },
+  "sm121a_live_hyb_n32k64_l00_parity": {
+    "per_projection": {
+      "L00.k_proj": {
+        "shape": [
+          256,
+          6656
+        ],
+        "real_row_scale_gemm_rel_err": 6.3e-07,
+        "inhomog_row_scale_002_250_gemm_rel_err": 9.2e-07,
+        "inhomog_row_scale_002_250_gemv_sk1_rel_err": 0.000309,
+        "inhomog_row_scale_002_250_gemv_sk4_rel_err": 0.000309
+      },
+      "L00.q_proj": {
+        "shape": [
+          4096,
+          6656
+        ],
+        "real_row_scale_gemm_rel_err": 7.6e-07,
+        "inhomog_row_scale_002_250_gemm_rel_err": 9.5e-07,
+        "inhomog_row_scale_002_250_gemv_sk1_rel_err": 0.000336,
+        "inhomog_row_scale_002_250_gemv_sk4_rel_err": 0.000336
+      },
+      "L00.o_proj": {
+        "shape": [
+          6656,
+          4096
+        ],
+        "real_row_scale_gemm_rel_err": 4e-07,
+        "inhomog_row_scale_002_250_gemm_rel_err": 7.3e-07,
+        "inhomog_row_scale_002_250_gemv_sk1_rel_err": 0.000325,
+        "inhomog_row_scale_002_250_gemv_sk4_rel_err": 0.000325
+      }
+    },
+    "max_inhomog_gemm_rel_err": 9.5e-07,
+    "max_inhomog_gemv_rel_err": 0.000336
+  },
+  "l00_verify_si2_wava2_fb8": {
+    "elapsed_s": 134.65,
+    "eta_52l_min": 116.7,
+    "mean_wnse_beta": 8.02e-05,
+    "wnses": {
+      "q_proj": 6.362e-05,
+      "k_proj": 3.93e-05,
+      "v_proj": 0.00023491,
+      "gate_attn": 5.99e-05,
+      "o_proj": 0.00011701,
+      "gate_mlp": 2.51e-06,
+      "up_mlp": 5.723e-05,
+      "down_mlp": 6.736e-05
+    },
+    "all_roundtrip_zero": true
+  }
+}

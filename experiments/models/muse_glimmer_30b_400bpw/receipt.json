@@ -1,0 +1,272 @@
+{
+  "schema_version": "bvt.receipt.v1",
+  "tier": "tier2_paper",
+  "timestamp_utc": "2026-12-28T23:32:29Z",
+  "git_commit": "e512e56",
+  "model": {
+    "name": "eidonix/Muse-Glimmer-1.5-30B-BVT-HYB-E4M3-4.00bpw",
+    "revision": "4bc2b4050e6e",
+    "bpw_resident": 4.002048,
+    "calibration_dataset": "EidoCal-PTQ v1.1.1+ (BOS-clean mix_E, 910 seqs, 1,043,476 tokens, READY_BOSFIX.json)",
+    "calibration_commit": "44214fd",
+    "qad_stage": "ptq_step0",
+    "teacher_engine": "same_engine_bf16"
+  },
+  "codec": {
+    "token": "HYB-E4M3",
+    "tile_layout": "hyb_n32k64",
+    "sign_xor_mode": "hash_msb_d2",
+    "rate_ids": [
+      7
+    ],
+    "rate_s_bits": [
+      11,
+      11,
+      11,
+      10,
+      9,
+      8
+    ],
+    "lut_plane1_sha256": "40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49",
+    "lut_plane2_sha256": null,
+    "vernier_delta": null
+  },
+  "hardware": {
+    "gpu_sku": "NVIDIA DGX Spark (GB10)",
+    "gpu_count": 1,
+    "memory_architecture": "unified_lpddr5x",
+    "driver": "580.178.04",
+    "cuda": "13.0",
+    "clocks_mem_max_mhz": null,
+    "clocks_mem_active_mhz": null,
+    "nvml_mem_vf_offset": null,
+    "nvml_gpc_vf_offset": 0,
+    "power_limit_w": null,
+    "power_default_limit_w": null,
+    "zero_offset_verified": true,
+    "cold_l2_flush_mib": 0,
+    "notes": "NVIDIA DGX Spark (GB10, sm_121a, 128 GiB unified LPDDR5X): NVML reports driver=580.178.04, cuda_driver=13.0 (PyTorch CUDA 13.2), clocks_gr_max_mhz=3003, nvmlDeviceGetGpcClkVfOffset=0 (stock), idle_power_w=5.24. Unified LPDDR5X returns NVMLError_NotSupported for clocks_mem_*, nvml_mem_vf_offset, power_limit_w, and power_default_limit_w (recorded as null under memory_architecture=unified_lpddr5x per dev/v4@e512e56). Offline PTQ & exact FP64 KLD/PPL run (no silicon throughput microbench)."
+  },
+  "safety": {
+    "memcheck_errors": 0,
+    "max_local_bytes": 0,
+    "max_stl_ldl": 0,
+    "inhomog_row_scale_rel_err": 9.5e-07
+  },
+  "metrics": {
+    "quality": {
+      "vocab_size": 202048,
+      "kl_scope": "full_vocab_fp64",
+      "no_mtp_verified": true,
+      "missing_tokens": 0,
+      "parity_ref_max_err": 0.0,
+      "allow_bf16_reduced_precision_reduction": false,
+      "lm_head_sha256": "f2d3604e9fe6d0f681bfcc95cae3d632991e3c6a5cfbe4ba596ce524bad3efdc",
+      "n01_sqnr_r400_s256": {
+        "direct_16384x128_ultra_db": 23.1561,
+        "direct_16384x128_fp32_wava_db": 23.1593,
+        "hyb_n32k64_1024x2048_db": 23.1374,
+        "tensor_sha256": "818129a5419cf359947e39ab798216b196467b5ceec48dc29b19ae712d459636",
+        "roundtrip_cuda_max_err": 0.0,
+        "roundtrip_cpu_max_err": 0.0
+      },
+      "wikitext2": {
+        "dataset": "Salesforce/wikitext",
+        "config": "wikitext-2-raw-v1",
+        "split": "test",
+        "n_chunks": 141,
+        "n_positions": 288627,
+        "chunks_sha256": "f5bda4741ed9fb2fcc577bec80469f655414904f6e1b62591536502c577a29ac",
+        "bf16_teacher_ppl_fp64": 6.560493,
+        "hw_h128_e4m3": {
+          "ppl_fp64": 6.681979,
+          "ppl_ci95_10k": [
+            6.384373,
+            7.002543
+          ],
+          "delta_ppl_vs_bf16": 0.121486,
+          "kl_pos_mean": 0.026895,
+          "kl_pos_ci95_10k": [
+            0.025964,
+            0.027955
+          ],
+          "top1_pos_pct": 93.537,
+          "tv95": 0.170812
+        },
+        "a16_diag": {
+          "ppl_fp64": 6.668459,
+          "ppl_ci95_10k": [
+            6.371376,
+            6.988141
+          ],
+          "delta_ppl_vs_bf16": 0.107966,
+          "kl_pos_mean": 0.023593,
+          "kl_pos_ci95_10k": [
+            0.022744,
+            0.024546
+          ],
+          "top1_pos_pct": 93.955,
+          "tv95": 0.159588
+        }
+      },
+      "ood15": {
+        "n_rows": 15,
+        "n_positions": 29127,
+        "hw_h128_e4m3": {
+          "kl_pos_mean": 0.037915,
+          "kl_pos_ci95_10k": [
+            0.021961,
+            0.057551
+          ],
+          "top1_pos_pct": 93.621,
+          "top1_pos_ci95_10k_pct": [
+            92.428,
+            94.81
+          ],
+          "tv95": 0.18939
+        },
+        "a16_diag": {
+          "kl_pos_mean": 0.033986,
+          "kl_pos_ci95_10k": [
+            0.019535,
+            0.051606
+          ],
+          "top1_pos_pct": 94.088,
+          "top1_pos_ci95_10k_pct": [
+            92.946,
+            95.202
+          ],
+          "tv95": 0.177843,
+          "a8_hw_delta_kl": 0.003929
+        },
+        "beta_ab_delta_kl": 0.0
+      },
+      "eval_dev_384": {
+        "n_rows": 384,
+        "n_positions": 24249,
+        "hw_h128_e4m3": {
+          "kl_pos_mean": 0.02739,
+          "kl_pos_ci95_10k": [
+            0.025451,
+            0.029382
+          ],
+          "top1_pos_pct": 95.113,
+          "top1_pos_ci95_10k_pct": [
+            94.771,
+            95.45
+          ],
+          "tv95": 0.204172
+        }
+      },
+      "eval_confirm_1152_sealed": {
+        "n_rows": 1152,
+        "n_positions": 72916,
+        "hw_h128_e4m3": {
+          "kl_pos_mean": 0.02801,
+          "kl_pos_ci95_10k": [
+            0.026785,
+            0.029326
+          ],
+          "top1_pos_pct": 94.948,
+          "top1_pos_ci95_10k_pct": [
+            94.749,
+            95.141
+          ],
+          "tv95": 0.205567,
+          "by_style": {
+            "agentic_reasoning": {
+              "n_positions": 23778,
+              "kl_pos_mean": 0.030053,
+              "top1_pos_pct": 94.83
+            },
+            "assistant": {
+              "n_positions": 24562,
+              "kl_pos_mean": 0.032088,
+              "top1_pos_pct": 94.85
+            },
+            "raw_text": {
+              "n_positions": 24576,
+              "kl_pos_mean": 0.021958,
+              "top1_pos_pct": 95.15
+            }
+          },
+          "by_domain": {
+            "code": {
+              "n_positions": 8520,
+              "kl_pos_mean": 0.017303,
+              "top1_pos_pct": 96.47
+            },
+            "general_prose": {
+              "n_positions": 9202,
+              "kl_pos_mean": 0.045266,
+              "top1_pos_pct": 92.86
+            },
+            "grounded_chat": {
+              "n_positions": 9216,
+              "kl_pos_mean": 0.02601,
+              "top1_pos_pct": 95.57
+            },
+            "legal": {
+              "n_positions": 9216,
+              "kl_pos_mean": 0.035151,
+              "top1_pos_pct": 93.7
+            },
+            "math": {
+              "n_positions": 9216,
+              "kl_pos_mean": 0.018947,
+              "top1_pos_pct": 95.55
+            },
+            "science": {
+              "n_positions": 9216,
+              "kl_pos_mean": 0.02653,
+              "top1_pos_pct": 95.03
+            },
+            "structured_tools": {
+              "n_positions": 9216,
+              "kl_pos_mean": 0.018788,
+              "top1_pos_pct": 96.5
+            },
+            "tech_docs": {
+              "n_positions": 9114,
+              "kl_pos_mean": 0.035383,
+              "top1_pos_pct": 94.01
+            }
+          }
+        }
+      }
+    },
+    "encode": {
+      "num_layers": 52,
+      "quantized_projections": 416,
+      "total_quant_params": 25163726848,
+      "code_bytes": 12581863424,
+      "row_scale_bytes": 6443008,
+      "effective_bpw": 4.002048,
+      "scale_iters": 2,
+      "wava_revs": 2,
+      "top_k_fallback": 8,
+      "beta_fold": true,
+      "encode_total_52l_s": 7123.53,
+      "encode_total_52l_hours": 1.979,
+      "encode_mean_layer_s": 136.99,
+      "mean_wnse_beta_416proj": 0.0001604,
+      "mean_direct_close_pct": 99.25,
+      "roundtrip_l00_l25_l51_max_err": 0.0,
+      "standalone_hf_shards": 6,
+      "standalone_hf_total_weight_bytes": 21814114304,
+      "preserved_bf16_tensors": 1020,
+      "bf16_eval_shards": 12,
+      "bf16_eval_total_weight_bytes": 59553253376
+    }
+  },
+  "artifacts": [
+    "receipt.json",
+    "REPORT.md",
+    "AUDIT_VERIFICATION.md",
+    "raw_wikitext2_results.json",
+    "raw_gate0_verify.json",
+    "raw_400bpw_results.json",
+    "bvt_manifest.json",
+    "memcheck_bvt4_r400.log"
+  ]
+}
