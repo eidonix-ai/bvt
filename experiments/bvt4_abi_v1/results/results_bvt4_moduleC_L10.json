@@ -10,7 +10,9 @@
             "w1_db": 11.828,
             "w2_db": 10.267,
             "e2e_db": 6.8,
-            "enc_ms": 719.9
+            "enc_ms": 719.9,
+            "stale_rms_cb_bug": true,
+            "verified_true_e2e_db": 9.904
           },
           "1MAD_333s_U4096": {
             "w1_db": 15.171,
@@ -42,7 +44,9 @@
             "w1_db": 14.734,
             "w2_db": 13.087,
             "e2e_db": 9.667,
-            "enc_ms": 1983.3
+            "enc_ms": 1983.3,
+            "stale_rms_cb_bug": true,
+            "verified_true_e2e_db": 12.83
           },
           "1MAD_333s_U4096": {
             "w1_db": 18.138,
@@ -74,7 +78,9 @@
             "w1_db": 17.679,
             "w2_db": 15.98,
             "e2e_db": 12.598,
-            "enc_ms": 2878.2
+            "enc_ms": 2878.2,
+            "stale_rms_cb_bug": true,
+            "verified_true_e2e_db": 15.784
           },
           "1MAD_333s_U4096": {
             "w1_db": 21.07,
@@ -106,7 +112,9 @@
             "w1_db": 23.643,
             "w2_db": 21.917,
             "e2e_db": 18.551,
-            "enc_ms": 1865.8
+            "enc_ms": 1865.8,
+            "stale_rms_cb_bug": true,
+            "verified_true_e2e_db": 21.399
           },
           "1MAD_333s_U4096": {
             "w1_db": 26.275,
@@ -141,10 +149,15 @@
             "e2e_db": 27.576,
             "enc_ms": 8676.4
           },
-          "1MAD_333s_VERN_ALPHA115": {
-            "w1_db": 27.837,
-            "e2e_db": 22.566,
-            "enc_ms": 9554.1
+          "1MAD_333s_VERN_OPT_S0": {
+            "best_s0_mult": "s0_1.15",
+            "e2e_db": 27.105,
+            "sweep": {
+              "s0_1.00": 25.757,
+              "s0_1.15": 27.105,
+              "s0_1.30": 26.984,
+              "s0_1.45": 26.453
+            }
           }
         },
         "V60_3p3": {
@@ -153,10 +166,15 @@
             "e2e_db": 33.376,
             "enc_ms": 13831.9
           },
-          "1MAD_333s_VERN_ALPHA115": {
-            "w1_db": 29.232,
-            "e2e_db": 23.924,
-            "enc_ms": 15367.4
+          "1MAD_333s_VERN_OPT_S0": {
+            "best_s0_mult": "s0_1.30",
+            "e2e_db": 32.804,
+            "sweep": {
+              "s0_1.00": 28.641,
+              "s0_1.15": 32.044,
+              "s0_1.30": 32.804,
+              "s0_1.45": 32.477
+            }
           }
         }
       }
@@ -170,7 +188,9 @@
             "w1_db": 11.861,
             "w2_db": 10.184,
             "e2e_db": 7.109,
-            "enc_ms": 720.5
+            "enc_ms": 720.5,
+            "stale_rms_cb_bug": true,
+            "verified_true_e2e_db": 10.214
           },
           "1MAD_333s_U4096": {
             "w1_db": 15.226,
@@ -202,7 +222,9 @@
             "w1_db": 14.787,
             "w2_db": 13.022,
             "e2e_db": 9.993,
-            "enc_ms": 1988.6
+            "enc_ms": 1988.6,
+            "stale_rms_cb_bug": true,
+            "verified_true_e2e_db": 13.13
           },
           "1MAD_333s_U4096": {
             "w1_db": 18.202,
@@ -234,7 +256,9 @@
             "w1_db": 17.736,
             "w2_db": 15.931,
             "e2e_db": 12.921,
-            "enc_ms": 2896.2
+            "enc_ms": 2896.2,
+            "stale_rms_cb_bug": true,
+            "verified_true_e2e_db": 16.103
           },
           "1MAD_333s_U4096": {
             "w1_db": 21.129,
@@ -266,7 +290,9 @@
             "w1_db": 23.707,
             "w2_db": 21.867,
             "e2e_db": 18.889,
-            "enc_ms": 1861.0
+            "enc_ms": 1861.0,
+            "stale_rms_cb_bug": true,
+            "verified_true_e2e_db": 21.715
           },
           "1MAD_333s_U4096": {
             "w1_db": 26.327,
@@ -300,11 +326,6 @@
             "w1_db": 32.739,
             "e2e_db": 27.915,
             "enc_ms": 8694.7
-          },
-          "1MAD_333s_VERN_ALPHA115": {
-            "w1_db": 27.865,
-            "e2e_db": 22.897,
-            "enc_ms": 9556.4
           }
         },
         "V60_3p3": {
@@ -312,11 +333,6 @@
             "w1_db": 38.554,
             "e2e_db": 33.72,
             "enc_ms": 13825.6
-          },
-          "1MAD_333s_VERN_ALPHA115": {
-            "w1_db": 29.248,
-            "e2e_db": 24.261,
-            "enc_ms": 15351.0
           }
         }
       }
@@ -330,7 +346,9 @@
             "w1_db": 12.45,
             "w2_db": 10.817,
             "e2e_db": 7.396,
-            "enc_ms": 720.8
+            "enc_ms": 720.8,
+            "stale_rms_cb_bug": true,
+            "verified_true_e2e_db": 10.574
           },
           "1MAD_333s_U4096": {
             "w1_db": 15.875,
@@ -362,7 +380,9 @@
             "w1_db": 15.392,
             "w2_db": 13.702,
             "e2e_db": 10.325,
-            "enc_ms": 1987.6
+            "enc_ms": 1987.6,
+            "stale_rms_cb_bug": true,
+            "verified_true_e2e_db": 13.527
           },
           "1MAD_333s_U4096": {
             "w1_db": 18.839,
@@ -394,7 +414,9 @@
             "w1_db": 18.352,
             "w2_db": 16.64,
             "e2e_db": 13.273,
-            "enc_ms": 2891.1
+            "enc_ms": 2891.1,
+            "stale_rms_cb_bug": true,
+            "verified_true_e2e_db": 16.474
           },
           "1MAD_333s_U4096": {
             "w1_db": 21.766,
@@ -426,7 +448,9 @@
             "w1_db": 24.324,
             "w2_db": 22.596,
             "e2e_db": 19.248,
-            "enc_ms": 1864.9
+            "enc_ms": 1864.9,
+            "stale_rms_cb_bug": true,
+            "verified_true_e2e_db": 22.096
           },
           "1MAD_333s_U4096": {
             "w1_db": 26.947,
@@ -465,7 +489,9 @@
             "w1_db": 11.059,
             "w2_db": 9.245,
             "e2e_db": 6.118,
-            "enc_ms": 716.4
+            "enc_ms": 716.4,
+            "stale_rms_cb_bug": true,
+            "verified_true_e2e_db": 9.297
           },
           "1MAD_333s_U4096": {
             "w1_db": 14.462,
@@ -497,7 +523,9 @@
             "w1_db": 14.004,
             "w2_db": 12.064,
             "e2e_db": 9.014,
-            "enc_ms": 1988.4
+            "enc_ms": 1988.4,
+            "stale_rms_cb_bug": true,
+            "verified_true_e2e_db": 12.212
           },
           "1MAD_333s_U4096": {
             "w1_db": 17.435,
@@ -529,7 +557,9 @@
             "w1_db": 16.959,
             "w2_db": 14.958,
             "e2e_db": 11.965,
-            "enc_ms": 2887.4
+            "enc_ms": 2887.4,
+            "stale_rms_cb_bug": true,
+            "verified_true_e2e_db": 15.168
           },
           "1MAD_333s_U4096": {
             "w1_db": 20.36,
@@ -561,7 +591,9 @@
             "w1_db": 22.939,
             "w2_db": 20.878,
             "e2e_db": 17.935,
-            "enc_ms": 1857.2
+            "enc_ms": 1857.2,
+            "stale_rms_cb_bug": true,
+            "verified_true_e2e_db": 20.779
           },
           "1MAD_333s_U4096": {
             "w1_db": 25.555,
@@ -597,7 +629,9 @@
       "mean_w1_db": 11.799,
       "mean_w2_db": 10.128,
       "mean_e2e_db": 6.856,
-      "mean_enc_ms": 719.4
+      "mean_enc_ms": 719.4,
+      "stale_rms_cb_bug": true,
+      "verified_true_mean_e2e_db": 9.997
     },
     "R200:1MAD_333s_U4096": {
       "mean_w1_db": 15.183,
@@ -627,7 +661,9 @@
       "mean_w1_db": 14.729,
       "mean_w2_db": 12.969,
       "mean_e2e_db": 9.75,
-      "mean_enc_ms": 1987.0
+      "mean_enc_ms": 1987.0,
+      "stale_rms_cb_bug": true,
+      "verified_true_mean_e2e_db": 12.925
     },
     "R250:1MAD_333s_U4096": {
       "mean_w1_db": 18.154,
@@ -657,7 +693,9 @@
       "mean_w1_db": 17.681,
       "mean_w2_db": 15.877,
       "mean_e2e_db": 12.689,
-      "mean_enc_ms": 2888.2
+      "mean_enc_ms": 2888.2,
+      "stale_rms_cb_bug": true,
+      "verified_true_mean_e2e_db": 15.882
     },
     "R300:1MAD_333s_U4096": {
       "mean_w1_db": 21.081,
@@ -687,7 +725,9 @@
       "mean_w1_db": 23.653,
       "mean_w2_db": 21.815,
       "mean_e2e_db": 18.656,
-      "mean_enc_ms": 1862.2
+      "mean_enc_ms": 1862.2,
+      "stale_rms_cb_bug": true,
+      "verified_true_mean_e2e_db": 21.497
     },
     "R400:1MAD_333s_U4096": {
       "mean_w1_db": 26.276,
@@ -718,20 +758,11 @@
       "mean_e2e_db": 27.745,
       "mean_enc_ms": 8685.5
     },
-    "VERN:V50_3p2:1MAD_333s_VERN_ALPHA115": {
-      "mean_w1_db": 27.851,
-      "mean_e2e_db": 22.731,
-      "mean_enc_ms": 9555.2
-    },
     "VERN:V60_3p3:HYB4K_D4_VERN": {
       "mean_w1_db": 38.517,
       "mean_e2e_db": 33.548,
       "mean_enc_ms": 13828.8
-    },
-    "VERN:V60_3p3:1MAD_333s_VERN_ALPHA115": {
-      "mean_w1_db": 29.24,
-      "mean_e2e_db": 24.093,
-      "mean_enc_ms": 15359.2
     }
-  }
+  },
+  "erratum_note": "Synced with verified results_bvt4_fair_1mad_vernier_sweep.json (removed sign-flipped alpha*R1 1MAD_333s_VERN_ALPHA115 rows) and annotated PAIR8K rms_cb bug with verified true values from results_ds41_L{0,10,30}.json on the exact same experts."
 }
