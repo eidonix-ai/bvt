@@ -1,0 +1,216 @@
+{
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+  "mode": "hyb_8k_d2",
+  "results": {
+    "n01": {
+      "R150": {
+        "sqnr_db": 8.568,
+        "ms": 16.3
+      },
+      "R200": {
+        "sqnr_db": 11.53,
+        "ms": 38.4
+      },
+      "R250": {
+        "sqnr_db": 14.516,
+        "ms": 75.0
+      },
+      "R300": {
+        "sqnr_db": 17.472,
+        "ms": 158.7
+      },
+      "R350": {
+        "sqnr_db": 20.334,
+        "ms": 100.6
+      },
+      "R400": {
+        "sqnr_db": 23.104,
+        "ms": 50.9
+      }
+    },
+    "sm120_parity": {
+      "R250": {
+        "gemm_max_err": 6.1e-05,
+        "gemm_rel": 1e-07,
+        "gemv_max_err": 0.177063,
+        "gemv_rel": 0.000518
+      },
+      "R300": {
+        "gemm_max_err": 6.1e-05,
+        "gemm_rel": 1e-07,
+        "gemv_max_err": 0.18367,
+        "gemv_rel": 0.00081
+      }
+    },
+    "sm120_prefill": {
+      "DS41_FC1": {
+        "R200": {
+          "M1024": {
+            "us": 148.3,
+            "tflops": 325.82
+          },
+          "M4096": {
+            "us": 514.58,
+            "tflops": 375.6
+          },
+          "M8192": {
+            "us": 953.55,
+            "tflops": 405.38
+          }
+        },
+        "R250": {
+          "M1024": {
+            "us": 153.55,
+            "tflops": 314.67
+          },
+          "M4096": {
+            "us": 540.52,
+            "tflops": 357.57
+          },
+          "M8192": {
+            "us": 1013.11,
+            "tflops": 381.54
+          }
+        },
+        "R300": {
+          "M1024": {
+            "us": 156.07,
+            "tflops": 309.6
+          },
+          "M4096": {
+            "us": 552.37,
+            "tflops": 349.9
+          },
+          "M8192": {
+            "us": 1031.41,
+            "tflops": 374.77
+          }
+        },
+        "R400": {
+          "M1024": {
+            "us": 163.29,
+            "tflops": 295.9
+          },
+          "M4096": {
+            "us": 581.21,
+            "tflops": 332.54
+          },
+          "M8192": {
+            "us": 1076.29,
+            "tflops": 359.15
+          }
+        }
+      },
+      "DS41_FC2": {
+        "R200": {
+          "M1024": {
+            "us": 68.48,
+            "tflops": 352.8
+          },
+          "M4096": {
+            "us": 238.67,
+            "tflops": 404.9
+          },
+          "M8192": {
+            "us": 478.54,
+            "tflops": 403.88
+          }
+        },
+        "R250": {
+          "M1024": {
+            "us": 70.71,
+            "tflops": 341.68
+          },
+          "M4096": {
+            "us": 248.51,
+            "tflops": 388.86
+          },
+          "M8192": {
+            "us": 498.16,
+            "tflops": 387.98
+          }
+        },
+        "R300": {
+          "M1024": {
+            "us": 70.76,
+            "tflops": 341.42
+          },
+          "M4096": {
+            "us": 246.41,
+            "tflops": 392.19
+          },
+          "M8192": {
+            "us": 495.59,
+            "tflops": 389.99
+          }
+        },
+        "R400": {
+          "M1024": {
+            "us": 75.19,
+            "tflops": 321.32
+          },
+          "M4096": {
+            "us": 264.85,
+            "tflops": 364.87
+          },
+          "M8192": {
+            "us": 566.1,
+            "tflops": 341.41
+          }
+        }
+      }
+    },
+    "sm120_decode": {
+      "R200": {
+        "us": 78.98,
+        "gb_s": 1196.7,
+        "pct_peak": 66.8
+      },
+      "R250": {
+        "us": 82.59,
+        "gb_s": 1430.2,
+        "pct_peak": 79.8
+      },
+      "R300": {
+        "us": 104.14,
+        "gb_s": 1360.7,
+        "pct_peak": 75.9
+      },
+      "R400": {
+        "us": 126.39,
+        "gb_s": 1494.5,
+        "pct_peak": 83.4
+      }
+    },
+    "sass": {
+      "_Z26coop_bm128_hyb8k_d2_kernelILi8ELi8EEvPKhS1_PKjPK6__halfPKtPfiii": {
+        "total": 3472,
+        "PRMT": 0,
+        "IMAD": 185,
+        "LDS": 96,
+        "STL_LDL": 0
+      },
+      "_Z26coop_bm128_hyb8k_d2_kernelILi6ELi10EEvPKhS1_PKjPK6__halfPKtPfiii": {
+        "total": 3488,
+        "PRMT": 0,
+        "IMAD": 188,
+        "LDS": 96,
+        "STL_LDL": 0
+      },
+      "_Z26coop_bm128_hyb8k_d2_kernelILi5ELi10EEvPKhS1_PKjPK6__halfPKtPfiii": {
+        "total": 3488,
+        "PRMT": 0,
+        "IMAD": 188,
+        "LDS": 96,
+        "STL_LDL": 0
+      },
+      "_Z26coop_bm128_hyb8k_d2_kernelILi4ELi10EEvPKhS1_PKjPK6__halfPKtPfiii": {
+        "total": 3440,
+        "PRMT": 0,
+        "IMAD": 186,
+        "LDS": 96,
+        "STL_LDL": 0
+      }
+    }
+  }
+}

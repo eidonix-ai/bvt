@@ -1,0 +1,55 @@
+{
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+  "results": {
+    "L0_e83": {
+      "PAIR8K_D16": {
+        "step0_db": 17.363,
+        "step60_db": 16.055,
+        "best_val_db": 17.576,
+        "qad_gain_db": 0.213,
+        "dirty_pct_per_reenc": 0.74,
+        "mean_reenc_ms": 7.4
+      },
+      "HYB4K_D32": {
+        "step0_db": 17.274,
+        "step60_db": 15.537,
+        "best_val_db": 17.537,
+        "qad_gain_db": 0.263,
+        "dirty_pct_per_reenc": 1.01,
+        "mean_reenc_ms": 39.5
+      },
+      "HYB4K_D64_1x128": {
+        "step0_db": 16.792,
+        "step60_db": 14.585,
+        "best_val_db": 17.043,
+        "qad_gain_db": 0.252,
+        "dirty_pct_per_reenc": 1.53,
+        "mean_reenc_ms": 33.6
+      },
+      "HYB4K_D64_4x32": {
+        "step0_db": 17.611,
+        "step60_db": 15.697,
+        "best_val_db": 17.896,
+        "qad_gain_db": 0.284,
+        "dirty_pct_per_reenc": 0.79,
+        "mean_reenc_ms": 18.0
+      },
+      "HYB8K_D2_4x32": {
+        "step0_db": 17.58,
+        "step60_db": 15.735,
+        "best_val_db": 17.875,
+        "qad_gain_db": 0.295,
+        "dirty_pct_per_reenc": 0.81,
+        "mean_reenc_ms": 16.6
+      },
+      "1MAD_U4096_4x32": {
+        "step0_db": 17.544,
+        "step60_db": 15.503,
+        "best_val_db": 17.857,
+        "qad_gain_db": 0.313,
+        "dirty_pct_per_reenc": 0.79,
+        "mean_reenc_ms": 44.9
+      }
+    }
+  }
+}

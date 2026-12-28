@@ -1,0 +1,426 @@
+{
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+  "mode": "qad_cascade",
+  "results": {
+    "R200": {
+      "PAIR8K_D16_S256": {
+        "sqnr_db": 11.207,
+        "col0_flip_prob": 0.242,
+        "cascade_other_weights_mean": 6.73,
+        "cascade_when_col0_flips": 27.17,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 3.04,
+            "v_flip_pct": 2.98,
+            "grad_cos": 0.0208
+          },
+          "eps0.01": {
+            "w_flip_pct": 14.38,
+            "v_flip_pct": 14.11,
+            "grad_cos": 0.0617
+          },
+          "eps0.03": {
+            "w_flip_pct": 33.9,
+            "v_flip_pct": 33.16,
+            "grad_cos": 0.1186
+          }
+        }
+      },
+      "HYB_4K_D32_S1024": {
+        "sqnr_db": 11.466,
+        "col0_flip_prob": 0.224,
+        "cascade_other_weights_mean": 11.71,
+        "cascade_when_col0_flips": 49.88,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 3.82,
+            "v_flip_pct": 3.74,
+            "grad_cos": 0.0251
+          },
+          "eps0.01": {
+            "w_flip_pct": 16.64,
+            "v_flip_pct": 16.23,
+            "grad_cos": 0.0589
+          },
+          "eps0.03": {
+            "w_flip_pct": 38.63,
+            "v_flip_pct": 37.73,
+            "grad_cos": 0.1109
+          }
+        }
+      },
+      "HYB_4K_D64_S1024": {
+        "sqnr_db": 11.532,
+        "col0_flip_prob": 0.203,
+        "cascade_other_weights_mean": 17.29,
+        "cascade_when_col0_flips": 82.75,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 4.09,
+            "v_flip_pct": 3.95,
+            "grad_cos": 0.0263
+          },
+          "eps0.01": {
+            "w_flip_pct": 18.73,
+            "v_flip_pct": 18.25,
+            "grad_cos": 0.062
+          },
+          "eps0.03": {
+            "w_flip_pct": 41.18,
+            "v_flip_pct": 40.01,
+            "grad_cos": 0.1136
+          }
+        }
+      },
+      "HYB_4K_D64_BeamU512": {
+        "sqnr_db": 11.516,
+        "col0_flip_prob": 0.219,
+        "cascade_other_weights_mean": 19.46,
+        "cascade_when_col0_flips": 85.06,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 4.93,
+            "v_flip_pct": 4.78,
+            "grad_cos": 0.0201
+          },
+          "eps0.01": {
+            "w_flip_pct": 20.39,
+            "v_flip_pct": 19.83,
+            "grad_cos": 0.0582
+          },
+          "eps0.03": {
+            "w_flip_pct": 43.59,
+            "v_flip_pct": 42.37,
+            "grad_cos": 0.11
+          }
+        }
+      },
+      "HYB_4K_D64_BeamU256": {
+        "sqnr_db": 11.403,
+        "col0_flip_prob": 0.277,
+        "cascade_other_weights_mean": 27.17,
+        "cascade_when_col0_flips": 89.65,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 7.88,
+            "v_flip_pct": 7.7,
+            "grad_cos": 0.0162
+          },
+          "eps0.01": {
+            "w_flip_pct": 25.41,
+            "v_flip_pct": 24.91,
+            "grad_cos": 0.0481
+          },
+          "eps0.03": {
+            "w_flip_pct": 49.58,
+            "v_flip_pct": 48.58,
+            "grad_cos": 0.1012
+          }
+        }
+      },
+      "1MAD_D64_U4096": {
+        "sqnr_db": 11.549,
+        "col0_flip_prob": 0.231,
+        "cascade_other_weights_mean": 22.76,
+        "cascade_when_col0_flips": 95.18,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 5.72,
+            "v_flip_pct": 5.69,
+            "grad_cos": 0.0174
+          },
+          "eps0.01": {
+            "w_flip_pct": 23.61,
+            "v_flip_pct": 23.43,
+            "grad_cos": 0.0534
+          },
+          "eps0.03": {
+            "w_flip_pct": 50.07,
+            "v_flip_pct": 49.59,
+            "grad_cos": 0.1033
+          }
+        }
+      }
+    },
+    "R250": {
+      "PAIR8K_D16_S256": {
+        "sqnr_db": 14.177,
+        "col0_flip_prob": 0.317,
+        "cascade_other_weights_mean": 8.45,
+        "cascade_when_col0_flips": 25.57,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 4.21,
+            "v_flip_pct": 4.42,
+            "grad_cos": 0.029
+          },
+          "eps0.01": {
+            "w_flip_pct": 18.96,
+            "v_flip_pct": 20.0,
+            "grad_cos": 0.0741
+          },
+          "eps0.03": {
+            "w_flip_pct": 41.74,
+            "v_flip_pct": 44.15,
+            "grad_cos": 0.1497
+          }
+        }
+      },
+      "HYB_4K_D32_S1024": {
+        "sqnr_db": 14.433,
+        "col0_flip_prob": 0.31,
+        "cascade_other_weights_mean": 15.7,
+        "cascade_when_col0_flips": 48.02,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 5.55,
+            "v_flip_pct": 5.82,
+            "grad_cos": 0.0283
+          },
+          "eps0.01": {
+            "w_flip_pct": 22.41,
+            "v_flip_pct": 23.32,
+            "grad_cos": 0.0731
+          },
+          "eps0.03": {
+            "w_flip_pct": 47.46,
+            "v_flip_pct": 49.54,
+            "grad_cos": 0.147
+          }
+        }
+      },
+      "HYB_4K_D64_S1024": {
+        "sqnr_db": 14.5,
+        "col0_flip_prob": 0.285,
+        "cascade_other_weights_mean": 21.35,
+        "cascade_when_col0_flips": 74.2,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 5.1,
+            "v_flip_pct": 5.27,
+            "grad_cos": 0.0307
+          },
+          "eps0.01": {
+            "w_flip_pct": 21.46,
+            "v_flip_pct": 22.17,
+            "grad_cos": 0.0729
+          },
+          "eps0.03": {
+            "w_flip_pct": 48.9,
+            "v_flip_pct": 50.67,
+            "grad_cos": 0.1466
+          }
+        }
+      },
+      "HYB_4K_D64_BeamU512": {
+        "sqnr_db": 14.476,
+        "col0_flip_prob": 0.3,
+        "cascade_other_weights_mean": 24.14,
+        "cascade_when_col0_flips": 77.27,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 5.75,
+            "v_flip_pct": 5.95,
+            "grad_cos": 0.0269
+          },
+          "eps0.01": {
+            "w_flip_pct": 23.49,
+            "v_flip_pct": 24.33,
+            "grad_cos": 0.0688
+          },
+          "eps0.03": {
+            "w_flip_pct": 51.41,
+            "v_flip_pct": 53.38,
+            "grad_cos": 0.1428
+          }
+        }
+      },
+      "HYB_4K_D64_BeamU256": {
+        "sqnr_db": 14.357,
+        "col0_flip_prob": 0.343,
+        "cascade_other_weights_mean": 32.34,
+        "cascade_when_col0_flips": 84.69,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 10.26,
+            "v_flip_pct": 10.7,
+            "grad_cos": 0.0171
+          },
+          "eps0.01": {
+            "w_flip_pct": 30.82,
+            "v_flip_pct": 32.05,
+            "grad_cos": 0.055
+          },
+          "eps0.03": {
+            "w_flip_pct": 57.04,
+            "v_flip_pct": 59.46,
+            "grad_cos": 0.1304
+          }
+        }
+      },
+      "1MAD_D64_U4096": {
+        "sqnr_db": 14.465,
+        "col0_flip_prob": 0.306,
+        "cascade_other_weights_mean": 27.43,
+        "cascade_when_col0_flips": 86.38,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 6.41,
+            "v_flip_pct": 6.84,
+            "grad_cos": 0.0274
+          },
+          "eps0.01": {
+            "w_flip_pct": 27.18,
+            "v_flip_pct": 28.97,
+            "grad_cos": 0.0684
+          },
+          "eps0.03": {
+            "w_flip_pct": 55.71,
+            "v_flip_pct": 59.59,
+            "grad_cos": 0.1383
+          }
+        }
+      }
+    },
+    "R300": {
+      "PAIR8K_D16_S256": {
+        "sqnr_db": 17.164,
+        "col0_flip_prob": 0.403,
+        "cascade_other_weights_mean": 10.45,
+        "cascade_when_col0_flips": 24.67,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 5.96,
+            "v_flip_pct": 6.68,
+            "grad_cos": 0.0334
+          },
+          "eps0.01": {
+            "w_flip_pct": 23.46,
+            "v_flip_pct": 26.28,
+            "grad_cos": 0.0912
+          },
+          "eps0.03": {
+            "w_flip_pct": 49.35,
+            "v_flip_pct": 55.4,
+            "grad_cos": 0.1905
+          }
+        }
+      },
+      "HYB_4K_D32_S1024": {
+        "sqnr_db": 17.412,
+        "col0_flip_prob": 0.389,
+        "cascade_other_weights_mean": 17.87,
+        "cascade_when_col0_flips": 44.38,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 7.12,
+            "v_flip_pct": 7.96,
+            "grad_cos": 0.0344
+          },
+          "eps0.01": {
+            "w_flip_pct": 26.74,
+            "v_flip_pct": 29.96,
+            "grad_cos": 0.0901
+          },
+          "eps0.03": {
+            "w_flip_pct": 54.79,
+            "v_flip_pct": 61.41,
+            "grad_cos": 0.1868
+          }
+        }
+      },
+      "HYB_4K_D64_S1024": {
+        "sqnr_db": 17.474,
+        "col0_flip_prob": 0.367,
+        "cascade_other_weights_mean": 26.95,
+        "cascade_when_col0_flips": 72.31,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 6.83,
+            "v_flip_pct": 7.6,
+            "grad_cos": 0.0391
+          },
+          "eps0.01": {
+            "w_flip_pct": 27.09,
+            "v_flip_pct": 30.26,
+            "grad_cos": 0.0926
+          },
+          "eps0.03": {
+            "w_flip_pct": 56.44,
+            "v_flip_pct": 63.31,
+            "grad_cos": 0.1877
+          }
+        }
+      },
+      "HYB_4K_D64_BeamU512": {
+        "sqnr_db": 17.448,
+        "col0_flip_prob": 0.374,
+        "cascade_other_weights_mean": 29.32,
+        "cascade_when_col0_flips": 74.42,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 8.8,
+            "v_flip_pct": 9.78,
+            "grad_cos": 0.0373
+          },
+          "eps0.01": {
+            "w_flip_pct": 29.37,
+            "v_flip_pct": 32.81,
+            "grad_cos": 0.0891
+          },
+          "eps0.03": {
+            "w_flip_pct": 57.89,
+            "v_flip_pct": 64.95,
+            "grad_cos": 0.1856
+          }
+        }
+      },
+      "HYB_4K_D64_BeamU256": {
+        "sqnr_db": 17.331,
+        "col0_flip_prob": 0.421,
+        "cascade_other_weights_mean": 36.09,
+        "cascade_when_col0_flips": 77.82,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 10.71,
+            "v_flip_pct": 11.97,
+            "grad_cos": 0.0258
+          },
+          "eps0.01": {
+            "w_flip_pct": 35.85,
+            "v_flip_pct": 40.19,
+            "grad_cos": 0.0759
+          },
+          "eps0.03": {
+            "w_flip_pct": 62.51,
+            "v_flip_pct": 70.38,
+            "grad_cos": 0.1761
+          }
+        }
+      },
+      "1MAD_D64_U4096": {
+        "sqnr_db": 17.348,
+        "col0_flip_prob": 0.382,
+        "cascade_other_weights_mean": 31.67,
+        "cascade_when_col0_flips": 79.37,
+        "nudges": {
+          "eps0.002": {
+            "w_flip_pct": 8.15,
+            "v_flip_pct": 9.25,
+            "grad_cos": 0.0324
+          },
+          "eps0.01": {
+            "w_flip_pct": 31.65,
+            "v_flip_pct": 36.06,
+            "grad_cos": 0.0854
+          },
+          "eps0.03": {
+            "w_flip_pct": 62.1,
+            "v_flip_pct": 71.18,
+            "grad_cos": 0.1823
+          }
+        }
+      }
+    }
+  }
+}

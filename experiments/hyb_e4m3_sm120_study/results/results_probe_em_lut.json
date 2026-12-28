@@ -1,0 +1,84 @@
+{
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+  "mode": "em_lut",
+  "results": {
+    "sigma_tail_sweep_R200": {
+      "sig2.2_tp0.8": 11.573,
+      "sig2.2_tp0.9": 11.575,
+      "sig2.2_tp1.0": 11.576,
+      "sig2.2_tp1.15": 11.573,
+      "sig8.0_tp0.8": 11.575,
+      "sig8.0_tp0.9": 11.574,
+      "sig8.0_tp1.0": 11.574,
+      "sig8.0_tp1.15": 11.573,
+      "sig16.0_tp0.8": 11.575,
+      "sig16.0_tp0.9": 11.574,
+      "sig16.0_tp1.0": 11.574,
+      "sig16.0_tp1.15": 11.573,
+      "sig32.0_tp0.8": 11.575,
+      "sig32.0_tp0.9": 11.574,
+      "sig32.0_tp1.0": 11.574,
+      "sig32.0_tp1.15": 11.573
+    },
+    "per_rate_em_refit": {
+      "R150": {
+        "init_db": 8.601,
+        "em_refit_db": 8.606,
+        "em_gain_db": 0.004,
+        "vs_1mad_u4096_db": null
+      },
+      "R200": {
+        "init_db": 11.574,
+        "em_refit_db": 11.576,
+        "em_gain_db": 0.003,
+        "vs_1mad_u4096_db": -0.013
+      },
+      "R250": {
+        "init_db": 14.541,
+        "em_refit_db": 14.543,
+        "em_gain_db": 0.002,
+        "vs_1mad_u4096_db": 0.038
+      },
+      "R300": {
+        "init_db": 17.517,
+        "em_refit_db": 17.519,
+        "em_gain_db": 0.002,
+        "vs_1mad_u4096_db": 0.119
+      },
+      "R350": {
+        "init_db": 20.358,
+        "em_refit_db": 20.363,
+        "em_gain_db": 0.005,
+        "vs_1mad_u4096_db": 0.177
+      },
+      "R400": {
+        "init_db": 23.15,
+        "em_refit_db": 23.162,
+        "em_gain_db": 0.013,
+        "vs_1mad_u4096_db": 0.368
+      }
+    },
+    "1mad_u4096_eval": {
+      "R200": {
+        "sqnr_db": 11.589,
+        "ms": 64.4
+      },
+      "R250": {
+        "sqnr_db": 14.505,
+        "ms": 146.9
+      },
+      "R300": {
+        "sqnr_db": 17.4,
+        "ms": 278.8
+      },
+      "R350": {
+        "sqnr_db": 20.186,
+        "ms": 609.5
+      },
+      "R400": {
+        "sqnr_db": 22.794,
+        "ms": 1187.3
+      }
+    }
+  }
+}
