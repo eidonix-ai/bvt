@@ -80,14 +80,18 @@
       "properties": {
         "gpu_sku": { "type": "string" },
         "gpu_count": { "type": "integer", "minimum": 1 },
+        "memory_architecture": {
+          "type": "string",
+          "enum": ["discrete_vram", "unified_lpddr5x"]
+        },
         "driver": { "type": "string" },
         "cuda": { "type": "string" },
-        "clocks_mem_max_mhz": { "type": "integer" },
-        "clocks_mem_active_mhz": { "type": "integer" },
-        "nvml_mem_vf_offset": { "type": "integer" },
+        "clocks_mem_max_mhz": { "type": ["integer", "null"] },
+        "clocks_mem_active_mhz": { "type": ["integer", "null"] },
+        "nvml_mem_vf_offset": { "type": ["integer", "null"] },
         "nvml_gpc_vf_offset": { "type": "integer" },
-        "power_limit_w": { "type": "number" },
-        "power_default_limit_w": { "type": "number" },
+        "power_limit_w": { "type": ["number", "null"] },
+        "power_default_limit_w": { "type": ["number", "null"] },
         "zero_offset_verified": { "type": "boolean" },
         "cold_l2_flush_mib": { "type": "integer", "minimum": 0 },
         "notes": { "type": "string" }
@@ -182,8 +186,35 @@
         "properties": {
           "hardware": {
             "properties": {
-              "nvml_mem_vf_offset": { "const": 0 },
               "nvml_gpc_vf_offset": { "const": 0 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tier": { "const": "tier2_paper" },
+          "hardware": {
+            "properties": { "zero_offset_verified": { "const": true } },
+            "required": ["zero_offset_verified"],
+            "not": {
+              "properties": { "memory_architecture": { "const": "unified_lpddr5x" } },
+              "required": ["memory_architecture"]
+            }
+          }
+        },
+        "required": ["tier", "hardware"]
+      },
+      "then": {
+        "properties": {
+          "hardware": {
+            "properties": {
+              "clocks_mem_max_mhz": { "type": "integer" },
+              "clocks_mem_active_mhz": { "type": "integer" },
+              "nvml_mem_vf_offset": { "const": 0 },
+              "power_limit_w": { "type": "number" }
             }
           }
         }
