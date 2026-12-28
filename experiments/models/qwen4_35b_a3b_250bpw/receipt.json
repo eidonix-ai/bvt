@@ -215,19 +215,6 @@
         }
       },
       "paired_bootstrap_10k": {
-        "wikitext2_vs_lut_e4m3_pair8k": {
-          "n_rows": 145,
-          "n_pos": 296815,
-          "mean_kl_a": 0.228699,
-          "mean_kl_b": 0.239414,
-          "delta_a_minus_b": -0.010715,
-          "rel_delta_pct": -4.48,
-          "ci95_delta": [
-            -0.012922,
-            -0.008538
-          ],
-          "prob_a_better": 1.0
-        },
         "wikitext2_vs_hyb4k_d4_d32": {
           "n_rows": 145,
           "n_pos": 296815,
@@ -241,19 +228,6 @@
           ],
           "prob_a_better": 0.6036
         },
-        "ood15_vs_lut_e4m3_pair8k": {
-          "n_rows": 15,
-          "n_pos": 30530,
-          "mean_kl_a": 0.14307,
-          "mean_kl_b": 0.153377,
-          "delta_a_minus_b": -0.010307,
-          "rel_delta_pct": -6.72,
-          "ci95_delta": [
-            -0.015592,
-            -0.005535
-          ],
-          "prob_a_better": 1.0
-        },
         "ood15_vs_hyb4k_d4_d32": {
           "n_rows": 15,
           "n_pos": 30530,
@@ -266,62 +240,6 @@
             0.002117
           ],
           "prob_a_better": 0.7973
-        },
-        "eval_dev_384_vs_lut_e4m3_pair8k": {
-          "all_tokens": {
-            "n_rows": 321,
-            "n_pos": 332939,
-            "mean_kl_a": 0.195763,
-            "mean_kl_b": 0.206051,
-            "delta_a_minus_b": -0.010287,
-            "rel_delta_pct": -4.99,
-            "ci95_delta": [
-              -0.012676,
-              -0.007943
-            ],
-            "prob_a_better": 1.0
-          },
-          "completion_tokens": {
-            "n_rows": 321,
-            "n_pos": 281806,
-            "mean_kl_a": 0.133134,
-            "mean_kl_b": 0.140092,
-            "delta_a_minus_b": -0.006958,
-            "rel_delta_pct": -4.97,
-            "ci95_delta": [
-              -0.008641,
-              -0.005262
-            ],
-            "prob_a_better": 1.0
-          }
-        },
-        "eval_dev_384_vs_1mad_e4m3_npk2": {
-          "all_tokens": {
-            "n_rows": 321,
-            "n_pos": 332939,
-            "mean_kl_a": 0.195763,
-            "mean_kl_b": 0.196201,
-            "delta_a_minus_b": -0.000438,
-            "rel_delta_pct": -0.22,
-            "ci95_delta": [
-              -0.002573,
-              0.001709
-            ],
-            "prob_a_better": 0.6564
-          },
-          "completion_tokens": {
-            "n_rows": 321,
-            "n_pos": 281806,
-            "mean_kl_a": 0.133134,
-            "mean_kl_b": 0.132093,
-            "delta_a_minus_b": 0.001041,
-            "rel_delta_pct": 0.79,
-            "ci95_delta": [
-              -0.000684,
-              0.002818
-            ],
-            "prob_a_better": 0.119
-          }
         },
         "eval_dev_384_vs_hyb4k_d4_d32": {
           "all_tokens": {
@@ -351,7 +269,89 @@
             "prob_a_better": 0.9996
           }
         },
-        "eval_dev_384_vs_a1_d32": {
+        "wikitext2_vs_lut_e4m3": {
+          "n_rows": 145,
+          "n_pos": 296815,
+          "mean_kl_a": 0.228699,
+          "mean_kl_b": 0.239414,
+          "delta_a_minus_b": -0.010715,
+          "rel_delta_pct": -4.48,
+          "ci95_delta": [
+            -0.012922,
+            -0.008538
+          ],
+          "prob_a_better": 1.0
+        },
+        "ood15_vs_lut_e4m3": {
+          "n_rows": 15,
+          "n_pos": 30530,
+          "mean_kl_a": 0.14307,
+          "mean_kl_b": 0.153377,
+          "delta_a_minus_b": -0.010307,
+          "rel_delta_pct": -6.72,
+          "ci95_delta": [
+            -0.015592,
+            -0.005535
+          ],
+          "prob_a_better": 1.0
+        },
+        "eval_dev_384_vs_lut_e4m3": {
+          "all_tokens": {
+            "n_rows": 321,
+            "n_pos": 332939,
+            "mean_kl_a": 0.195763,
+            "mean_kl_b": 0.206051,
+            "delta_a_minus_b": -0.010287,
+            "rel_delta_pct": -4.99,
+            "ci95_delta": [
+              -0.012676,
+              -0.007943
+            ],
+            "prob_a_better": 1.0
+          },
+          "completion_tokens": {
+            "n_rows": 321,
+            "n_pos": 281806,
+            "mean_kl_a": 0.133134,
+            "mean_kl_b": 0.140092,
+            "delta_a_minus_b": -0.006958,
+            "rel_delta_pct": -4.97,
+            "ci95_delta": [
+              -0.008641,
+              -0.005262
+            ],
+            "prob_a_better": 1.0
+          }
+        },
+        "eval_dev_384_vs_1mad_e4m3": {
+          "all_tokens": {
+            "n_rows": 321,
+            "n_pos": 332939,
+            "mean_kl_a": 0.195763,
+            "mean_kl_b": 0.196201,
+            "delta_a_minus_b": -0.000438,
+            "rel_delta_pct": -0.22,
+            "ci95_delta": [
+              -0.002573,
+              0.001709
+            ],
+            "prob_a_better": 0.6564
+          },
+          "completion_tokens": {
+            "n_rows": 321,
+            "n_pos": 281806,
+            "mean_kl_a": 0.133134,
+            "mean_kl_b": 0.132093,
+            "delta_a_minus_b": 0.001041,
+            "rel_delta_pct": 0.79,
+            "ci95_delta": [
+              -0.000684,
+              0.002818
+            ],
+            "prob_a_better": 0.119
+          }
+        },
+        "eval_dev_384_vs_hyb_d32_legacy": {
           "all_tokens": {
             "n_rows": 321,
             "n_pos": 332939,
@@ -394,7 +394,7 @@
           "e2e_nse": 0.036514,
           "e2e_sqnr_db": 14.3753,
           "vs_prefix_resonant_rel_pct": -0.86,
-          "vs_lut_e4m3_pair8k_rel_pct": -9.61
+          "vs_lut_e4m3_rel_pct": -9.61
         },
         "at_245bpw": {
           "w1_hsqnr_db": 19.8055,
@@ -403,7 +403,7 @@
           "e2e_sqnr_db": 14.1107,
           "vs_prefix_resonant_rel_pct": -1.32,
           "vs_1mad_e4m3_rel_pct": -0.78,
-          "vs_lut_e4m3_pair8k_rel_pct": -9.66
+          "vs_lut_e4m3_rel_pct": -9.66
         }
       }
     },
@@ -530,8 +530,9 @@
     "receipt.json",
     "REPORT.md",
     "AUDIT_VERIFICATION.md",
-    "raw_40L_kld_results.json",
-    "raw_gate0_results.json",
+    "raw_bvt4_40L_kld_results.json",
+    "raw_gate0_bvt4_results.json",
+    "bvt_manifest.json",
     "nvml_telemetry.json",
     "memcheck_probe.log"
   ]

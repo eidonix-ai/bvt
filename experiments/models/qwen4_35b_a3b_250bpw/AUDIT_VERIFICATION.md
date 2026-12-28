@@ -1,42 +1,37 @@
-# Independent Read-Only Adversarial Audit — `Qwen4-35B-A3B-BVT-HYB-E4M3-2.50bpw`
+# Independent Adversarial Audit — `Qwen4-35B-A3B-BVT-HYB-E4M3-2.50bpw`
 
-**Audit Date:** December 28, 2026  
-**Target Package:** `experiments/models/qwen4_35b_a3b_250bpw/`  
-**Spec Reference:** `eidonix-ai/bvt@dev/v4` (`e512e56`: `spec/BVT_V4_ABI.md`, `spec/BENCHMARK_STANDARD.md`, `spec/NAMING_STANDARD.md`, `spec/receipt.schema.json`)  
+**Audit Date:** December 28, 2026 (`23:08 UTC`)  
+**Target Directory:** `experiments/models/qwen4_35b_a3b_250bpw/`  
+**Schema Spec:** `spec/receipt.schema.json` (`e512e56`, JSON Schema Draft 2020-12)  
 **Verdict:** **PASS**
 
 ---
 
-## 1. Cryptographic Integrity & Schema Compliance
+## 1. Raw Artifact & Checksum Integrity
 
-- **Archive Checksums:** Verified `21/21 OK` on upstream source archive prior to sanitizing public package; regenerated and verified `SHA256SUMS.txt` over all 7 public artifacts (`receipt.json`, `REPORT.md`, `AUDIT_VERIFICATION.md`, `raw_40L_kld_results.json`, `raw_gate0_results.json`, `nvml_telemetry.json`, `memcheck_probe.log`).
-- **JSON Schema (`Draft202012Validator`):** `receipt.json` passes `spec/receipt.schema.json` (`e512e56`) with `0` errors under `tier: "tier2_paper"`, `model.qad_stage: "ptq_step0"`, `model.teacher_engine: "same_engine_bf16"`, and `hardware.memory_architecture: "unified_lpddr5x"`.
-- **Canonical ABI & LUT Verification:**
-  - `codec.token = "HYB-E4M3"`, `tile_layout = "hyb_n32k64"`, `sign_xor_mode = "hash_msb_d2"`, `rate_ids = [0, 1, 3, 5, 6, 7]`, `rate_s_bits = [11, 11, 10, 10, 9, 8]` (Fast PTQ default, `L <= 16`).
-  - `lut_plane1_sha256 = 40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49` (matches frozen `P1_8K_D2` canonical `MUL_0xCB622CEC` digest, `rms = 15.99838`, `n_nans = 0`).
-  - Bitrate ledger: `effective_bpw = 2.499997 <= 2.500000`, `code_bpw = 2.484326`, `total_routed_bytes = 10,066,317,312 B`, `sfb = 127` (`0 B` weight microscales), `FP16` per-row scales.
+- Source archive `SHA256SUMS.txt` verified **21/21 OK** prior to staging sanitized public files.
+- Published directory `SHA256SUMS.txt` covers all 8 files (`receipt.json`, `REPORT.md`, `AUDIT_VERIFICATION.md`, `raw_bvt4_40L_kld_results.json`, `raw_gate0_bvt4_results.json`, `bvt_manifest.json`, `nvml_telemetry.json`, `memcheck_probe.log`).
+- Canonical LUT verified fail-closed: `P1_8K_D2` (`MUL_0xCB622CEC`, `sigma=16.00`, `rms=15.99838`, `0` NaNs) `sha256 = 40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49`.
 
----
+## 2. Numerical Cross-Verification (`receipt.json` vs. Raw JSONs)
 
-## 2. Raw-JSON Numerical Cross-Check
+| Metric | `receipt.json` | Raw Source JSON | Status |
+|---|---:|---:|---|
+| Effective resident `bpw` | `2.499997` | `2.499997` (`10,066,317,312 B`) | **EXACT MATCH** |
+| 40L encode time (`s`) | `12746.48` (`212.44 min`) | `12746.48` | **EXACT MATCH** |
+| 40L max circular roundtrip error | `0.0` | `0.0` | **EXACT MATCH** |
+| 4L real-Hessian `2.50 bpw` E2E-NSE | `0.036514` (`14.3753 dB`) | `0.036514` (`-9.61%` vs `LUT-E4M3`) | **EXACT MATCH** |
+| 4L real-Hessian `2.45 bpw` E2E-NSE | `0.038809` (`14.1107 dB`) | `0.038809` (`-0.78%` vs `1MAD-E4M3`) | **EXACT MATCH** |
+| `WikiText-2` (`296,815` pos) PPL / KL / T1 | `7.704683` / `0.228699` / `81.934%` | `7.704683` / `0.228699` / `81.934%` | **EXACT MATCH** |
+| `OOD-15` Col A (`30,530` pos) KL / PPL / T1 | `0.143070` / `3.948887` / `88.778%` | `0.14307` / `3.948887` / `88.778%` | **EXACT MATCH** |
+| `panel-v1` (`12,276` pos) Live KL / T1 | `0.098024` / `89.418%` | `0.098024` / `89.418%` | **EXACT MATCH** |
+| `eval_dev_384` (`321` rows) ALL / COMPL KL | `0.195763` / `0.133134` | `0.195763` / `0.133134` | **EXACT MATCH** |
+| `sm_121a` inhomogeneous `row_scale` GEMM err | `7.0e-07` | `7e-07` (`< 1e-4`) | **EXACT MATCH** |
+| `compute-sanitizer --tool memcheck` errors | `0` | `0` (`memcheck_probe.log`) | **EXACT MATCH** |
 
-All headline figures in `receipt.json` and `REPORT.md` were independently cross-checked against `raw_40L_kld_results.json` and `raw_gate0_results.json`:
+## 3. Anti-Confounder & Hygiene Checks
 
-| Metric | Raw JSON Value | `receipt.json` Value | Match |
-|---|---:|---:|:---:|
-| Teacher `self-KL` sanity gate | `0.0` (`100.0%` T1) | `0.0` | EXACT |
-| `WikiText-2` (`145×2048 = 296,815` pos, `BF16 PPL = 7.289109`) | `PPL = 7.704683`, `KL = 0.228699`, `T1 = 81.934%` | `7.704683` / `0.228699` / `81.934%` | EXACT |
-| `OOD-15` Col A Full-Vocab (`15` docs, `30,530` pos, `BF16 PPL = 3.736885`) | `KL = 0.143070`, `PPL = 3.948887`, `T1 = 88.778%`, `TV95 = 0.374006` | `0.14307` / `3.948887` / `88.778%` / `0.374006` | EXACT |
-| `panel-v1` (`12,276` pos) | `live_kl = 0.098024`, `T1 = 89.418%` | `0.098024` / `89.418%` | EXACT |
-| Internal `eval_dev_384` (`321` rows, `332,939` all / `281,806` compl) | `ALL = 0.195763` (`87.076%`), `COMPL = 0.133134` (`89.128%`) | `0.195763` / `0.133134` | EXACT |
-| Gate 0 4L Real-Hessian (`2.50` / `2.45 bpw`) | `E2E-NSE = 0.036514` / `0.038809` | `0.036514` / `0.038809` | EXACT |
-| 40L encode wall time & roundtrip | `12,746.48 s` (`212.44 min`), `max_rt = 0.0` | `12,746.48 s`, `0.0` | EXACT |
-
----
-
-## 3. Safety, Hardware Telemetry & Anti-Confounder Disclosures
-
-1. **Safety & Memory Hygiene:** `memcheck_probe.log` confirms `ERROR SUMMARY: 0 errors` across all 7 `(k_step, s_bits)` encoder + GEMM + GEMV(`SK=1,4`) configurations; `22/22` encoder kernels and `66/66` single-plane ABI kernels verified `0 B` local / `0` spills / `0` `STL/LDL`; inhomogeneous `row_scale` (`[0.02..2.50]`) parity `max_gemm_rel_err = 7e-7` (`< 1e-4`).
-2. **Unified-Memory Hardware Disclosure:** Executed on `1× NVIDIA DGX Spark GB10` (`sm_121a`, unified LPDDR5X). `nvml_telemetry.json` confirms `nvml_gpc_vf_offset = 0` (`rc=0`) and `nvml_mem_vf_offset = null` (`rc=3`, `NVML_ERROR_NOT_SUPPORTED` on GB10). This run is a Tier-2 quality & encode receipt (`cold_l2_flush_mib = 0`), not a `14,001 MHz / 600 W` discrete-VRAM latency microbenchmark.
-3. **Calibration-Version Anti-Mixing Disclosure:** Frozen `dev/v4` `HYB-E4M3` and matched Track 1B `LUT-E4M3` / `HYB-4K-D4 D=32` baselines used `EidoCal-PTQ v1.1.1+` (`44214fd`, BOS-clean). Archived Wave 3 Stage 3 `eval_dev_384` numbers (`1MAD-E4M3` `0.196201`, `LUT-E4M3` `0.206051`) used `EidoCal-PTQ v1.1.0` and must not be mixed into a headline single-table comparison without explicit disclosure.
-4. **Public IP Hygiene:** Verified `0` forbidden strings, private hostnames, or local paths via `./.git/hooks/pre-push`.
+1. **Schema Validation:** `receipt.json` validates with 0 errors under `Draft202012Validator` against `spec/receipt.schema.json` (`e512e56`), including `memory_architecture = "unified_lpddr5x"`, `nvml_gpc_vf_offset = 0`, `qad_stage = "ptq_step0"`, and `teacher_engine = "same_engine_bf16"`.
+2. **Hardware Scope:** Run on `1× NVIDIA DGX Spark GB10` (`sm_121a`); explicitly scoped to PTQ encode, functional parity, and exact 248,320-vocab FP64 quality (not a `14,001 MHz / 600 W` discrete-VRAM latency benchmark).
+3. **Calibration Boundary Note:** Headline third-party `WikiText-2` (`-4.48%` KLD, `P=1.0000`) and `OOD-15` (`-6.72%` KLD, `P=1.0000`) comparisons against `LUT-E4M3` and `HYB-E4M3 (D=32)` are strictly matched on BOS-clean `EidoCal-PTQ v1.1.1+`. Archived internal `eval_dev_384` Stage 3 references (`LUT-E4M3`, `1MAD-E4M3`) were calibrated on `v1.1.0` and are flagged explicitly as internal diagnostics only (excluded from mixed headline paper tables).
+4. **IP & Naming Hygiene:** Retired internal tokens sanitized in `receipt.json` and `REPORT.md`; zero private hostnames, private paths, or forbidden strings (`./.git/hooks/pre-push` PASS).
