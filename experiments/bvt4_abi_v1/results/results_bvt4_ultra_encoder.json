@@ -1,0 +1,82 @@
+{
+  "R150_S1024": {
+    "sqnr_db": 8.5815,
+    "diff": 0.0,
+    "ms_exp_1exp_HALO1_it2": 768.3,
+    "ms_exp_8batched_WAVA2_it2": 570.9,
+    "ms_exp_8batched_HALO1_it2": 458.4,
+    "ms_exp_8batched_HALO1_it1": 229.2,
+    "ds41_4gpu_min_HALO1_it2": 29.3,
+    "ds41_4gpu_min_HALO1_it1": 14.7
+  },
+  "R150_S2048": {
+    "sqnr_db": 8.6186,
+    "diff": 0.0,
+    "ms_exp_1exp_HALO1_it2": 1549.5,
+    "ms_exp_8batched_WAVA2_it2": 1587.9,
+    "ms_exp_8batched_HALO1_it2": 1318.2,
+    "ms_exp_8batched_HALO1_it1": 659.1,
+    "ds41_4gpu_min_HALO1_it2": 84.4,
+    "ds41_4gpu_min_HALO1_it1": 42.2
+  },
+  "R200_S1024": {
+    "sqnr_db": 11.5268,
+    "diff": 0.0,
+    "ms_exp_1exp_HALO1_it2": 1427.7,
+    "ms_exp_8batched_WAVA2_it2": 1048.6,
+    "ms_exp_8batched_HALO1_it2": 846.9,
+    "ms_exp_8batched_HALO1_it1": 423.4,
+    "ds41_4gpu_min_HALO1_it2": 54.2,
+    "ds41_4gpu_min_HALO1_it1": 27.1
+  },
+  "R200_S2048": {
+    "sqnr_db": 11.5873,
+    "diff": 0.0,
+    "ms_exp_1exp_HALO1_it2": 2852.0,
+    "ms_exp_8batched_WAVA2_it2": 2921.8,
+    "ms_exp_8batched_HALO1_it2": 2442.9,
+    "ms_exp_8batched_HALO1_it1": 1221.5,
+    "ds41_4gpu_min_HALO1_it2": 156.3,
+    "ds41_4gpu_min_HALO1_it1": 78.2
+  },
+  "R250_S1024": {
+    "sqnr_db": 14.4901,
+    "diff": 0.0,
+    "ms_exp_1exp_HALO1_it2": 2783.2,
+    "ms_exp_8batched_WAVA2_it2": 2062.2,
+    "ms_exp_8batched_HALO1_it2": 1642.0,
+    "ms_exp_8batched_HALO1_it1": 821.0,
+    "ds41_4gpu_min_HALO1_it2": 105.1,
+    "ds41_4gpu_min_HALO1_it1": 52.5
+  },
+  "R300_S1024": {
+    "sqnr_db": 17.5073,
+    "diff": 0.0,
+    "ms_exp_1exp_HALO1_it2": 5585.5,
+    "ms_exp_8batched_WAVA2_it2": 4128.7,
+    "ms_exp_8batched_HALO1_it2": 3304.5,
+    "ms_exp_8batched_HALO1_it1": 1652.2,
+    "ds41_4gpu_min_HALO1_it2": 211.5,
+    "ds41_4gpu_min_HALO1_it1": 105.7
+  },
+  "R350_S512": {
+    "sqnr_db": 20.3604,
+    "diff": 0.0,
+    "ms_exp_1exp_HALO1_it2": 5553.2,
+    "ms_exp_8batched_WAVA2_it2": 4078.4,
+    "ms_exp_8batched_HALO1_it2": 3267.5,
+    "ms_exp_8batched_HALO1_it1": 1633.7,
+    "ds41_4gpu_min_HALO1_it2": 209.1,
+    "ds41_4gpu_min_HALO1_it1": 104.6
+  },
+  "R400_S256": {
+    "sqnr_db": 23.16,
+    "diff": 0.0,
+    "ms_exp_1exp_HALO1_it2": 5296.8,
+    "ms_exp_8batched_WAVA2_it2": 3846.9,
+    "ms_exp_8batched_HALO1_it2": 3099.9,
+    "ms_exp_8batched_HALO1_it1": 1550.0,
+    "ds41_4gpu_min_HALO1_it2": 198.4,
+    "ds41_4gpu_min_HALO1_it1": 99.2
+  }
+}
