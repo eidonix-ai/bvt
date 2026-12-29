@@ -1,7 +1,7 @@
 {
   "schema_version": "bvt.receipt.v1",
   "tier": "tier2_paper",
-  "timestamp_utc": "2026-12-29T06:12:00Z",
+  "timestamp_utc": "2026-12-29T08:15:00Z",
   "git_commit": "e512e56",
   "model": {
     "name": "Qwen4-35B-A3B-BVT-HYB-E4M3-2.50bpw",
@@ -263,6 +263,43 @@
           "benchmark_sha256": "418479b961369e254dc6aa0633339000d09358653d85c35536c1342f809de337",
           "wall_s": 16111.19,
           "agg_tok_per_s": 58.35
+        },
+        "aime2425_ext32k_merged": {
+          "protocol_note": "Re-ran only the 10 items truncated at 16,384 tokens under max_new_tokens=32768 (batch_size=10 vs 60 in base 16K run; identical T=0.7, top_p=0.95, top_k=20, per-item seed 42+item_index) and merged onto the frozen 50 non-truncated 16K items.",
+          "extension_subset_n": 10,
+          "extension_correct": 5,
+          "extension_truncated": 5,
+          "extension_non_truncated_correct": 5,
+          "extension_non_truncated_total": 5,
+          "extension_loops": 0,
+          "merged_n_total": 60,
+          "merged_correct": 51,
+          "merged_acc_pct": 85.0,
+          "merged_wilson_ci95_pct": [
+            73.89,
+            91.9
+          ],
+          "merged_non_truncated_correct": 51,
+          "merged_non_truncated_total": 55,
+          "merged_non_truncated_acc_pct": 92.73,
+          "merged_truncated_count": 5,
+          "merged_loop_detected_count": 0,
+          "merged_by_subset": {
+            "aime24": {
+              "correct": 26,
+              "total": 30,
+              "acc_pct": 86.67
+            },
+            "aime25": {
+              "correct": 25,
+              "total": 30,
+              "acc_pct": 83.33
+            }
+          },
+          "extension_batch_size": 10,
+          "extension_wall_s": 7211.07,
+          "extension_agg_tok_per_s": 33.76,
+          "benchmark_sha256": "6122fc1ec170ee55de5d7248c8741af90fb6ceedd28f5dfe3ef2e449f78a7e44"
         }
       },
       "internal_diagnostic": {
@@ -663,6 +700,7 @@
     "nvml_telemetry.json",
     "memcheck_probe.log",
     "raw_aime2425_summary.json",
-    "raw_gpqa_diamond_summary.json"
+    "raw_gpqa_diamond_summary.json",
+    "raw_aime2425_ext32k_10trunc_summary.json"
   ]
 }

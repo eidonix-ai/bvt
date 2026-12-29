@@ -81,11 +81,12 @@ Pinned Qwen4 decoding (`temperature = 0.7`, `top_p = 0.95`, `top_k = 20`, `max_n
 
 | Benchmark | Overall Accuracy (`CI95`) | Non-Truncated Accuracy | Truncated (`16K`) | Non-Trunc Parse Fail | Loops | Throughput |
 |---|---:|---:|---:|---:|---:|---:|
-| **`AIME 24+25`** (`60`) | **`46/60` (`76.67%`)** `[64.56, 85.56]` | **`46/50` (`92.00%`)** | `10` (`16.7%`) | `0` | `0` | `55.04 tok/s` |
-| **`GPQA Diamond`** (`198`) | **`149/198` (`75.25%`)** `[68.80, 80.74]` | **`149/168` (`88.69%`)** | `30` (`15.2%`) | `0` | `3` | `58.35 tok/s` |
+| **`AIME 24+25` (`16K` cap)** (`60`) | **`46/60` (`76.67%`)** `[64.56, 85.56]` | **`46/50` (`92.00%`)** | `10` (`16.7%`) | `0` | `0` | `55.04 tok/s` |
+| **`AIME 24+25` (`32K` ext. merged)** (`60`) | **`51/60` (`85.00%`)** `[73.89, 91.90]` | **`51/55` (`92.73%`)** | `5` (`8.3%`) | `0` | `0` | `33.76 tok/s` (`B=10` ext.) |
+| **`GPQA Diamond` (`16K` cap)** (`198`) | **`149/198` (`75.25%`)** `[68.80, 80.74]` | **`149/168` (`88.69%`)** | `30` (`15.2%`) | `0` | `3` | `58.35 tok/s` |
 
-- **Subsets:** `AIME 24`: `24/30 (80.00%)`, `AIME 25`: `22/30 (73.33%)`. `GPQA Physics`: `80/86 (93.02%, 0 loops)`, `Chemistry`: `60/93 (64.52%, 1 loop)`, `Biology`: `9/19 (47.37%, 2 loops)`.
-- **Matched-Control Note:** A `32K` extension on the `10` truncated AIME items plus a full matched `BF16` baseline on the identical `Qwen4FastEngine` harness are running to isolate `16K`-cap truncation from quantization delta.
+- **Subsets:** `AIME 24 (16K -> 32K)`: `24/30 -> 26/30 (86.67%)`, `AIME 25 (16K -> 32K)`: `22/30 -> 25/30 (83.33%)`. On the `10` items truncated at `16K`, extending the cap to `32,768` tokens (`B=10`, identical per-item seeds `42 + item_index`) yielded **`5/5 (100.0%)`** on every item that finished (`5` remaining hit `32K`, `0` loops). `GPQA Physics`: `80/86 (93.02%, 0 loops)`, `Chemistry`: `60/93 (64.52%, 1 loop)`, `Biology`: `9/19 (47.37%, 2 loops)`.
+- **Matched-Control & Batching Disclosure:** The frozen `16K` (`B=60`) receipt is preserved untouched alongside the `32K` (`B=10` on the `10` truncated items) extension; a full matched `BF16` baseline (`16K` -> `32K` -> `GPQA`) on the identical `Qwen4FastEngine` harness is running for paired comparison.
 
 ---
 
