@@ -1,0 +1,94 @@
+{
+  "schema": "muse_glimmer.reasoning_eval.v1",
+  "timestamp_utc": "2026-12-29T06:59:59Z",
+  "arm": "bf16",
+  "arm_label": "bvt_v4_hyb_e4m3_550bpw_hw",
+  "model_dir": "Muse-Glimmer-1.5-30B-BVT-HYB-E4M3-5.50bpw-bf16eval",
+  "hw_act_h128_e4m3": true,
+  "benchmark": "aime2425",
+  "input_jsonl": "benchmarks/aime2425_60.jsonl",
+  "input_sha256": "6122fc1ec170ee55de5d7248c8741af90fb6ceedd28f5dfe3ef2e449f78a7e44",
+  "current_date_lock": "2026-12-28",
+  "reasoning_effort": "xhigh",
+  "max_new_tokens": 16384,
+  "temperature": 0.0,
+  "top_p": 0.95,
+  "top_k": 64,
+  "seed_base": 20261228,
+  "batch_size": 32,
+  "combined_queue": true,
+  "ood15_parity": {
+    "n_rows": 15,
+    "n_pos": 29127,
+    "kl_mean": 0.012898841704619862,
+    "top1_pct": 95.98654169670752
+  },
+  "combined_wall_s": 20132.8,
+  "run_new_tokens": 326269,
+  "combined_agg_tok_per_s": 71.86,
+  "n_total": 60,
+  "correct": 56,
+  "acc_pct": 93.333,
+  "wilson_ci95_pct": [
+    84.07,
+    97.38
+  ],
+  "parse_fail_count": 3,
+  "parse_fail_rate_pct": 5.0,
+  "truncated_count": 5,
+  "truncation_rate_pct": 8.333,
+  "loop_detected_count": 0,
+  "hit_to_user_count": 55,
+  "parse_sources": {
+    "final_boxed": 55,
+    "parse_fail": 3,
+    "truncated_reasoning_boxed": 2
+  },
+  "total_gen_tokens": {
+    "mean": 5437.82,
+    "median": 3663.5,
+    "p95": 16384.0,
+    "max": 16384,
+    "sum": 326269
+  },
+  "reasoning_tokens": {
+    "mean": 5423.8,
+    "median": 3648.0,
+    "p95": 16381.0,
+    "max": 16381,
+    "sum": 325428
+  },
+  "final_tokens": {
+    "mean": 4.58,
+    "median": 5.0,
+    "p95": 5.0,
+    "max": 5,
+    "sum": 275
+  },
+  "by_subset": {
+    "aime24": {
+      "correct": 28,
+      "total": 30,
+      "acc_pct": 93.33,
+      "ci95_pct": [
+        78.68,
+        98.15
+      ],
+      "truncated": 2,
+      "loop_detected": 0,
+      "parse_fail": 1
+    },
+    "aime25": {
+      "correct": 28,
+      "total": 30,
+      "acc_pct": 93.33,
+      "ci95_pct": [
+        78.68,
+        98.15
+      ],
+      "truncated": 3,
+      "loop_detected": 0,
+      "parse_fail": 2
+    }
+  }
+}

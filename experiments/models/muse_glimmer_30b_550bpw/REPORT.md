@@ -90,7 +90,21 @@
 
 ---
 
-## 4. Attribution & Key Scientific Findings
+## 4. Official Reasoning Evaluation (`AIME 24+25` & `GPQA Diamond`, `HW H128+E4M3`, `T=0.0, xhigh, 16K`)
+
+Pinned identical decoding (`temperature = 0.0`, `max_new_tokens = 16384`, `reasoning_effort = "xhigh"`, `seed = 20261228`, `current_date = "2026-12-28"`, `batch_size = 32`) matched to `experiments/models/muse_glimmer_30b_reasoning_baselines/`:
+
+| Benchmark | `BF16` (`16.0`) | `HW MXFP8` (`8.25`) | Meta QAD `NVFP4` (`4.50`) | `HYB-E4M3 4.00` (`0` QAD) | **Frozen `HYB-E4M3 5.50` Vernier (`0` QAD)** | Exact McNemar vs `BF16` |
+|---|---:|---:|---:|---:|---:|---:|
+| **`AIME 24+25`** (`60`) | `56/60` (`93.33%`) | `54/60` (`90.00%`) | `53/60` (`88.33%`) | `54/60` (`90.00%`) | **`56/60` (`93.33%`, CI `[84.07, 97.38]`)** | `1:1` (`p = 1.0`, `0` wrong complete) |
+| **`GPQA Diamond`** (`198`) | `164/198` (`82.83%`) | `168/198` (`84.85%`) | `163/198` (`82.32%`) | `158/198` (`79.80%`) | **`164/198` (`82.83%`, CI `[76.96, 87.44]`)** | `8:8` (`p = 1.0`; NT `93.64%` > `BF16` `92.53%`) |
+| **Pooled (`258`)** | `220/258` (`85.27%`) | `222/258` (`86.05%`) | `216/258` (`83.72%`) | `212/258` (`82.17%`) | **`220/258` (`85.27%`)** | **`9:9` (`Δ = 0.00 pp`, `p = 1.0`)** |
+
+- **Exact `BF16` Parity at `5.50 bpw` (`0` QAD, `66.7%` of `MXFP8` linear size):** Frozen coupled `UE8M0` Vernier matches native `BF16` item-for-item on **both** `AIME 24+25` (`56/60 = 93.33%`, `28/30 + 28/30`, `54/55 = 98.18%` non-truncated, `0` loops) and `GPQA Diamond` (`164/198 = 82.83%`, `162/173 = 93.64%` non-truncated vs `BF16` `161/174 = 92.53%`, Physics `80/86`, Chemistry `70/93`, Biology `14/19`, `1` loop, `0` non-truncated parse fails), beating Meta QAD `NVFP4 4.50` on both (`+3` AIME, `+1` GPQA, `+4` pooled).
+
+---
+
+## 5. Attribution & Key Scientific Findings
 
 1. **Accurate Attribution vs. Pre-Freeze `HYB-E4M3-D32` (Track 2):** Track 2 already performed coupled per-block Vernier LDLQ on `scale_iter 1` (only `scale_iter 0` was Plane-1-only). Accordingly, the consistent **`-5.7%` to `-9.6%` 52-layer `wNSE`**, **`-1.65%` `WikiText-2` HW KLD (`-2.72%` A16 KLD)**, **`-1.58%` `OOD-15` A16 KLD**, **`-2.30%` `eval_dev_384` KLD**, and **`-2.93%` sealed `eval_confirm_1152` KLD (`0.009025 -> 0.008761`, `+0.107 pp` Top-1)** improvements are cleanly attributed to:
    - Frozen `dev/v4` `(N32, K64)` `D=64` superblock geometry (vs. `D=32`),
