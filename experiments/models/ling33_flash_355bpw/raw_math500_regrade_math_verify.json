@@ -1,0 +1,102 @@
+{
+  "n": 500,
+  "errors": 0,
+  "finish_reason_length": 6,
+  "eval_runner_threaded_fallback_correct": 396,
+  "eval_runner_threaded_fallback_acc_pct": 79.2,
+  "math_verify_main_thread_correct": 484,
+  "math_verify_main_thread_acc_pct": 96.8,
+  "recovered_from_sigalrm_bug": 88,
+  "misses_sample": [
+    {
+      "id": 20,
+      "gold": "6+9i",
+      "pred": "117+41i",
+      "fr": "stop"
+    },
+    {
+      "id": 99,
+      "gold": "\\begin{pmatrix} -1/3 \\\\ 2/3 \\\\ 5/3 \\end{pmatrix}",
+      "pred": "\\mathbf{v} = \\begin{pmatrix} -\\dfrac{1}{3} \\\\[4pt] \\dfrac{2}{3} \\\\[4pt] \\dfrac{5",
+      "fr": "stop"
+    },
+    {
+      "id": 103,
+      "gold": "(3,4]",
+      "pred": "3 < \\lambda \\le 4",
+      "fr": "stop"
+    },
+    {
+      "id": 119,
+      "gold": "-9",
+      "pred": "None",
+      "fr": "length"
+    },
+    {
+      "id": 296,
+      "gold": "\\text{(B)}",
+      "pred": "\\textbf{(B)}\\ 3(1+r/10)^x=7",
+      "fr": "stop"
+    },
+    {
+      "id": 284,
+      "gold": "3 \\pm 2 \\sqrt{2}",
+      "pred": "\\,3+2\\sqrt{2},\\; 3-2\\sqrt{2},\\; -3+2\\sqrt{2},\\; -3-2\\sqrt{2}\\,",
+      "fr": "stop"
+    },
+    {
+      "id": 154,
+      "gold": "2\\sqrt{113}",
+      "pred": "None",
+      "fr": "length"
+    },
+    {
+      "id": 345,
+      "gold": "1",
+      "pred": "-1",
+      "fr": "stop"
+    },
+    {
+      "id": 385,
+      "gold": "22",
+      "pred": "23",
+      "fr": "stop"
+    },
+    {
+      "id": 398,
+      "gold": "\\text{Navin}",
+      "pred": "\\text{Navin earns the most after an eight-hour day.}",
+      "fr": "stop"
+    },
+    {
+      "id": 420,
+      "gold": "\\begin{pmatrix} 16/49 \\\\ 48/49 \\\\ 24/49 \\end{pmatrix}",
+      "pred": "\\begin{pmatrix} \\dfrac{16}{49} \\\\[6pt] \\dfrac{48}{49} \\\\[6pt] \\dfrac{24}{49} \\en",
+      "fr": "stop"
+    },
+    {
+      "id": 408,
+      "gold": "\\begin{pmatrix} 1/5 \\\\ -18/5 \\end{pmatrix}",
+      "pred": "\\begin{pmatrix} \\dfrac{1}{5} \\\\[4pt] -\\dfrac{18}{5} \\end{pmatrix}",
+      "fr": "stop"
+    },
+    {
+      "id": 240,
+      "gold": "116",
+      "pred": "None",
+      "fr": "length"
+    },
+    {
+      "id": 204,
+      "gold": "0",
+      "pred": "None",
+      "fr": "length"
+    },
+    {
+      "id": 396,
+      "gold": "2",
+      "pred": "None",
+      "fr": "length"
+    }
+  ]
+}

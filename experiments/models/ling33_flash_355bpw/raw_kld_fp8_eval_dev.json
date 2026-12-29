@@ -1,0 +1,19 @@
+{
+  "teacher_model": "inclusionAI/Ling-3.3-flash",
+  "teacher_revision": "dc830a57e4d00d675978946b7a48f33115a6af6c",
+  "n_rows": 128,
+  "n_pos": 2046,
+  "missing": 2,
+  "kl_pos_mean": 0.035049,
+  "kl_row_mean": 0.035043,
+  "kl_ci95": [
+    0.029011,
+    0.041639
+  ],
+  "kl_median": 0.006639,
+  "kl_p95": 0.151336,
+  "kl_p99": 0.428769,
+  "top1_pct": 92.864,
+  "tv_mean": 0.058348,
+  "elapsed_s": 242.54
+}
