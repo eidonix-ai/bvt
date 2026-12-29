@@ -75,7 +75,21 @@ All evaluations ran under Uniform `W4A8` activations (`FWHT128 -> single K32_PER
 
 ---
 
-## 4. Standalone HF Checkpoint & Verification
+## 4. Official Reasoning Evaluation (`AIME 24+25` & `GPQA Diamond`, `16K` Cap)
+
+Pinned Qwen4 decoding (`temperature = 0.7`, `top_p = 0.95`, `top_k = 20`, `max_new_tokens = 16384`, `reasoning_effort = "high"`, `seed = 42 + item_index`) on `Qwen4FastEngine` (`W_q_bf16_emul + A16`, BF16-dequantized frozen `HYB-E4M3 2.50bpw` routed experts + BF16 activations, FP32 DeltaNet state, FP32 softmax/sampling, `allow_tf32 = False`, `allow_bf16_reduced_precision_reduction = False`):
+
+| Benchmark | Overall Accuracy (`CI95`) | Non-Truncated Accuracy | Truncated (`16K`) | Non-Trunc Parse Fail | Loops | Throughput |
+|---|---:|---:|---:|---:|---:|---:|
+| **`AIME 24+25`** (`60`) | **`46/60` (`76.67%`)** `[64.56, 85.56]` | **`46/50` (`92.00%`)** | `10` (`16.7%`) | `0` | `0` | `55.04 tok/s` |
+| **`GPQA Diamond`** (`198`) | **`149/198` (`75.25%`)** `[68.80, 80.74]` | **`149/168` (`88.69%`)** | `30` (`15.2%`) | `0` | `3` | `58.35 tok/s` |
+
+- **Subsets:** `AIME 24`: `24/30 (80.00%)`, `AIME 25`: `22/30 (73.33%)`. `GPQA Physics`: `80/86 (93.02%, 0 loops)`, `Chemistry`: `60/93 (64.52%, 1 loop)`, `Biology`: `9/19 (47.37%, 2 loops)`.
+- **Matched-Control Note:** A `32K` extension on the `10` truncated AIME items plus a full matched `BF16` baseline on the identical `Qwen4FastEngine` harness are running to isolate `16K`-cap truncation from quantization delta.
+
+---
+
+## 5. Standalone HF Checkpoint & Verification
 
 - **Checkpoint Artifact:** `Qwen4-35B-A3B-BVT-HYB-E4M3-2.50bpw` (`105.85 GiB`, `80` routed expert tensors replaced across `21` rewritten + `12` copied shards, drop-in BF16-eval safetensors, `p1_8k_d2_u16.npz`, sanitized `bvt_manifest.json` [`HYGIENE_PASS`], **`53/53 SHA256SUMS.txt OK`**; held locally without HF upload).
 - **Archive Integrity:** All sanitized receipts, logs, scripts, CUDA sources, LUT `.npz`, `row_arrays.npz`, `receipt.json`, `REPORT.md`, and `gpu_release.txt` are covered by `SHA256SUMS.txt`.

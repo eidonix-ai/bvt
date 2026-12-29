@@ -1,6 +1,6 @@
 # Independent Adversarial Audit — `Qwen4-35B-A3B-BVT-HYB-E4M3-2.50bpw`
 
-**Audit Date:** December 28, 2026 (`23:08 UTC`)  
+**Audit Date:** December 29, 2026 (`06:12 UTC`)  
 **Target Directory:** `experiments/models/qwen4_35b_a3b_250bpw/`  
 **Schema Spec:** `spec/receipt.schema.json` (`e512e56`, JSON Schema Draft 2020-12)  
 **Verdict:** **PASS**
@@ -10,7 +10,8 @@
 ## 1. Raw Artifact & Checksum Integrity
 
 - Source archive `SHA256SUMS.txt` verified **21/21 OK** prior to staging sanitized public files.
-- Published directory `SHA256SUMS.txt` covers all 8 files (`receipt.json`, `REPORT.md`, `AUDIT_VERIFICATION.md`, `raw_bvt4_40L_kld_results.json`, `raw_gate0_bvt4_results.json`, `bvt_manifest.json`, `nvml_telemetry.json`, `memcheck_probe.log`).
+- Published directory `SHA256SUMS.txt` covers all 10 files (`receipt.json`, `REPORT.md`, `AUDIT_VERIFICATION.md`, `raw_bvt4_40L_kld_results.json`, `raw_gate0_bvt4_results.json`, `raw_aime2425_summary.json`, `raw_gpqa_diamond_summary.json`, `bvt_manifest.json`, `nvml_telemetry.json`, `memcheck_probe.log`).
+- Raw reasoning per-item JSONL traces independently recounted (`AIME 24+25`: `60` rows, `46` correct [`76.67%`], `10` trunc, `0` loops, `46/50` NT [`92.00%`], `0` NT parse fails; `GPQA Diamond`: `198` rows, `149` correct [`75.25%`], `30` trunc, `3` loops, `149/168` NT [`88.69%`], `0` NT parse fails).
 - Canonical LUT verified fail-closed: `P1_8K_D2` (`MUL_0xCB622CEC`, `sigma=16.00`, `rms=15.99838`, `0` NaNs) `sha256 = 40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49`.
 
 ## 2. Numerical Cross-Verification (`receipt.json` vs. Raw JSONs)
@@ -28,6 +29,8 @@
 | `eval_dev_384` (`321` rows) ALL / COMPL KL | `0.195763` / `0.133134` | `0.195763` / `0.133134` | **EXACT MATCH** |
 | `sm_121a` inhomogeneous `row_scale` GEMM err | `7.0e-07` | `7e-07` (`< 1e-4`) | **EXACT MATCH** |
 | `compute-sanitizer --tool memcheck` errors | `0` | `0` (`memcheck_probe.log`) | **EXACT MATCH** |
+| `AIME 24+25` (`60`, `16K`, `T=0.7`, `W_q+A16`) | `46/60 (76.67%)`, `46/50` NT, `lp=0` | `46/60`, `46/50` NT, `lp=0` (raw `.jsonl`) | **EXACT MATCH** |
+| `GPQA Diamond` (`198`, `16K`, `T=0.7`, `W_q+A16`) | `149/198 (75.25%)`, `149/168` NT, `lp=3` | `149/198`, `149/168` NT, `lp=3` (raw `.jsonl`) | **EXACT MATCH** |
 
 ## 3. Anti-Confounder & Hygiene Checks
 
