@@ -108,15 +108,15 @@
   "circular_roundtrip": {
     "R200": {
       "max_abs_err": 0.0,
-      "direct_closed_16": 15
+      "direct_closed_16": 14
     },
     "R250": {
       "max_abs_err": 0.0,
-      "direct_closed_16": 16
+      "direct_closed_16": 15
     },
     "R300": {
       "max_abs_err": 0.0,
-      "direct_closed_16": 16
+      "direct_closed_16": 15
     },
     "R400": {
       "max_abs_err": 0.0,

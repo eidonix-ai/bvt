@@ -1,7 +1,7 @@
 {
   "schema_version": "bvt.receipt.v1",
   "tier": "tier2_paper",
-  "timestamp_utc": "2026-12-29T04:29:41Z",
+  "timestamp_utc": "2026-12-29T05:01:18Z",
   "git_commit": "564a1477+tier2_sm120_pareto",
   "model": {
     "name": "DeepSeek-V4.1-Flash-1214 Layer-0 + Locked N(0,1) + Heavy-Tail + SM120 3-Codec Pareto",
@@ -41,11 +41,11 @@
     "clocks_mem_active_mhz": 13365,
     "nvml_mem_vf_offset": 0,
     "nvml_gpc_vf_offset": 0,
-    "power_limit_w": 450.0,
+    "power_limit_w": 600.0,
     "power_default_limit_w": 600.0,
     "zero_offset_verified": true,
     "cold_l2_flush_mib": 256,
-    "notes": "450 W host power-cap qualifier: enforced power.limit = 450.0 W (SKU default 600.0 W), peak draw 451.04 W, sw_power_cap_ticks = 2 across 7 1 Hz NVML samples. Absolute TFLOP/s figures are 450 W iso-power measurements, not stock 600 W headline claims. Scale ledger: unity UE8M0 sfb=127 (0 B microscales) + FP16 per-row scale (0.006713 bpw across DS41 MoE projections; Zipf 384-expert code average 2.4505 bpw, resident 2.4572 bpw). All codecs interleaved single-process with 256 MiB Cold-L2 flush inside identical hyb_n32k64 container."
+    "notes": "Stock 600 W / 14,001 MHz zero-offset Tier-2 headline run: enforced power.limit = 600.0 W (SKU default 600.0 W), peak draw 541.93 W, sw_power_cap_ticks = 0 across 7 1 Hz NVML samples. Scale ledger: unity UE8M0 sfb=127 (0 B microscales) + FP16 per-row scale (0.006713 bpw across DS41 MoE projections; Zipf 384-expert code average 2.4505 bpw, resident 2.4572 bpw). All codecs interleaved single-process with 256 MiB Cold-L2 flush inside identical hyb_n32k64 container."
   },
   "safety": {
     "memcheck_errors": 0,
@@ -56,50 +56,50 @@
   "metrics": {
     "silicon": {
       "fc1_m8192_hyb_tflops": {
-        "R200": 345.68,
-        "R250": 332.89,
-        "R300": 331.14,
-        "R400": 323.75
+        "R200": 411.21,
+        "R250": 407.67,
+        "R300": 406.79,
+        "R400": 394.86
       },
       "fc1_m8192_1mad_tflops": {
-        "R200": 365.78,
-        "R250": 355.12,
-        "R300": 351.49,
-        "R400": 348.88
+        "R200": 406.77,
+        "R250": 417.58,
+        "R300": 414.84,
+        "R400": 405.96
       },
       "fc1_m8192_lut_tflops": {
-        "R200": 376.35,
-        "R250": 339.48,
-        "R300": 326.55,
-        "R400": 325.98
+        "R200": 424.14,
+        "R250": 410.31,
+        "R300": 401.58,
+        "R400": 394.87
       },
       "sat_decode_hyb_us": {
-        "R200": 110.592,
+        "R200": 112.608,
         "R250": 131.072,
         "R300": 124.928,
-        "R400": 184.32
+        "R400": 184.352
       },
       "sat_decode_1mad_us": {
-        "R200": 102.368,
-        "R250": 111.456,
+        "R200": 102.4,
+        "R250": 112.64,
         "R300": 124.928,
-        "R400": 162.832
+        "R400": 163.84
       },
       "sat_decode_lut_us": {
-        "R200": 94.224,
+        "R200": 96.256,
         "R250": 129.024,
         "R300": 124.928,
         "R400": 165.888
       },
       "zipf_384_m4096_ms": {
-        "HYB-E4M3": 41.763,
-        "1MAD-E4M3": 39.649,
-        "LUT-E4M3": 41.852
+        "HYB-E4M3": 41.843,
+        "1MAD-E4M3": 39.687,
+        "LUT-E4M3": 41.811
       },
       "zipf_384_m8192_ms": {
-        "HYB-E4M3": 46.454,
-        "1MAD-E4M3": 44.207,
-        "LUT-E4M3": 46.411
+        "HYB-E4M3": 46.408,
+        "1MAD-E4M3": 44.181,
+        "LUT-E4M3": 46.358
       },
       "kernels_audited": 29
     },

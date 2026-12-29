@@ -1,6 +1,6 @@
 # Independent Adversarial Audit: `sm120_pareto_hyb_1mad_lut_cold256m`
 
-**Audit Date:** December 29, 2026 (`04:45 UTC`)  
+**Audit Date:** December 29, 2026 (`05:03 UTC`)  
 **Target Directory:** `experiments/silicon_sm120/sm120_pareto_hyb_1mad_lut_cold256m/`  
 **Schema Spec:** `spec/receipt.schema.json` (JSON Schema Draft 2020-12, `564a1477`)  
 **Verdict:** **PASS**
@@ -37,6 +37,6 @@
 ## 3. Schema, Hardware, Clock & Hygiene Checks
 
 1. **Schema Validation:** `receipt.json` validates with **0 errors** under `jsonschema.Draft202012Validator` against `spec/receipt.schema.json`, satisfying all `tier == "tier2_paper"` and `zero_offset_verified == true` `allOf` constraints.
-2. **Hardware & Clock Integrity (`nvml_telemetry.json`, 7 samples at 1 Hz):** Every sample confirms `nvml_mem_vf_offset == 0`, `nvml_gpc_vf_offset == 0`, `clocks_mem_max_mhz == 14001`, `clocks_mem_active_mhz == 13365`, `power_limit_w == 450.0 W`, and `power_default_limit_w == 600.0 W`, with peak draw `451.04 W`, mean `314.51 W`, max temp `45 C`, and `sw_power_cap_ticks == 2` (`0x4`).
-3. **Power-Cap & Calibration Scope Qualifications (`spec/BENCHMARK_STANDARD.md` Rules #2 & #5):** Both `receipt.json` and `REPORT.md` explicitly qualify all throughput figures as `450 W` host-capped interleaved iso-power measurements (not stock `600 W` headline claims) and scope the Layer-0 GPTQ table to archived Layer-0 calibration/held-out token activations (non-checkpoint Hessian probe).
+2. **Hardware & Clock Integrity (`nvml_telemetry.json`, 7 samples at 1 Hz):** Every sample confirms `nvml_mem_vf_offset == 0`, `nvml_gpc_vf_offset == 0`, `clocks_mem_max_mhz == 14001`, `clocks_mem_active_mhz == 13365`, `power_limit_w == 600.0 W`, and `power_default_limit_w == 600.0 W`, with peak draw `541.93 W`, mean `355.34 W`, max temp `47 C`, and `sw_power_cap_ticks == 0` (`0x0` unthrottled across all 7 samples, graphics clock `2617..2865 MHz`). Qualifies as a stock `14,001 MHz / 600 W` zero-offset Tier-2 silicon headline run (`spec/BENCHMARK_STANDARD.md` Rule #2).
+3. **Calibration Scope (`spec/BENCHMARK_STANDARD.md` Rule #5):** Both `receipt.json` and `REPORT.md` scope the Layer-0 GPTQ table to archived Layer-0 calibration/held-out token activations (non-checkpoint Hessian probe) and include the explicit `sfb = 127` / FP16 `row_scale` bitrate ledger.
 4. **Public & Naming Hygiene (`spec/BENCHMARK_STANDARD.md` Rule #6 & `spec/NAMING_STANDARD.md`):** Zero occurrences of private usernames, hostnames, local absolute paths, IPv4 addresses, credentials, or retired internal codec tokens across all published files.
