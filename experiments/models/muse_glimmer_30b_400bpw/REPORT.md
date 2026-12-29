@@ -93,7 +93,21 @@
 
 ---
 
-## 4. Preserved Checkpoints, Schema Validation, & Clean GPU Release
+## 4. Official Reasoning Evaluation (`AIME 24+25` & `GPQA Diamond`, `HW H128+E4M3`, `T=0.0, xhigh, 16K`)
+
+Pinned identical decoding settings (`temperature = 0.0`, `max_new_tokens = 16384`, `reasoning_effort = "xhigh"`, `seed = 20261228`, `current_date = "2026-12-28"`, `batch_size = 32`) matched to `experiments/models/muse_glimmer_30b_reasoning_baselines/`:
+
+| Benchmark | `BF16` (`16.0`) | `HW MXFP8` (`8.25`) | Meta QAD `NVFP4` (`4.50`) | **Frozen `HYB-E4M3 4.00` (0 QAD)** | Non-Truncated (`HYB 4.00` vs `BF16`) | Exact McNemar vs `BF16` |
+|---|---:|---:|---:|---:|---:|---:|
+| **`AIME 24+25`** (`60`) | `56/60` (`93.33%`) | `54/60` (`90.00%`) | `53/60` (`88.33%`) | **`54/60` (`90.00%`, CI `[79.85, 95.34]`)** | **`53/54` (`98.15%`)** vs `55/56` (`98.21%`) | `p = 0.5000` (`0:0` on 54 mutual NT, `p = 1.0`) |
+| **`GPQA Diamond`** (`198`) | `164/198` (`82.83%`) | `168/198` (`84.85%`) | `163/198` (`82.32%`) | **`158/198` (`79.80%`, CI `[73.66, 84.80]`)** | **`157/170` (`92.35%`)** vs `161/174` (`92.53%`) | `p = 0.1460` (`2:3` on 166 mutual NT, `p = 1.0`) |
+
+- **`AIME 24+25` (`27/30 + 27/30`, `tr = 6`, `lp = 0`, `0` non-truncated parse fails):** Frozen single-plane `4.00 bpw` `HYB-E4M3` (`0` QAD) beats `4.50 bpw` Meta QAD `NVFP4` (`53/60`) and ties `8.25 bpw` `HW MXFP8` (`54/60`), with **`0:0` disagreements vs `BF16` across all 54 mutually non-truncated items (`p = 1.0`)**.
+- **`GPQA Diamond` (`Biology 10/19`, `Chemistry 68/93`, `Physics 80/86`, `tr = 28`, `lp = 1`, `0` non-truncated parse fails):** `92.35%` (`157/170`) non-truncated accuracy matches `BF16` (`92.53%`, `161/174`, `p = 1.0` on `166` mutually non-truncated items); `5/6` of the raw-score gap vs `BF16` (`-6` items, `p = 0.1460`; `p = 0.2668` vs `NVFP4`) is `16K` reasoning-length truncation (`28` vs `24`).
+
+---
+
+## 5. Preserved Checkpoints, Schema Validation, & Clean GPU Release
 
 - **Standalone Packed HF VLM Checkpoint (HELD locally — NOT uploaded to HF):** `hf_muse_glimmer_bvt_hyb_e4m3_400bpw/` (`6` shards, `20.32 GiB` / `21,814,114,304 B`, `eff_bpw = 4.002048`, `416` BVT projections + `1,020` bit-exact BF16 tensors [incl. `806` vision tensors, `embed_tokens`, `lm_head`], `codebook_lut_u16` SHA-256 `40a28527...`, canonical `bvt_manifest.json` [`HYB-E4M3`, `hyb_n32k64`, `hash_msb_d2`, `rate_ids=[7]`, `rate_s_bits=[11,11,11,10,9,8]`], `roundtrip = 0.0`, `HYGIENE_PASS_ZERO_LEAKS`, **`16/16` `SHA256SUMS.txt` OK**).
 - **Streaming BF16-Eval VLM Copy:** `hf_muse_glimmer_bvt_hyb_e4m3_400bpw_bf16eval/` (`12` shards, `55.46 GiB` / `59,553,253,376 B`), ready immediately for official `AIME 24+25 / GPQA Diamond / MATH-500`.

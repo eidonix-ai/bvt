@@ -1,7 +1,7 @@
 {
   "schema_version": "bvt.receipt.v1",
   "tier": "tier2_paper",
-  "timestamp_utc": "2026-12-28T23:32:29Z",
+  "timestamp_utc": "2026-12-29T05:35:00Z",
   "git_commit": "e512e56",
   "model": {
     "name": "eidonix/Muse-Glimmer-1.5-30B-BVT-HYB-E4M3-4.00bpw",
@@ -233,6 +233,194 @@
             }
           }
         }
+      },
+      "decoding": {
+        "temperature": 0.0,
+        "top_p": 0.95,
+        "top_k": 64,
+        "max_new_tokens": 16384,
+        "reasoning_effort": "xhigh",
+        "seed": 20261228,
+        "current_date_lock": "2026-12-28",
+        "batch_size": 32,
+        "combined_queue": true,
+        "hw_act_h128_e4m3": true,
+        "lm_head_precision": "bf16",
+        "harness_scripts_sha256": {
+          "eval_reasoning.py": "81623b640ced08b18d44290e10a38f274500eeb759881708800bda03519b8fdc",
+          "muse_engine.py": "818a9858820e64dbbae6fd74639979d55de3f99ac154343ac26acfa8b1304b00",
+          "grading.py": "32ca93cb8f45bf70563f05af118f3ae8bc64d2946d2f9fa7a03033b0ab911ccf"
+        }
+      },
+      "aime2425": {
+        "n_total": 60,
+        "correct": 54,
+        "acc_pct": 90.0,
+        "wilson_ci95_pct": [
+          79.85,
+          95.34
+        ],
+        "non_truncated_correct": 53,
+        "non_truncated_total": 54,
+        "non_truncated_acc_pct": 98.15,
+        "truncated_count": 6,
+        "parse_fail_count": 4,
+        "loop_detected_count": 0,
+        "total_gen_tokens": {
+          "mean": 5608.25,
+          "median": 4198.5,
+          "p95": 16384.0,
+          "max": 16384,
+          "sum": 336495
+        },
+        "by_subset": {
+          "aime24": {
+            "correct": 27,
+            "total": 30,
+            "acc_pct": 90.0,
+            "ci95_pct": [
+              74.38,
+              96.54
+            ],
+            "truncated": 3,
+            "loop_detected": 0,
+            "parse_fail": 2
+          },
+          "aime25": {
+            "correct": 27,
+            "total": 30,
+            "acc_pct": 90.0,
+            "ci95_pct": [
+              74.38,
+              96.54
+            ],
+            "truncated": 3,
+            "loop_detected": 0,
+            "parse_fail": 2
+          }
+        },
+        "input_sha256": "6122fc1ec170ee55de5d7248c8741af90fb6ceedd28f5dfe3ef2e449f78a7e44",
+        "engine_verify_ood15": {
+          "n_rows": 15,
+          "n_pos": 29127,
+          "kl_mean": 0.0403189423395581,
+          "top1_pct": 93.40131149792289
+        },
+        "paired_mcnemar_vs_baselines": {
+          "bf16": {
+            "delta_items": -2,
+            "delta_pp": -3.33,
+            "exact_mcnemar_p": 0.5,
+            "both_non_truncated_n": 54,
+            "both_non_truncated_delta": 0,
+            "both_non_truncated_mcnemar_p": 1.0
+          },
+          "hw_mxfp8": {
+            "delta_items": 0,
+            "delta_pp": 0.0,
+            "exact_mcnemar_p": 1.0,
+            "both_non_truncated_n": 52,
+            "both_non_truncated_delta": 0,
+            "both_non_truncated_mcnemar_p": 1.0
+          },
+          "meta_qad_nvfp4": {
+            "delta_items": 1,
+            "delta_pp": 1.67,
+            "exact_mcnemar_p": 1.0,
+            "both_non_truncated_n": 53,
+            "both_non_truncated_delta": 1,
+            "both_non_truncated_mcnemar_p": 1.0
+          }
+        }
+      },
+      "gpqa_diamond": {
+        "n_total": 198,
+        "correct": 158,
+        "acc_pct": 79.798,
+        "wilson_ci95_pct": [
+          73.66,
+          84.8
+        ],
+        "non_truncated_correct": 157,
+        "non_truncated_total": 170,
+        "non_truncated_acc_pct": 92.35,
+        "truncated_count": 28,
+        "parse_fail_count": 27,
+        "loop_detected_count": 1,
+        "total_gen_tokens": {
+          "mean": 5765.55,
+          "median": 3890.5,
+          "p95": 16384.0,
+          "max": 16384,
+          "sum": 1141578
+        },
+        "by_subset": {
+          "Biology": {
+            "correct": 10,
+            "total": 19,
+            "acc_pct": 52.63,
+            "ci95_pct": [
+              31.71,
+              72.67
+            ],
+            "truncated": 5,
+            "loop_detected": 0,
+            "parse_fail": 5
+          },
+          "Chemistry": {
+            "correct": 68,
+            "total": 93,
+            "acc_pct": 73.12,
+            "ci95_pct": [
+              63.32,
+              81.08
+            ],
+            "truncated": 19,
+            "loop_detected": 1,
+            "parse_fail": 18
+          },
+          "Physics": {
+            "correct": 80,
+            "total": 86,
+            "acc_pct": 93.02,
+            "ci95_pct": [
+              85.6,
+              96.76
+            ],
+            "truncated": 4,
+            "loop_detected": 0,
+            "parse_fail": 4
+          }
+        },
+        "input_sha256": "418479b961369e254dc6aa0633339000d09358653d85c35536c1342f809de337",
+        "combined_wall_s": 20752.18,
+        "combined_agg_tok_per_s": 71.22,
+        "paired_mcnemar_vs_baselines": {
+          "bf16": {
+            "delta_items": -6,
+            "delta_pp": -3.03,
+            "exact_mcnemar_p": 0.145996,
+            "both_non_truncated_n": 166,
+            "both_non_truncated_delta": -1,
+            "both_non_truncated_mcnemar_p": 1.0
+          },
+          "hw_mxfp8": {
+            "delta_items": -10,
+            "delta_pp": -5.05,
+            "exact_mcnemar_p": 0.006348,
+            "both_non_truncated_n": 169,
+            "both_non_truncated_delta": -5,
+            "both_non_truncated_mcnemar_p": 0.0625
+          },
+          "meta_qad_nvfp4": {
+            "delta_items": -5,
+            "delta_pp": -2.53,
+            "exact_mcnemar_p": 0.266846,
+            "both_non_truncated_n": 166,
+            "both_non_truncated_delta": -3,
+            "both_non_truncated_mcnemar_p": 0.25
+          }
+        }
       }
     },
     "encode": {
@@ -266,6 +454,9 @@
     "raw_wikitext2_results.json",
     "raw_gate0_verify.json",
     "raw_400bpw_results.json",
+    "raw_aime2425_summary.json",
+    "raw_gpqa_diamond_summary.json",
+    "raw_grading_and_paired_audit.json",
     "bvt_manifest.json",
     "memcheck_bvt4_r400.log"
   ]
