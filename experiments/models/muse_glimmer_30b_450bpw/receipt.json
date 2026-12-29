@@ -328,14 +328,29 @@
     }
   },
   "artifacts": [
-    "receipt.json",
     "REPORT.md",
-    "AUDIT_VERIFICATION.md",
-    "raw_bvt_v4_muse450_results.json",
-    "raw_gate0_results.json",
     "bvt_manifest.json",
+    "checkpoint_SHA256SUMS.txt",
+    "cu/bvt4_ultra_encoder.cu",
+    "cu/bvt4_v4_450_ops.cu",
+    "cu/hyb_wava_d4_fast_450.cu",
+    "cu/sm120_bvt4_ldg128_abi_v450.cu",
+    "gate0_results.json",
+    "gpu_release.txt",
     "hw_telemetry.json",
-    "memcheck.log",
-    "cuobjdump_resource_usage.txt"
+    "logs/cuobjdump_resource_usage.txt",
+    "logs/gate0.log",
+    "logs/memcheck.log",
+    "logs/run_450_final.log",
+    "luts/bvt4_v4_450_luts_manifest.json",
+    "luts/bvt4_v4_450_luts_u16.npz",
+    "luts/p1_4k_d4_u16.bin",
+    "luts/p2_4k_d4_u16.bin",
+    "raw_bvt_v4_muse450_results.json",
+    "scripts/bvt4_v4_450_codec.py",
+    "scripts/gate0_bvt4_v4_muse450.py",
+    "scripts/memcheck_450_selftest.py",
+    "scripts/muse_eval_utils.py",
+    "scripts/run_bvt4_v4_muse450_final.py"
   ]
 }
