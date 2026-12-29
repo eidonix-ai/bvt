@@ -1,0 +1,20 @@
+{
+  "aime": {
+    "n": 60,
+    "correct": 55,
+    "acc_pct": 91.67,
+    "errors": 0
+  },
+  "gpqa_diamond": {
+    "n": 198,
+    "correct": 163,
+    "acc_pct": 82.32,
+    "errors": 0
+  },
+  "math500": {
+    "n": 500,
+    "correct": 405,
+    "acc_pct": 81.0,
+    "errors": 0
+  }
+}

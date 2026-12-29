@@ -1,0 +1,268 @@
+{
+  "schema_version": "bvt.receipt.v1",
+  "tier": "tier2_paper",
+  "timestamp_utc": "2026-12-29T22:49:22Z",
+  "git_commit": "eidonix-ai/flashinfer@3ee42186; eidonix-ai/flare-recipes@fcb26b4; eidonix-ai/bvt@564a147",
+  "model": {
+    "name": "eidonix/GLM-5.4-BVT-HYB-E4M3-3.42bpw",
+    "revision": "e123c583d8cea643b7fec941d9b4b925a4ca4c2b",
+    "bpw_resident": 3.42,
+    "calibration_dataset": "eidonix/eidocal-ptq",
+    "calibration_commit": "44214fd",
+    "qad_stage": "ptq_step0",
+    "teacher_engine": "native_tp4"
+  },
+  "codec": {
+    "token": "HYB-E4M3",
+    "tile_layout": "hyb_n32k64",
+    "sign_xor_mode": "hash_msb_d2 (single-plane <=4.0) + pair_msb_swap (coupled Vernier 4.5/5.0)",
+    "rate_ids": [
+      0,
+      1,
+      3,
+      5,
+      6,
+      7
+    ],
+    "rate_s_bits": [
+      11,
+      11,
+      11,
+      10,
+      9,
+      8
+    ],
+    "lut_plane1_sha256": "40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49",
+    "lut_plane1_d4_sha256": "89f771da9c057f05b4fc1fd51ef0327caac5baf1d6a39e3d2789d0491471be62",
+    "lut_plane2_sha256": "2ec820ec4ae21ffd6eaf35b538dfb589439a5ac2c83f9a317ebc5fdb1c9e7bb4",
+    "vernier_delta": 2
+  },
+  "hardware": {
+    "gpu_sku": "NVIDIA RTX PRO 6000 Blackwell Max-Q (300 W TDP)",
+    "gpu_count": 4,
+    "driver": "595.71.05",
+    "cuda": "13.0",
+    "clocks_mem_max_mhz": 14001,
+    "clocks_mem_active_mhz": 13365,
+    "nvml_mem_vf_offset": 0,
+    "nvml_gpc_vf_offset": 0,
+    "power_limit_w": 300.0,
+    "power_default_limit_w": 300.0,
+    "zero_offset_verified": true,
+    "cold_l2_flush_mib": 256,
+    "notes": "300 W Max-Q Workstation SKU explicitly disclosed (not 600 W Workstation Edition). Encode, Core F1 TP=4/DCP=4 serving qual, and Tier-2 reasoning all ran on 4 GPUs at stock 0-offset clocks."
+  },
+  "safety": {
+    "memcheck_errors": 0,
+    "max_local_bytes": 0,
+    "max_stl_ldl": 0,
+    "inhomog_row_scale_rel_err": 0.0,
+    "pytest_passed": "Gate 0 bit-exact 0.0e+00 (D2 6/6 + D4 6/6 + Vernier 2/2) + BVT4-008 v34 Regime-0 FP32 FMA audit (26/26 decode cubins 0 B stack/local, 0 memcheck errors, 100% finite through rms=100)"
+  },
+  "metrics": {
+    "quality": {
+      "ood_15": {
+        "n_rows": 15,
+        "n_positions": 960,
+        "kl_lumped_pos_mean": 0.029159,
+        "kl_lumped_pos_ci95": [
+          0.022746,
+          0.036575
+        ],
+        "top1_pos_pct": 94.375,
+        "tv95": 0.176053,
+        "kl_p99": 0.314018,
+        "no_mtp_verified": true,
+        "missing_tokens": 0
+      },
+      "eidocat_v220": {
+        "n_rows": 178,
+        "n_positions": 2847,
+        "kl_lumped_pos_mean": 0.554835,
+        "kl_lumped_pos_ci95": [
+          0.485666,
+          0.628991
+        ],
+        "top1_pos_pct": 75.518,
+        "kl_p95": 3.083767,
+        "no_mtp_verified": true,
+        "missing_tokens": 0
+      },
+      "eval_dev_384": {
+        "n_rows": 384,
+        "n_positions": 6510,
+        "kl_lumped_pos_mean": 0.075749,
+        "kl_lumped_pos_ci95": [
+          0.063344,
+          0.090372
+        ],
+        "kl_lumped_row_mean": 0.075845,
+        "top1_pos_pct": 93.472,
+        "tv95": 0.291277,
+        "kl_p99": 1.278611,
+        "student_no_mtp_verified": true,
+        "missing_tokens": 0
+      },
+      "eval_confirm_1152_sealed": {
+        "n_rows": 1152,
+        "n_positions": 19504,
+        "kl_lumped_pos_mean": 0.069521,
+        "kl_lumped_pos_ci95": [
+          0.063879,
+          0.075652
+        ],
+        "kl_lumped_row_mean": 0.069603,
+        "top1_pos_pct": 93.663,
+        "tv95": 0.285698,
+        "kl_p99": 1.160849,
+        "student_no_mtp_verified": true,
+        "missing_tokens": 0,
+        "delta_vs_prefreeze_d32_pct": -4.09
+      },
+      "gate5a_mtp5": {
+        "n_steps": 32,
+        "mean_kl": 0.011501,
+        "median_kl": 0.000207,
+        "max_kl": 0.110509,
+        "top1_pct": 96.88,
+        "pass": true
+      },
+      "gate_b_pass_9_of_9": true,
+      "needle_128k": {
+        "prompt_tokens": 129046,
+        "completion_tokens": 75,
+        "elapsed_s": 55.782,
+        "prefill_tok_s_approx": 2313.4,
+        "content_pass": true,
+        "any_pass": true,
+        "reply": "BVT-V4-GLM54-847291"
+      },
+      "aime_24_25": {
+        "n": 60,
+        "correct": 55,
+        "acc_pct": 91.67,
+        "aime_2024": "28/30 (93.33%)",
+        "aime_2025": "27/30 (90.00%)",
+        "errors": 0,
+        "length_cap": 4
+      },
+      "gpqa_diamond": {
+        "n": 198,
+        "correct": 163,
+        "acc_pct": 82.32,
+        "errors": 0,
+        "length_cap": 27
+      },
+      "math500": {
+        "n": 500,
+        "eval_runner_threaded_exact_correct": 405,
+        "eval_runner_threaded_exact_acc_pct": 81.0,
+        "math_verify_mainthread_correct": 493,
+        "math_verify_mainthread_acc_pct": 98.6,
+        "errors": 0,
+        "length_cap": 1,
+        "extracted_none": 1,
+        "note": "eval_runner called math_verify.verify() inside worker threads where default signal.SIGALRM raised ValueError and was swallowed, falling back to exact string match (405/500). Main-thread math_verify (timeout_seconds=None) on identical raw outputs scores 493/500 (98.60%)."
+      },
+      "decoding": {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": -1,
+        "max_new_tokens": 16384,
+        "seed": 42
+      }
+    },
+    "serving": {
+      "engine": "flare 0.7.11",
+      "topology": {
+        "tp": 4,
+        "dcp": 4,
+        "mtp_depth": 5,
+        "concurrency": 32,
+        "kv_cache_tokens_nomtp": 983040,
+        "kv_cache_tokens_mtp5": 917504,
+        "kv_cache_tokens": 917504
+      },
+      "host_offload_gib": 0.0,
+      "cold_prefill_tok_s": {
+        "2k": 2764.9,
+        "8k": 2859.2,
+        "32k": 2738.1,
+        "128k_e2e": 2313.4
+      },
+      "mtp5_decode_agg_tok_s": {
+        "C1": 91.1,
+        "C4": 172.7,
+        "C8": 221.2,
+        "C16": 288.2,
+        "C32": 420.5
+      },
+      "tool_call_pass": true,
+      "multi_turn_pass": true,
+      "telemetry_1hz": {
+        "encode": {
+          "samples": 241864,
+          "graphics_mhz_median": 2347.0,
+          "graphics_mhz_max": 2370.0,
+          "memory_mhz_median": 13365.0,
+          "memory_mhz_max": 14001.0,
+          "power_w_mean": 203.7,
+          "power_w_max": 288.4,
+          "power_limit_w": 300.0,
+          "temp_c_max": 89.0
+        },
+        "step4a_kld": {
+          "samples": 38848,
+          "graphics_mhz_median": 2272.0,
+          "graphics_mhz_max": 2362.0,
+          "memory_mhz_median": 13365.0,
+          "memory_mhz_max": 14001.0,
+          "power_w_mean": 169.4,
+          "power_w_max": 272.5,
+          "power_limit_w": 300.0,
+          "temp_c_max": 84.0
+        },
+        "step4b_mtp5": {
+          "samples": 1132,
+          "graphics_mhz_median": 2272.0,
+          "graphics_mhz_max": 2347.0,
+          "memory_mhz_median": 13365.0,
+          "memory_mhz_max": 14001.0,
+          "power_w_mean": 144.6,
+          "power_w_max": 299.0,
+          "power_limit_w": 300.0,
+          "temp_c_max": 80.0
+        },
+        "tier2_reasoning": {
+          "samples": 16496,
+          "graphics_mhz_median": 2152.0,
+          "graphics_mhz_max": 2362.0,
+          "memory_mhz_median": 13365.0,
+          "memory_mhz_max": 14001.0,
+          "power_w_mean": 272.2,
+          "power_w_max": 306.8,
+          "power_limit_w": 300.0,
+          "temp_c_max": 90.0
+        }
+      }
+    }
+  },
+  "artifacts": [
+    "AUDIT_VERIFICATION.md",
+    "REPORT.md",
+    "SHA256SUMS.txt",
+    "raw_gate0_receipt.json",
+    "raw_kld_eidocat_v220.json",
+    "raw_kld_eval_confirm_1152.json",
+    "raw_kld_eval_dev_384.json",
+    "raw_kld_ood15.json",
+    "raw_math500_regrade_math_verify.json",
+    "raw_needle_128k.json",
+    "raw_nvml_offsets.json",
+    "raw_qualify_mtp5.json",
+    "raw_telemetry_summary.json",
+    "raw_tier2_summary.json",
+    "raw_toolcall_multiturn.json",
+    "receipt.json"
+  ]
+}

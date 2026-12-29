@@ -1,0 +1,26 @@
+[
+  {
+    "gpu": 0,
+    "nvml_gpc_vf_offset": 0,
+    "nvml_mem_vf_offset": 0,
+    "power_limit_w": 300.0
+  },
+  {
+    "gpu": 1,
+    "nvml_gpc_vf_offset": 0,
+    "nvml_mem_vf_offset": 0,
+    "power_limit_w": 300.0
+  },
+  {
+    "gpu": 2,
+    "nvml_gpc_vf_offset": 0,
+    "nvml_mem_vf_offset": 0,
+    "power_limit_w": 300.0
+  },
+  {
+    "gpu": 3,
+    "nvml_gpc_vf_offset": 0,
+    "nvml_mem_vf_offset": 0,
+    "power_limit_w": 300.0
+  }
+]

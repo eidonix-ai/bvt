@@ -1,0 +1,11 @@
+{
+  "n": 500,
+  "eval_runner_threaded_exact_correct": 405,
+  "eval_runner_threaded_exact_acc_pct": 81.0,
+  "math_verify_mainthread_correct": 493,
+  "math_verify_mainthread_acc_pct": 98.6,
+  "errors": 0,
+  "length_cap": 1,
+  "extracted_none": 1,
+  "note": "eval_runner called math_verify.verify() inside worker threads where default signal.SIGALRM raised ValueError and was swallowed, falling back to exact string match (405/500). Main-thread math_verify (timeout_seconds=None) on identical raw outputs scores 493/500 (98.60%)."
+}

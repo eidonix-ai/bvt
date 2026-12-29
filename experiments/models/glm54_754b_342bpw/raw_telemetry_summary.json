@@ -1,0 +1,46 @@
+{
+  "encode": {
+    "samples": 241864,
+    "graphics_mhz_median": 2347.0,
+    "graphics_mhz_max": 2370.0,
+    "memory_mhz_median": 13365.0,
+    "memory_mhz_max": 14001.0,
+    "power_w_mean": 203.7,
+    "power_w_max": 288.4,
+    "power_limit_w": 300.0,
+    "temp_c_max": 89.0
+  },
+  "step4a_kld": {
+    "samples": 38848,
+    "graphics_mhz_median": 2272.0,
+    "graphics_mhz_max": 2362.0,
+    "memory_mhz_median": 13365.0,
+    "memory_mhz_max": 14001.0,
+    "power_w_mean": 169.4,
+    "power_w_max": 272.5,
+    "power_limit_w": 300.0,
+    "temp_c_max": 84.0
+  },
+  "step4b_mtp5": {
+    "samples": 1132,
+    "graphics_mhz_median": 2272.0,
+    "graphics_mhz_max": 2347.0,
+    "memory_mhz_median": 13365.0,
+    "memory_mhz_max": 14001.0,
+    "power_w_mean": 144.6,
+    "power_w_max": 299.0,
+    "power_limit_w": 300.0,
+    "temp_c_max": 80.0
+  },
+  "tier2_reasoning": {
+    "samples": 16496,
+    "graphics_mhz_median": 2152.0,
+    "graphics_mhz_max": 2362.0,
+    "memory_mhz_median": 13365.0,
+    "memory_mhz_max": 14001.0,
+    "power_w_mean": 272.2,
+    "power_w_max": 306.8,
+    "power_limit_w": 300.0,
+    "temp_c_max": 90.0
+  }
+}

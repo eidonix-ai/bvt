@@ -1,0 +1,234 @@
+{
+  "timestamp_utc": "2026-12-29T20:16:58Z",
+  "mode_label": "glm54_bvt_v4_342_mtp5",
+  "model_id": "GLM-5.4",
+  "gate5a": {
+    "n_steps": 32,
+    "mean_kl": 0.011501,
+    "median_kl": 0.000207,
+    "max_kl": 0.110509,
+    "top1_pct": 96.88,
+    "pass": true
+  },
+  "gate_b": {
+    "passed": 9,
+    "total": 9,
+    "all_pass": true,
+    "tests": [
+      {
+        "name": "math_1",
+        "ok": true,
+        "latency_s": 2.59,
+        "usage": {
+          "prompt_tokens": 30,
+          "completion_tokens": 307,
+          "total_tokens": 337,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 298
+          }
+        },
+        "snippet": "\\boxed{309177}"
+      },
+      {
+        "name": "math_2",
+        "ok": true,
+        "latency_s": 0.54,
+        "usage": {
+          "prompt_tokens": 35,
+          "completion_tokens": 35,
+          "total_tokens": 70,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 28
+          }
+        },
+        "snippet": "\\boxed{24}"
+      },
+      {
+        "name": "math_3",
+        "ok": true,
+        "latency_s": 0.65,
+        "usage": {
+          "prompt_tokens": 33,
+          "completion_tokens": 37,
+          "total_tokens": 70,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 29
+          }
+        },
+        "snippet": "\\boxed{1275}"
+      },
+      {
+        "name": "math_4",
+        "ok": true,
+        "latency_s": 0.57,
+        "usage": {
+          "prompt_tokens": 33,
+          "completion_tokens": 36,
+          "total_tokens": 69,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 28
+          }
+        },
+        "snippet": "\\boxed{10379}"
+      },
+      {
+        "name": "math_5",
+        "ok": true,
+        "latency_s": 1.25,
+        "usage": {
+          "prompt_tokens": 35,
+          "completion_tokens": 126,
+          "total_tokens": 161,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 119
+          }
+        },
+        "snippet": "\\boxed{1}"
+      },
+      {
+        "name": "code_1",
+        "ok": true,
+        "latency_s": 3.13,
+        "usage": {
+          "prompt_tokens": 42,
+          "completion_tokens": 294,
+          "total_tokens": 336,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 167
+          }
+        },
+        "snippet": "```python\ndef fib(n):\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n```\n\nThis runs in O(n) time and O(1) space. Handles the base cases naturally: `fib"
+      },
+      {
+        "name": "code_2",
+        "ok": true,
+        "latency_s": 8.19,
+        "usage": {
+          "prompt_tokens": 30,
+          "completion_tokens": 874,
+          "total_tokens": 904,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 461
+          }
+        },
+        "snippet": "```python\ndef is_prime(n):\n    \"\"\"Return True if n is a prime number, False otherwise.\"\"\"\n    if n < 2:\n        return False\n    if n < 4:          # 2 and 3 are prime\n        retu"
+      },
+      {
+        "name": "code_3",
+        "ok": true,
+        "latency_s": 7.84,
+        "usage": {
+          "prompt_tokens": 34,
+          "completion_tokens": 810,
+          "total_tokens": 844,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 400
+          }
+        },
+        "snippet": "```python\ndef merge_sorted(a, b):\n    \"\"\"Merge two sorted lists into one sorted list.\n\n    Time:  O(n + m)\n    Space: O(n + m) for the output\n    \"\"\"\n    result = []\n    i = j = 0\n"
+      },
+      {
+        "name": "needle_32k",
+        "ok": true,
+        "latency_s": 13.73,
+        "usage": {
+          "prompt_tokens": 33045,
+          "completion_tokens": 65,
+          "total_tokens": 33110,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 52
+          }
+        },
+        "snippet": "VERNIER-E4M3-918273"
+      }
+    ]
+  },
+  "speed": {
+    "cold_prefill": {
+      "2048": {
+        "prompt_tokens": 2048,
+        "ttft_s": 0.741,
+        "tok_per_s": 2764.9
+      },
+      "8192": {
+        "prompt_tokens": 8192,
+        "ttft_s": 2.865,
+        "tok_per_s": 2859.2
+      },
+      "32768": {
+        "prompt_tokens": 32768,
+        "ttft_s": 11.967,
+        "tok_per_s": 2738.1
+      }
+    },
+    "real_chat_384": {
+      "C=1": {
+        "concurrency": 1,
+        "total_completion_tokens": 384,
+        "wall_s": 4.21,
+        "comm_tok_per_s": 91.1,
+        "sum_tok_per_s": 91.1,
+        "per_user_tok_per_s": 91.1
+      },
+      "C=4": {
+        "concurrency": 4,
+        "total_completion_tokens": 1536,
+        "wall_s": 8.89,
+        "comm_tok_per_s": 172.7,
+        "sum_tok_per_s": 179.7,
+        "per_user_tok_per_s": 43.2
+      },
+      "C=8": {
+        "concurrency": 8,
+        "total_completion_tokens": 3072,
+        "wall_s": 13.89,
+        "comm_tok_per_s": 221.2,
+        "sum_tok_per_s": 226.1,
+        "per_user_tok_per_s": 27.6
+      },
+      "C=16": {
+        "concurrency": 16,
+        "total_completion_tokens": 6144,
+        "wall_s": 21.32,
+        "comm_tok_per_s": 288.2,
+        "sum_tok_per_s": 297.0,
+        "per_user_tok_per_s": 18.0
+      },
+      "C=32": {
+        "concurrency": 32,
+        "total_completion_tokens": 12288,
+        "wall_s": 29.22,
+        "comm_tok_per_s": 420.5,
+        "sum_tok_per_s": 429.7,
+        "per_user_tok_per_s": 13.1
+      }
+    }
+  }
+}

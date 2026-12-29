@@ -1,0 +1,73 @@
+{
+  "schema": "eidonix.eidocat_v220.student_eval.v1",
+  "timestamp_utc": "2026-12-29T16:09:24Z",
+  "teacher_model": "zai-org/GLM-5.4",
+  "teacher_revision": "e123c583d8cea643b7fec941d9b4b925a4ca4c2b",
+  "teacher_pack_sha256": "c6537e462d068b0135e3cd863269b574e51ec5254c230950c73dba011274e7ae",
+  "student_model": "GLM-5.4",
+  "num_parents": 178,
+  "total_positions": 2847,
+  "student_no_mtp_verified": true,
+  "speculative_rounds_delta": 0.0,
+  "missing_tokens": 0,
+  "overall": {
+    "n_rows": 178,
+    "n_positions": 2847,
+    "kl_lumped_pos_mean": 0.554835,
+    "kl_lumped_pos_ci95": [
+      0.485666,
+      0.628991
+    ],
+    "kl_lumped_row_mean": 0.554916,
+    "kl_lumped_row_ci95": [
+      0.485848,
+      0.629099
+    ],
+    "kl_median": 0.063354,
+    "kl_p99": 8.878794,
+    "top1_pos_pct": 75.518,
+    "top1_pos_ci95_pct": [
+      73.727,
+      77.258
+    ],
+    "top1_row_pct": 75.52,
+    "top1_row_ci95_pct": [
+      73.729,
+      77.261
+    ],
+    "tv_mean": 0.199541,
+    "tv95": 0.734918,
+    "kl_p95": 3.083767
+  },
+  "by_activity": {
+    "unknown": {
+      "n_rows": 178,
+      "n_positions": 2847,
+      "kl_lumped_pos_mean": 0.554835,
+      "kl_lumped_pos_ci95": [
+        0.484745,
+        0.62844
+      ],
+      "kl_lumped_row_mean": 0.554916,
+      "kl_lumped_row_ci95": [
+        0.484748,
+        0.62844
+      ],
+      "kl_median": 0.063354,
+      "kl_p99": 8.878794,
+      "top1_pos_pct": 75.518,
+      "top1_pos_ci95_pct": [
+        73.701,
+        77.248
+      ],
+      "top1_row_pct": 75.52,
+      "top1_row_ci95_pct": [
+        73.701,
+        77.248
+      ],
+      "tv_mean": 0.199541,
+      "tv95": 0.734918
+    }
+  },
+  "elapsed_seconds": 909.81
+}
