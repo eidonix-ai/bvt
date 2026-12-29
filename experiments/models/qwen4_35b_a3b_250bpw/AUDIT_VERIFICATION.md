@@ -1,6 +1,6 @@
 # Independent Adversarial Audit — `Qwen4-35B-A3B-BVT-HYB-E4M3-2.50bpw`
 
-**Audit Date:** December 29, 2026 (`08:15 UTC`)  
+**Audit Date:** December 29, 2026 (`13:42 UTC`)  
 **Target Directory:** `experiments/models/qwen4_35b_a3b_250bpw/`  
 **Schema Spec:** `spec/receipt.schema.json` (`e512e56`, JSON Schema Draft 2020-12)  
 **Verdict:** **PASS**
@@ -9,9 +9,9 @@
 
 ## 1. Raw Artifact & Checksum Integrity
 
-- Source archive `SHA256SUMS.txt` verified **21/21 OK** prior to staging sanitized public files.
-- Published directory `SHA256SUMS.txt` covers all 11 files (`receipt.json`, `REPORT.md`, `AUDIT_VERIFICATION.md`, `raw_bvt4_40L_kld_results.json`, `raw_gate0_bvt4_results.json`, `raw_aime2425_summary.json`, `raw_aime2425_ext32k_10trunc_summary.json`, `raw_gpqa_diamond_summary.json`, `bvt_manifest.json`, `nvml_telemetry.json`, `memcheck_probe.log`).
-- Raw reasoning per-item JSONL traces independently recounted (`AIME 24+25 16K`: `60` rows, `46` correct [`76.67%`], `10` trunc, `0` loops, `46/50` NT [`92.00%`], `0` NT parse fails; `AIME 24+25 32K ext`: exact `10` truncated IDs verified, `5/5` NT correct [`100.0%`], `5` trunc, `0` loops -> merged `51/60` [`85.00%`], `51/55` NT [`92.73%`]; `GPQA Diamond`: `198` rows, `149` correct [`75.25%`], `30` trunc, `3` loops, `149/168` NT [`88.69%`], `0` NT parse fails).
+- Source build archive `SHA256SUMS.txt` verified **21/21 OK**; complete 3-benchmark matched reasoning archive verified **49/49 OK** prior to staging sanitized public files.
+- Published directory `SHA256SUMS.txt` covers all 18 files (`receipt.json`, `REPORT.md`, `AUDIT_VERIFICATION.md`, `raw_bvt4_40L_kld_results.json`, `raw_gate0_bvt4_results.json`, `raw_aime2425_summary.json`, `raw_aime2425_ext32k_10trunc_summary.json`, `raw_aime2425_bf16_summary.json`, `raw_aime2425_bf16_ext32k_summary.json`, `raw_gpqa_diamond_summary.json`, `raw_gpqa_diamond_bf16_summary.json`, `raw_math500_summary.json`, `raw_math500_bf16_summary.json`, `qwen4_paired_3bench_audit.json`, `qwen4_paired_3bench_audit.md`, `bvt_manifest.json`, `nvml_telemetry.json`, `memcheck_probe.log`).
+- All 8 raw per-item JSONL traces (`HYB 2.50bpw` & matched `BF16` across `AIME 16K`, `AIME 32K ext`, `GPQA Diamond`, `MATH-500`) independently recounted (`0` non-truncated parse fails across all `1,516` evaluations): `BF16` `AIME 16K 50/60`, `32K 54/60`, `GPQA 160/198 (1 lp)`, `MATH-500 427/500 raw / 482/500 Sym`; `HYB 2.50bpw` `AIME 16K 46/60`, `32K 51/60`, `GPQA 149/198 (3 lp)`, `MATH-500 441/500 raw / 482/500 Sym` (`682/758 = 89.97%` vs `696/758 = 91.82%`, `97.99%` BF16 retention, `p = 0.0595`).
 - Canonical LUT verified fail-closed: `P1_8K_D2` (`MUL_0xCB622CEC`, `sigma=16.00`, `rms=15.99838`, `0` NaNs) `sha256 = 40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49`.
 
 ## 2. Numerical Cross-Verification (`receipt.json` vs. Raw JSONs)
@@ -31,7 +31,9 @@
 | `compute-sanitizer --tool memcheck` errors | `0` | `0` (`memcheck_probe.log`) | **EXACT MATCH** |
 | `AIME 24+25` (`60`, `16K`, `T=0.7`, `W_q+A16`) | `46/60 (76.67%)`, `46/50` NT, `lp=0` | `46/60`, `46/50` NT, `lp=0` (raw `.jsonl`) | **EXACT MATCH** |
 | `AIME 24+25` (`32K` ext. merged, `B=10` ext.) | `51/60 (85.00%)`, `51/55` NT, `lp=0` | `5/5` NT on exact `10` trunc IDs (raw `.jsonl`) | **EXACT MATCH** |
-| `GPQA Diamond` (`198`, `16K`, `T=0.7`, `W_q+A16`) | `149/198 (75.25%)`, `149/168` NT, `lp=3` | `149/198`, `149/168` NT, `lp=3` (raw `.jsonl`) | **EXACT MATCH** |
+| `GPQA Diamond` (`198`, `16K`, `T=0.7`, `W_q+A16`) | `149/198 (75.25%)` vs `BF16 160/198 (80.81%)` | `149/198` (`lp=3`) vs `160/198` (`lp=1`) (raw `.jsonl`) | **EXACT MATCH** |
+| `MATH-500` (`500`, `16K`, `T=0.7`, `W_q+A16`) | `482/500 (96.40%)` Sym (`441` raw) vs `BF16 482/500` (`427` raw) | `441/500` vs `427/500` raw, `482` vs `482` Sym (`p=1.0`) | **EXACT MATCH** |
+| Pooled All-3 (`758`, `AIME 32K`, Sym) | `682/758 (89.97%)` vs `BF16 696/758 (91.82%)` | `97.99%` retention, McNemar `p=0.0595` | **EXACT MATCH** |
 
 ## 3. Anti-Confounder & Hygiene Checks
 

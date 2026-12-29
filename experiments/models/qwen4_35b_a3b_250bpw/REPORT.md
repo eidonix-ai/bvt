@@ -75,18 +75,22 @@ All evaluations ran under Uniform `W4A8` activations (`FWHT128 -> single K32_PER
 
 ---
 
-## 4. Official Reasoning Evaluation (`AIME 24+25` & `GPQA Diamond`, `16K` Cap)
+## 4. Official Matched Zero-Confounder Reasoning Evaluation (`AIME 24+25`, `GPQA Diamond`, `MATH-500` — `N = 758` Items)
 
-Pinned Qwen4 decoding (`temperature = 0.7`, `top_p = 0.95`, `top_k = 20`, `max_new_tokens = 16384`, `reasoning_effort = "high"`, `seed = 42 + item_index`) on `Qwen4FastEngine` (`W_q_bf16_emul + A16`, BF16-dequantized frozen `HYB-E4M3 2.50bpw` routed experts + BF16 activations, FP32 DeltaNet state, FP32 softmax/sampling, `allow_tf32 = False`, `allow_bf16_reduced_precision_reduction = False`):
+Pinned Qwen4 decoding (`temperature = 0.7`, `top_p = 0.95`, `top_k = 20`, `max_new_tokens = 16384` [plus matched `32768` AIME extension on truncated items], `reasoning_effort = "high"`, `seed = 42 + item_index`) on identical `Qwen4FastEngine` (`allow_tf32 = False`, `allow_bf16_reduced_precision_reduction = False`, `0` non-truncated parse fails across all `1,516` evaluations):
 
-| Benchmark | Overall Accuracy (`CI95`) | Non-Truncated Accuracy | Truncated (`16K`) | Non-Trunc Parse Fail | Loops | Throughput |
-|---|---:|---:|---:|---:|---:|---:|
-| **`AIME 24+25` (`16K` cap)** (`60`) | **`46/60` (`76.67%`)** `[64.56, 85.56]` | **`46/50` (`92.00%`)** | `10` (`16.7%`) | `0` | `0` | `55.04 tok/s` |
-| **`AIME 24+25` (`32K` ext. merged)** (`60`) | **`51/60` (`85.00%`)** `[73.89, 91.90]` | **`51/55` (`92.73%`)** | `5` (`8.3%`) | `0` | `0` | `33.76 tok/s` (`B=10` ext.) |
-| **`GPQA Diamond` (`16K` cap)** (`198`) | **`149/198` (`75.25%`)** `[68.80, 80.74]` | **`149/168` (`88.69%`)** | `30` (`15.2%`) | `0` | `3` | `58.35 tok/s` |
+| Benchmark / Split (`N`) | Matched `BF16` (`16.0 bpw`) | **Frozen `HYB-E4M3 2.50bpw` (`0` QAD)** | `Δ` (`HYB − BF16`) | **BF16 Retention** | Exact McNemar `p` |
+|---|---:|---:|---:|---:|---:|
+| `AIME 24+25` (`16K`, `60`) | `50/60 (83.33%)` (`0` lp) | **`46/60 (76.67%)`** (`0` lp) | `-6.67 pp (-4)` | **`92.00%`** | `0.2891` |
+| **`AIME 24+25` (`32K` ext., `60`)** | **`54/60 (90.00%)`** (`0` lp) | **`51/60 (85.00%)`** (`0` lp) | `-5.00 pp (-3)` | **`94.44%`** | `0.5078` |
+| **`GPQA Diamond` (`16K`, `198`)** | **`160/198 (80.81%)`** (`1` lp) | **`149/198 (75.25%)`** (`3` lp) | `-5.56 pp (-11)` | **`93.12%`** | `0.0347` |
+| ↳ `GPQA Physics` (`86`) | `80/86 (93.02%)` | **`80/86 (93.02%)`** (`0` lp) | **`+0.00 pp (0)`** | **`100.00%`** | `1.0000` |
+| ↳ `GPQA Mutually Non-Truncated` (`162`) | `150/162 (92.59%)` | **`143/162 (88.27%)`** | `-4.32 pp (-7)` | **`95.33%`** | `0.0156` |
+| **`MATH-500` (`16K`, uniform SymPy `v1`, `500`)** | **`482/500 (96.40%)`** (`0` lp) | **`482/500 (96.40%)`** (`0` lp) | **`+0.00 pp (0)`** | **`100.00%`** | `1.0000` |
+| ↳ `MATH-500` (`16K`, raw `8ef59a64`, `500`) | `427/500 (85.40%)` | **`441/500 (88.20%)`** | `+2.80 pp (+14)` | `103.28%` | `0.0161` |
+| **Pooled All-3 (`758`, `AIME 32K`, Sym)** | **`696/758 (91.82%)`** | **`682/758 (89.97%)`** | **`-1.85 pp (-14)`** | **`97.99%`** | **`0.0595`** |
 
-- **Subsets:** `AIME 24 (16K -> 32K)`: `24/30 -> 26/30 (86.67%)`, `AIME 25 (16K -> 32K)`: `22/30 -> 25/30 (83.33%)`. On the `10` items truncated at `16K`, extending the cap to `32,768` tokens (`B=10`, identical per-item seeds `42 + item_index`) yielded **`5/5 (100.0%)`** on every item that finished (`5` remaining hit `32K`, `0` loops). `GPQA Physics`: `80/86 (93.02%, 0 loops)`, `Chemistry`: `60/93 (64.52%, 1 loop)`, `Biology`: `9/19 (47.37%, 2 loops)`.
-- **Matched-Control & Batching Disclosure:** The frozen `16K` (`B=60`) receipt is preserved untouched alongside the `32K` (`B=10` on the `10` truncated items) extension; a full matched `BF16` baseline (`16K` -> `32K` -> `GPQA`) on the identical `Qwen4FastEngine` harness is running for paired comparison.
+- **Headline `2.50 bpw` Sparse-MoE Retention (`6.4×` Routed-Expert Compression, `0` QAD):** Across all `758` matched zero-confounder reasoning evaluations, frozen `2.50 bpw` `HYB-E4M3` retains **`97.99%`** of full `BF16` accuracy (`p = 0.0595`), tying `BF16` identically on **`MATH-500` (`482/500 = 96.40%`, `8:8`, `p = 1.0`, `124/124` Algebra, `126/134` Level-5 vs `BF16` `125/134`)** and **`GPQA Physics` (`80/86 = 93.02%`, `p = 1.0`)**, and retaining **`94.44%`** on `32K` `AIME 24+25` (`51/60` vs `54/60`, `p = 0.5078`, `0` loops). Full item-level paired audit in `qwen4_paired_3bench_audit.{json,md}`.
 
 ---
 

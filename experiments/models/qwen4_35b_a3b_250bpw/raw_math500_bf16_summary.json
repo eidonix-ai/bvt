@@ -1,0 +1,160 @@
+{
+  "timestamp_utc": "2026-12-29T12:12:18Z",
+  "model_name": "Qwen4-35B-A3B-BF16",
+  "benchmark": "math500",
+  "benchmark_file": "math500.jsonl",
+  "benchmark_sha256": "3497066c7fbc8d10ba11337d80290c390680e5b6493d8bd724926ff55791fcf5",
+  "precision_disclosure": "BF16 + A16 (unquantized Qwen/Qwen4-35B-A3B BF16 weights + BF16 activations, FP32 DeltaNet state, FP32 softmax/sampling, allow_tf32=False, allow_bf16_reduced_precision_reduction=False)",
+  "serving_engine": "Qwen4FastEngine (PyTorch 2.14.1+cu132, transformers 5.23.0, torch._grouped_mm BF16 MoE, SDPA GQA + O(1) QSA block cache, NVMe-mmap PLE)",
+  "chat_template": "Qwen4Tokenizer.apply_chat_template(add_generation_prompt=True, tokenize=True) [default thinking enabled, reasoning_effort=high]",
+  "decoding": {
+    "temperature": 0.7,
+    "top_p": 0.95,
+    "top_k": 20,
+    "max_new_tokens": 16384,
+    "reasoning_effort": "high",
+    "seed": 42,
+    "per_item_seed_rule": "42 + item_index"
+  },
+  "hardware": {
+    "gpu_sku": "DGX Spark GB10",
+    "gpu_count": 1,
+    "memory_architecture": "unified_lpddr5x",
+    "nvml_gpc_vf_offset": 0,
+    "nvml_mem_vf_offset": null,
+    "nvml_gpc_rc": 0,
+    "nvml_mem_rc": 3,
+    "driver": "580.178.04",
+    "cuda": "13.2",
+    "gpu_name_raw": "NVIDIA GB10"
+  },
+  "batch_size": 48,
+  "wall_s": 7847.18,
+  "emitted_tokens_run": 445798,
+  "agg_tok_per_s": 56.81,
+  "total_tokens_all": 445798,
+  "n_total": 500,
+  "correct": 427,
+  "acc_pct": 85.4,
+  "wilson_ci95_pct": [
+    82.04,
+    88.23
+  ],
+  "parse_fail_count": 3,
+  "parse_fail_rate_pct": 0.6,
+  "truncated_count": 3,
+  "truncation_rate_pct": 0.6,
+  "loop_detected_count": 0,
+  "hit_end_think_count": 497,
+  "parse_sources": {
+    "final_boxed": 497,
+    "parse_fail": 3
+  },
+  "total_gen_tokens": {
+    "mean": 891.6,
+    "median": 459.0,
+    "p95": 2837.0,
+    "max": 16384,
+    "sum": 445798
+  },
+  "reasoning_tokens": {
+    "mean": 563.07,
+    "median": 164.0,
+    "p95": 2148.0,
+    "max": 16384,
+    "sum": 281536
+  },
+  "final_tokens": {
+    "mean": 326.54,
+    "median": 285.5,
+    "p95": 678.0,
+    "max": 1045,
+    "sum": 163268
+  },
+  "by_subset": {
+    "Algebra": {
+      "correct": 107,
+      "total": 124,
+      "acc_pct": 86.29,
+      "ci95_pct": [
+        79.14,
+        91.26
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    },
+    "Counting & Probability": {
+      "correct": 37,
+      "total": 38,
+      "acc_pct": 97.37,
+      "ci95_pct": [
+        86.51,
+        99.53
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    },
+    "Geometry": {
+      "correct": 36,
+      "total": 41,
+      "acc_pct": 87.8,
+      "ci95_pct": [
+        74.46,
+        94.68
+      ],
+      "truncated": 2,
+      "loop_detected": 0,
+      "parse_fail": 2
+    },
+    "Intermediate Algebra": {
+      "correct": 78,
+      "total": 97,
+      "acc_pct": 80.41,
+      "ci95_pct": [
+        71.42,
+        87.09
+      ],
+      "truncated": 1,
+      "loop_detected": 0,
+      "parse_fail": 1
+    },
+    "Number Theory": {
+      "correct": 58,
+      "total": 62,
+      "acc_pct": 93.55,
+      "ci95_pct": [
+        84.55,
+        97.46
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    },
+    "Prealgebra": {
+      "correct": 65,
+      "total": 82,
+      "acc_pct": 79.27,
+      "ci95_pct": [
+        69.28,
+        86.63
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    },
+    "Precalculus": {
+      "correct": 46,
+      "total": 56,
+      "acc_pct": 82.14,
+      "ci95_pct": [
+        70.16,
+        90.0
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    }
+  }
+}
