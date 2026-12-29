@@ -1,7 +1,7 @@
 {
   "schema_version": "bvt.receipt.v1",
   "tier": "tier2_paper",
-  "timestamp_utc": "2026-12-29T07:03:00Z",
+  "timestamp_utc": "2026-12-29T10:02:00Z",
   "git_commit": "e512e56",
   "model": {
     "name": "Muse-Glimmer-1.5-30B-BVT-HYB-E4M3-5.50bpw",
@@ -612,6 +612,30 @@
           "delta_pp": 3.101,
           "exact_mcnemar_p": 0.096252
         }
+      },
+      "math500": {
+        "n_total": 500,
+        "correct_canonical_8ef59a64": 474,
+        "acc_pct_canonical_8ef59a64": 94.8,
+        "ci95_pct_canonical_8ef59a64": [
+          92.49,
+          96.43
+        ],
+        "correct_uniform_symbolic_v1": 494,
+        "acc_pct_uniform_symbolic_v1": 98.8,
+        "ci95_pct_uniform_symbolic_v1": [
+          97.41,
+          99.45
+        ],
+        "truncated_count": 2,
+        "loop_detected_count": 1,
+        "non_truncated_parse_fail_count": 0,
+        "pooled_758_uniform_symbolic": {
+          "correct": 714,
+          "total": 758,
+          "acc_pct": 94.2
+        },
+        "audit_reference": "../muse_glimmer_30b_reasoning_baselines/math500_uniform_5arm_audit.json"
       }
     },
     "silicon": {
@@ -701,6 +725,7 @@
     "bvt_manifest.json",
     "hw_telemetry.json",
     "memcheck.log",
-    "cuobjdump_resource_usage.txt"
+    "cuobjdump_resource_usage.txt",
+    "raw_math500_summary.json"
   ]
 }

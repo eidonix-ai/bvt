@@ -1,6 +1,6 @@
 # Independent Adversarial Audit — `Muse-Glimmer-1.5-30B-BVT-HYB-E4M3-4.00bpw`
 
-**Audit Date:** December 29, 2026 (`05:38 UTC`)  
+**Audit Date:** December 29, 2026 (`10:02 UTC`)  
 **Target Directory:** `experiments/models/muse_glimmer_30b_400bpw/`  
 **Schema Spec:** `spec/receipt.schema.json` (`e512e56`, JSON Schema Draft 2020-12)  
 **Verdict:** **PASS**
@@ -10,7 +10,7 @@
 ## 1. Raw Artifact & Checksum Integrity
 
 - Source build archive `SHA256SUMS.txt` verified **23/23 OK** prior to staging sanitized public files.
-- Published directory `SHA256SUMS.txt` covers all 11 files (`receipt.json`, `REPORT.md`, `AUDIT_VERIFICATION.md`, `raw_wikitext2_results.json`, `raw_gate0_verify.json`, `raw_400bpw_results.json`, `raw_aime2425_summary.json`, `raw_gpqa_diamond_summary.json`, `raw_grading_and_paired_audit.json`, `bvt_manifest.json`, `memcheck_bvt4_r400.log`).
+- Published directory `SHA256SUMS.txt` covers all 12 files (`receipt.json`, `REPORT.md`, `AUDIT_VERIFICATION.md`, `raw_wikitext2_results.json`, `raw_gate0_verify.json`, `raw_400bpw_results.json`, `raw_aime2425_summary.json`, `raw_gpqa_diamond_summary.json`, `raw_math500_summary.json`, `raw_grading_and_paired_audit.json`, `bvt_manifest.json`, `memcheck_bvt4_r400.log`).
 - Source reasoning archive `SHA256SUMS.txt` verified **16/16 OK**; raw per-item JSONL traces independently recounted (`AIME 24+25`: `60` rows, `54` correct [`90.00%`], `6` trunc, `0` loops, `53/54` NT [`98.15%`], `0` NT parse fails; `GPQA Diamond`: `198` rows, `158` correct [`79.80%`], `28` trunc, `1` loop, `157/170` NT [`92.35%`], `0` NT parse fails).
 - Canonical LUT verified fail-closed: `P1_8K_D2` (`MUL_0xCB622CEC`, `sigma=16.00`, `rms=15.998380`, `0` NaNs) `sha256 = 40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49`.
 - `bvt_manifest.json` confirms `tile_layout = "hyb_n32k64"`, `sign_xor_mode = "hash_msb_d2"`, `rate_ids = [7]`, `rate_s_bits = [11, 11, 11, 10, 9, 8]`, `416` quantized projections (`25,163,726,848` params), and `1,020` bit-exact BF16 tensors preserved.
@@ -35,6 +35,7 @@
 | `cuobjdump` / `ptxas` local / `STL` / `LDL` | `0 B` / `0` / `0` | `0 B` / `0` / `0` | **EXACT MATCH** |
 | `AIME 24+25` (`60`, HW `H128+E4M3`, `T=0.0`) | `54/60 (90.00%)`, `53/54` NT, `lp=0` | `54/60`, `53/54` NT, `lp=0` (raw `.jsonl`) | **EXACT MATCH** |
 | `GPQA Diamond` (`198`, HW `H128+E4M3`, `T=0.0`) | `158/198 (79.80%)`, `157/170` NT, `lp=1` | `158/198`, `157/170` NT, `lp=1` (raw `.jsonl`) | **EXACT MATCH** |
+| `MATH-500` (`500`, `8ef59a64` / Uniform Sym) | `478/500 (95.60%)` / `498/500 (99.60%)`, `lp=0` | `478/500` / `498/500`, `tr=2, lp=0` (raw `.jsonl`) | **EXACT MATCH** |
 
 ## 3. Anti-Confounder & Hygiene Checks
 

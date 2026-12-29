@@ -1,6 +1,6 @@
 # Independent Adversarial Audit — `Muse-Glimmer-1.5-30B-BVT-HYB-E4M3-5.50bpw`
 
-**Audit Date:** December 29, 2026 (`07:03 UTC`)  
+**Audit Date:** December 29, 2026 (`10:02 UTC`)  
 **Target Directory:** `experiments/models/muse_glimmer_30b_550bpw/`  
 **Schema Spec:** `spec/receipt.schema.json` (`e512e56`, JSON Schema Draft 2020-12)  
 **Verdict:** **PASS**
@@ -10,7 +10,7 @@
 ## 1. Raw Artifact & Checksum Integrity
 
 - Source build archive `SHA256SUMS.txt` verified **27/27 OK** prior to staging sanitized public files.
-- Published directory `SHA256SUMS.txt` covers all 12 files (`receipt.json`, `REPORT.md`, `AUDIT_VERIFICATION.md`, `raw_bvt_v4_muse550_results.json`, `raw_gate0_results.json`, `raw_aime2425_summary.json`, `raw_gpqa_diamond_summary.json`, `raw_grading_audit.json`, `bvt_manifest.json`, `hw_telemetry.json`, `memcheck.log`, `cuobjdump_resource_usage.txt`).
+- Published directory `SHA256SUMS.txt` covers all 13 files (`receipt.json`, `REPORT.md`, `AUDIT_VERIFICATION.md`, `raw_bvt_v4_muse550_results.json`, `raw_gate0_results.json`, `raw_aime2425_summary.json`, `raw_gpqa_diamond_summary.json`, `raw_math500_summary.json`, `raw_grading_audit.json`, `bvt_manifest.json`, `hw_telemetry.json`, `memcheck.log`, `cuobjdump_resource_usage.txt`).
 - Raw per-item reasoning JSONL traces independently recounted (`AIME 24+25`: `60` rows, `56` correct [`93.33%`], `5` trunc, `0` loops, `54/55` NT [`98.18%`], `0` NT parse fails; `GPQA Diamond`: `198` rows, `164` correct [`82.83%`], `25` trunc, `1` loop, `162/173` NT [`93.64%`], `0` NT parse fails). During audit, corrected two inverted `non_truncated_parse_fail` / `truncated_parse_fail` counters in `raw_grading_audit.json` directly from the raw JSONLs (`0` NT parse fails, `3`/`22` truncated parse fails).
 - Canonical `MUL_0xCB622CEC` dual-plane Vernier LUTs verified fail-closed:
   - `P1_4K_D4` (`sigma = 16.00`, `rms = 16.01015`, `0` NaNs): `89f771da9c057f05b4fc1fd51ef0327caac5baf1d6a39e3d2789d0491471be62`
@@ -36,6 +36,7 @@
 | `cuobjdump` / `ptxas` active `5.50 bpw` kernels | `0 B` local / `0 B` stack / `0` `STL/LDL` | `0 B` / `0 B` / `0` (`cuobjdump_resource_usage.txt`*) | **VERIFIED** |
 | `AIME 24+25` (`60`, HW `H128+E4M3`, `T=0.0`) | `56/60 (93.33%)`, `54/55` NT, `lp=0` | `56/60`, `54/55` NT, `lp=0` (raw `.jsonl`) | **EXACT MATCH** |
 | `GPQA Diamond` (`198`, HW `H128+E4M3`, `T=0.0`) | `164/198 (82.83%)`, `162/173` NT, `lp=1` | `164/198`, `162/173` NT, `lp=1` (raw `.jsonl`) | **EXACT MATCH** |
+| `MATH-500` (`500`, `8ef59a64` / Uniform Sym) | `474/500 (94.80%)` / `494/500 (98.80%)`, `lp=1` | `474/500` / `494/500`, `tr=2, lp=1` (raw `.jsonl`) | **EXACT MATCH** |
 
 *\*Audit note: The source archive's `cuobjdump_resource_usage.txt` captured `cuobjdump --help` text due to missing binary arguments; during independent audit, all 4 `.cu` sources were freshly compiled for `sm_121a` (`nvcc -O3 -std=c++17 -arch=sm_121a --cubin -Xptxas=-v`) and inspected via `cuobjdump --dump-resource-usage` + `--dump-sass`. Every active `5.50 bpw` kernel (`bvt4_ultra_encoder.cu`, `hyb_wava_d4_fast.cu`, `bvt4_v4_550_ops.cu`, and `coop_bm128_vernier_ldg128_kernel<6,10,5,10>` / `<6,10,5,11>`) verified `0 B` local, `0 B` stack, and `0` `STL/LDL`. Three unused sibling templates in the shared `sm120_bvt4_ldg128_abi_v550.cu` parity file (`fused_zipf384_moe_ldg128_kernel` `24 B` stack, `5.0 bpw <6,10,4,10>` `16 B`, `6.0 bpw <6,10,6,10>` `16 B` at `REG:128`) had minor stack spills on `sm_121a` (`LOCAL:0`) and are recorded verbatim in the published `cuobjdump_resource_usage.txt`.*
 
