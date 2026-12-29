@@ -1,0 +1,201 @@
+{
+  "schema_version": "bvt.receipt.v1",
+  "tier": "tier2_paper",
+  "timestamp_utc": "2026-12-29T02:22:00Z",
+  "git_commit": "eidonix-ai/flashinfer@6a83e0cf; eidonix-ai/flare-recipes@1a5613d; eidonix-ai/bvt@79a056b",
+  "model": {
+    "name": "eidonix/NemoChonk-Flash-422B-BVT-HYB-E4M3-2.75bpw",
+    "revision": "418b84aa0a1f4c912fe220f544f515a44b259389",
+    "bpw_resident": 2.75,
+    "calibration_dataset": "eidonix/eidocal-ptq",
+    "calibration_commit": "44214fd",
+    "qad_stage": "ptq_step0",
+    "teacher_engine": "native_tp4"
+  },
+  "codec": {
+    "token": "HYB-E4M3",
+    "tile_layout": "hyb_n32k64",
+    "sign_xor_mode": "hash_msb_d2",
+    "rate_ids": [
+      0,
+      1,
+      3,
+      5,
+      6,
+      7
+    ],
+    "rate_s_bits": [
+      11,
+      11,
+      11,
+      10,
+      9,
+      8
+    ],
+    "lut_plane1_sha256": "40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49",
+    "lut_plane2_sha256": null,
+    "vernier_delta": null
+  },
+  "hardware": {
+    "gpu_sku": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition (300 W power cap)",
+    "gpu_count": 2,
+    "driver": "595.71.05",
+    "cuda": "13.0",
+    "clocks_mem_max_mhz": 14001,
+    "clocks_mem_active_mhz": 13365,
+    "nvml_mem_vf_offset": 0,
+    "nvml_gpc_vf_offset": 0,
+    "power_limit_w": 300.0,
+    "power_default_limit_w": 600.0,
+    "zero_offset_verified": true,
+    "cold_l2_flush_mib": 256,
+    "notes": "300 W Max-Q Workstation SKU explicitly disclosed (not 600 W Workstation Edition). Encode ran on 4 GPUs; Core F1 TP=2 serving qual ran on 2 GPUs; Tier-2 reasoning ran across two independent TP=2 instances on 4 GPUs.",
+    "memory_architecture": "discrete_vram"
+  },
+  "safety": {
+    "memcheck_errors": 0,
+    "max_local_bytes": 0,
+    "max_stl_ldl": 0,
+    "inhomog_row_scale_rel_err": 0.0,
+    "pytest_passed": "9/9 Gate 1 + Gate 0 L0 bit-exact (0.0e+00 across 6/6 rates) + live Bvt33 R0/R1/R2 cos=0.9995/0.9995/0.9995"
+  },
+  "metrics": {
+    "quality": {
+      "eval_dev_384": {
+        "n_rows": 384,
+        "n_positions": 6515,
+        "kl_lumped_pos_mean": 0.037876,
+        "kl_lumped_pos_ci95": [
+          0.032277,
+          0.044539
+        ],
+        "kl_lumped_row_mean": 0.038006,
+        "top1_pos_pct": 94.935,
+        "tv95": 0.202496,
+        "kl_p99": 0.586017,
+        "no_mtp_verified": true,
+        "missing_tokens": 0
+      },
+      "eval_confirm_1152_sealed": {
+        "n_rows": 1152,
+        "n_positions": 19528,
+        "kl_lumped_pos_mean": 0.038492,
+        "kl_lumped_pos_ci95": [
+          0.036037,
+          0.041073
+        ],
+        "kl_lumped_row_mean": 0.038504,
+        "top1_pos_pct": 94.854,
+        "tv95": 0.205622,
+        "kl_p99": 0.744369,
+        "no_mtp_verified": true,
+        "missing_tokens": 0,
+        "delta_vs_legacy_lut_e4m3_275_pct": -7.1
+      },
+      "aime_24_25": {
+        "n": 60,
+        "correct": 59,
+        "acc_pct": 98.33,
+        "errors": 0
+      },
+      "gpqa_diamond": {
+        "n": 198,
+        "correct": 176,
+        "acc_pct": 88.89,
+        "errors": 0
+      },
+      "needles_pass_3_of_3": true,
+      "needles_detail": {
+        "needle_8192": {
+          "prompt_tokens": 7410,
+          "completion_tokens": 62,
+          "elapsed_s": 1.634,
+          "content_pass": true,
+          "any_pass": true,
+          "reply": "FALCON-8192-4410"
+        },
+        "needle_32768": {
+          "prompt_tokens": 29550,
+          "completion_tokens": 59,
+          "elapsed_s": 4.982,
+          "content_pass": true,
+          "any_pass": true,
+          "reply": "FALCON-32768-7391"
+        },
+        "needle_131072": {
+          "prompt_tokens": 118002,
+          "completion_tokens": 67,
+          "elapsed_s": 19.384,
+          "content_pass": true,
+          "any_pass": true,
+          "reply": "FALCON-131072-7408"
+        }
+      },
+      "gate_b_pass_6_of_6": true,
+      "decoding": {
+        "temperature": 0.7,
+        "top_p": 0.95,
+        "top_k": 20,
+        "max_new_tokens": 16384,
+        "reasoning_effort": null,
+        "seed": 42
+      }
+    },
+    "serving": {
+      "engine": "flare 0.7.11",
+      "topology": {
+        "tp": 2,
+        "dcp": 1,
+        "mtp_depth": 5,
+        "concurrency": 32,
+        "kv_cache_tokens": 1687552,
+        "kv_cache_tokens_no_mtp": 1720320
+      },
+      "device_mem_per_rank_gib": 85.88,
+      "host_offload_gib": 0.0,
+      "cold_prefill_tok_s": {
+        "8k": 5209.4,
+        "32k": 6068.4,
+        "128k": 6195.4
+      },
+      "mtp5_decode_agg_tok_s": {
+        "C1": 110.9,
+        "C4": 292.4,
+        "C8": 439.3,
+        "C32": 868.3
+      },
+      "tool_call_pass": true,
+      "multi_turn_pass": true,
+      "tool_call_multiturn_errors": 0,
+      "telemetry_1hz": {
+        "samples": 8588,
+        "active_mem_clk_median_mhz": 13365,
+        "power_max_w": 314.12
+      }
+    },
+    "encode": {
+      "wall_minutes_4gpu": 389.6,
+      "moe_layers": 36,
+      "scale_iters": 2,
+      "mode_halo": 1,
+      "telemetry_1hz": {
+        "samples": 92127,
+        "active_mem_clk_median_mhz": 13365,
+        "power_max_w": 319.69
+      }
+    }
+  },
+  "artifacts": [
+    "receipt.json",
+    "REPORT.md",
+    "AUDIT_VERIFICATION.md",
+    "raw_l0_gate_receipt.json",
+    "raw_alloc_summary.json",
+    "raw_kld_eval_dev_384.json",
+    "raw_kld_eval_confirm_1152.json",
+    "raw_speed_needles_gateb.json",
+    "raw_nvml_offsets.json",
+    "raw_tier2_reasoning_summary.json",
+    "raw_needles_gateb_toolcall.json"
+  ]
+}
