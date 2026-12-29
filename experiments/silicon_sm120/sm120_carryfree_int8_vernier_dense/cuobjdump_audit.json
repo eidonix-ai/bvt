@@ -1,0 +1,197 @@
+{
+  "kernel_count": 10,
+  "max_local_bytes": 0,
+  "max_stl_ldl": 0,
+  "kernels": {
+    "_Z33coop_bm128_cf_int8_vernier_kernelILb0ELi6ELi18ELi6ELi18EEvPKaPKfPKjS5_PK6__halfPKtSA_5uint4SB_Pfiii": {
+      "regs": 126,
+      "smem": 32768,
+      "stack": 0,
+      "spill_st": 0,
+      "spill_ld": 0,
+      "sass": {
+        "TOTAL": 1937,
+        "IMAD": 277,
+        "LDS": 0,
+        "PRMT": 320,
+        "LOP3": 452,
+        "QMMA": 0,
+        "IMMA": 64,
+        "SHF": 128,
+        "LDG_U16": 8,
+        "STL_LDL": 0
+      }
+    },
+    "_Z33coop_bm128_cf_int8_vernier_kernelILb0ELi6ELi18ELi5ELi17EEvPKaPKfPKjS5_PK6__halfPKtSA_5uint4SB_Pfiii": {
+      "regs": 126,
+      "smem": 32768,
+      "stack": 0,
+      "spill_st": 0,
+      "spill_ld": 0,
+      "sass": {
+        "TOTAL": 1953,
+        "IMAD": 281,
+        "LDS": 0,
+        "PRMT": 320,
+        "LOP3": 454,
+        "QMMA": 0,
+        "IMMA": 64,
+        "SHF": 138,
+        "LDG_U16": 8,
+        "STL_LDL": 0
+      }
+    },
+    "_Z33coop_bm128_cf_int8_vernier_kernelILb0ELi5ELi17ELi5ELi17EEvPKaPKfPKjS5_PK6__halfPKtSA_5uint4SB_Pfiii": {
+      "regs": 126,
+      "smem": 32768,
+      "stack": 0,
+      "spill_st": 0,
+      "spill_ld": 0,
+      "sass": {
+        "TOTAL": 1969,
+        "IMAD": 282,
+        "LDS": 0,
+        "PRMT": 320,
+        "LOP3": 456,
+        "QMMA": 0,
+        "IMMA": 64,
+        "SHF": 148,
+        "LDG_U16": 8,
+        "STL_LDL": 0
+      }
+    },
+    "_Z33coop_bm128_cf_int8_vernier_kernelILb0ELi5ELi17ELi4ELi16EEvPKaPKfPKjS5_PK6__halfPKtSA_5uint4SB_Pfiii": {
+      "regs": 126,
+      "smem": 32768,
+      "stack": 0,
+      "spill_st": 0,
+      "spill_ld": 0,
+      "sass": {
+        "TOTAL": 1937,
+        "IMAD": 280,
+        "LDS": 0,
+        "PRMT": 320,
+        "LOP3": 456,
+        "QMMA": 0,
+        "IMMA": 64,
+        "SHF": 134,
+        "LDG_U16": 8,
+        "STL_LDL": 0
+      }
+    },
+    "_Z33coop_bm128_cf_int8_vernier_kernelILb0ELi4ELi16ELi4ELi16EEvPKaPKfPKjS5_PK6__halfPKtSA_5uint4SB_Pfiii": {
+      "regs": 126,
+      "smem": 32768,
+      "stack": 0,
+      "spill_st": 0,
+      "spill_ld": 0,
+      "sass": {
+        "TOTAL": 1921,
+        "IMAD": 274,
+        "LDS": 0,
+        "PRMT": 320,
+        "LOP3": 452,
+        "QMMA": 0,
+        "IMMA": 64,
+        "SHF": 121,
+        "LDG_U16": 8,
+        "STL_LDL": 0
+      }
+    },
+    "_Z33coop_bm128_cf_int8_vernier_kernelILb1ELi6ELi16ELi6ELi16EEvPKaPKfPKjS5_PK6__halfPKtSA_5uint4SB_Pfiii": {
+      "regs": 128,
+      "smem": 40960,
+      "stack": 0,
+      "spill_st": 0,
+      "spill_ld": 0,
+      "sass": {
+        "TOTAL": 2457,
+        "IMAD": 407,
+        "LDS": 128,
+        "PRMT": 256,
+        "LOP3": 636,
+        "QMMA": 0,
+        "IMMA": 64,
+        "SHF": 256,
+        "LDG_U16": 8,
+        "STL_LDL": 0
+      }
+    },
+    "_Z33coop_bm128_cf_int8_vernier_kernelILb1ELi6ELi16ELi5ELi15EEvPKaPKfPKjS5_PK6__halfPKtSA_5uint4SB_Pfiii": {
+      "regs": 128,
+      "smem": 40960,
+      "stack": 0,
+      "spill_st": 0,
+      "spill_ld": 0,
+      "sass": {
+        "TOTAL": 2481,
+        "IMAD": 411,
+        "LDS": 128,
+        "PRMT": 256,
+        "LOP3": 641,
+        "QMMA": 0,
+        "IMMA": 64,
+        "SHF": 266,
+        "LDG_U16": 8,
+        "STL_LDL": 0
+      }
+    },
+    "_Z33coop_bm128_cf_int8_vernier_kernelILb1ELi5ELi15ELi5ELi15EEvPKaPKfPKjS5_PK6__halfPKtSA_5uint4SB_Pfiii": {
+      "regs": 128,
+      "smem": 40960,
+      "stack": 0,
+      "spill_st": 0,
+      "spill_ld": 0,
+      "sass": {
+        "TOTAL": 2481,
+        "IMAD": 411,
+        "LDS": 128,
+        "PRMT": 256,
+        "LOP3": 642,
+        "QMMA": 0,
+        "IMMA": 64,
+        "SHF": 276,
+        "LDG_U16": 8,
+        "STL_LDL": 0
+      }
+    },
+    "_Z33coop_bm128_cf_int8_vernier_kernelILb1ELi5ELi15ELi4ELi15EEvPKaPKfPKjS5_PK6__halfPKtSA_5uint4SB_Pfiii": {
+      "regs": 128,
+      "smem": 40960,
+      "stack": 0,
+      "spill_st": 0,
+      "spill_ld": 0,
+      "sass": {
+        "TOTAL": 2465,
+        "IMAD": 408,
+        "LDS": 128,
+        "PRMT": 256,
+        "LOP3": 640,
+        "QMMA": 0,
+        "IMMA": 64,
+        "SHF": 262,
+        "LDG_U16": 8,
+        "STL_LDL": 0
+      }
+    },
+    "_Z33coop_bm128_cf_int8_vernier_kernelILb1ELi4ELi15ELi4ELi15EEvPKaPKfPKjS5_PK6__halfPKtSA_5uint4SB_Pfiii": {
+      "regs": 128,
+      "smem": 40960,
+      "stack": 0,
+      "spill_st": 0,
+      "spill_ld": 0,
+      "sass": {
+        "TOTAL": 2441,
+        "IMAD": 406,
+        "LDS": 128,
+        "PRMT": 256,
+        "LOP3": 636,
+        "QMMA": 0,
+        "IMMA": 64,
+        "SHF": 249,
+        "LDG_U16": 8,
+        "STL_LDL": 0
+      }
+    }
+  }
+}

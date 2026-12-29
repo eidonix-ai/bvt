@@ -1,0 +1,82 @@
+{
+  "schema_version": "bvt.receipt.v1",
+  "tier": "tier2_paper",
+  "timestamp_utc": "2026-12-29T04:29:42Z",
+  "git_commit": "564a1477+tier2_cf_int8_vernier",
+  "model": {
+    "name": "Muse-Glimmer-1.5-30B & DeepSeek-V4.1-Flash-1214 Dense Shapes (4.5-6.0 bpw Carry-Free INT8 Vernier)",
+    "revision": "dev/v4-frozen-abi",
+    "bpw_resident": 5.5024,
+    "calibration_dataset": "Archived DS41 Layer-0 calibration and held-out token activations (non-checkpoint Hessian probe)",
+    "qad_stage": "ptq_step0",
+    "teacher_engine": "same_engine_bf16"
+  },
+  "codec": {
+    "token": "HYB-E4M3",
+    "tile_layout": "hyb_n32k64",
+    "sign_xor_mode": "pair_msb_swap",
+    "rate_ids": [
+      1,
+      3,
+      5
+    ],
+    "rate_s_bits": [
+      11,
+      10,
+      10
+    ],
+    "lut_plane1_sha256": "4efc8db4776d2c75401c7a7e711ccc40b289cdef00550ea83594d6a6787a25c9",
+    "lut_plane2_sha256": "146cbf180b2385a4b7f8eca70749a64d82da42550fdfa5866071d0aa9630f237",
+    "vernier_delta": 3
+  },
+  "hardware": {
+    "gpu_sku": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+    "gpu_count": 1,
+    "memory_architecture": "discrete_vram",
+    "driver": "610.57.04",
+    "cuda": "13.2",
+    "clocks_mem_max_mhz": 14001,
+    "clocks_mem_active_mhz": 13365,
+    "nvml_mem_vf_offset": 0,
+    "nvml_gpc_vf_offset": 0,
+    "power_limit_w": 450.0,
+    "power_default_limit_w": 600.0,
+    "zero_offset_verified": true,
+    "cold_l2_flush_mib": 256,
+    "notes": "450 W host power-cap qualifier: enforced power.limit = 450.0 W (SKU default 600.0 W), peak draw 456.31 W, sw_power_cap_ticks = 5 across 8 1 Hz NVML samples. Absolute TFLOP/s figures are 450 W iso-power measurements, not stock 600 W headline claims. LUT & enum disclosure: codec.token='HYB-E4M3' reflects the current 4-value schema enum while codec.lut_plane1_sha256 and codec.lut_plane2_sha256 identify the carry-free u6 INT8 LUTs (sigma=10.5 / 9.5); baseline HYB-E4M3 Dual-MMA and R400 1-MMA reference kernels use canonical spec/BVT_V4_ABI.md E4M3 LUTs. Scale ledger: 0 B microscales (sfb=127 on E4M3 baseline) + FP16 per-row scale (0.002404 bpw on K=6656; 5.5024 bpw resident). Interleaved single-process 256 MiB Cold-L2 comparison inside identical hyb_n32k64 container."
+  },
+  "safety": {
+    "memcheck_errors": 0,
+    "max_local_bytes": 0,
+    "max_stl_ldl": 0,
+    "inhomog_row_scale_rel_err": 3.589151773893614e-08
+  },
+  "metrics": {
+    "silicon": {
+      "muse_qproj_m4096_v550_hyb_int8_cf_tflops": 232.03,
+      "muse_qproj_m4096_v550_1mad_int8_cf_tflops": 270.6,
+      "muse_qproj_m4096_v550_hyb_e4m3_dualmma_tflops": 173.12,
+      "muse_qproj_m4096_v500_hyb_e4m3_r400_1mma_tflops": 334.0,
+      "int32_max_abs_err": 0.0,
+      "kernels_audited": 10
+    },
+    "quality": {
+      "h512_act_int8_sqnr_db": 41.149,
+      "h512_act_mxfp8_sqnr_db": 31.526,
+      "ds41_shared_w1_v550_hyb_e4m3_db": 35.755,
+      "ds41_shared_w1_v550_hyb_int8_cf_db": 32.2248,
+      "ds41_shared_w1_v550_1mad_int8_cf_db": 30.4959
+    }
+  },
+  "artifacts": [
+    "REPORT.md",
+    "receipt.json",
+    "cuobjdump_audit.json",
+    "memcheck.log",
+    "nvml_telemetry.json",
+    "parity_int32.json",
+    "silicon_dense_cold256m.json",
+    "quality_dense_vernier.json",
+    "AUDIT_VERIFICATION.md"
+  ]
+}
