@@ -1,0 +1,335 @@
+{
+  "timestamp_utc": "2026-12-29T12:27:21Z",
+  "luts": {
+    "p1_4k_d4": {
+      "sha256": "89f771da9c057f05b4fc1fd51ef0327caac5baf1d6a39e3d2789d0491471be62",
+      "rms": 16.010149898317447,
+      "n_unique": 923,
+      "n_nan_bytes": 0,
+      "bytes": 4096
+    },
+    "p2_4k_d4": {
+      "sha256": "2ec820ec4ae21ffd6eaf35b538dfb589439a5ac2c83f9a317ebc5fdb1c9e7bb4",
+      "rms": 17.12045396400998,
+      "n_unique": 935,
+      "n_nan_bytes": 0,
+      "bytes": 4096
+    }
+  },
+  "n01_gate": {
+    "test_tensor_sha256": "818129a5419cf359947e39ab798216b196467b5ceec48dc29b19ae712d459636",
+    "configs": {
+      "smem_fast_d2_S2048": {
+        "encoder": "hyb_wava_d4_fast_450.cu",
+        "vernier_delta": 2,
+        "s_bits1": 10,
+        "s_bits2": 11,
+        "sqnr_db": 25.3278,
+        "nmse": 0.0029324,
+        "encode_ms_2iters": 1849.4,
+        "p1_direct_close_pct": 92.15,
+        "p2_direct_close_pct": 80.16,
+        "cuda_roundtrip_max_abs": 0.0,
+        "cpu_roundtrip_max_abs": 0.0,
+        "gate_pass": true
+      },
+      "smem_fast_d3_S2048": {
+        "encoder": "hyb_wava_d4_fast_450.cu",
+        "vernier_delta": 3,
+        "s_bits1": 10,
+        "s_bits2": 11,
+        "sqnr_db": 25.0959,
+        "nmse": 0.00309319,
+        "encode_ms_2iters": 1404.1,
+        "p1_direct_close_pct": 92.17,
+        "p2_direct_close_pct": 94.18,
+        "cuda_roundtrip_max_abs": 0.0,
+        "cpu_roundtrip_max_abs": 0.0,
+        "gate_pass": true
+      },
+      "smem_fast_d2_S1024": {
+        "encoder": "hyb_wava_d4_fast_450.cu",
+        "vernier_delta": 2,
+        "s_bits1": 10,
+        "s_bits2": 10,
+        "sqnr_db": 25.2978,
+        "nmse": 0.00295272,
+        "encode_ms_2iters": 1148.2,
+        "p1_direct_close_pct": 92.0,
+        "p2_direct_close_pct": 85.78,
+        "cuda_roundtrip_max_abs": 0.0,
+        "cpu_roundtrip_max_abs": 0.0,
+        "gate_pass": true
+      },
+      "smem_fast_d3_S1024": {
+        "encoder": "hyb_wava_d4_fast_450.cu",
+        "vernier_delta": 3,
+        "s_bits1": 10,
+        "s_bits2": 10,
+        "sqnr_db": 25.007,
+        "nmse": 0.00315717,
+        "encode_ms_2iters": 1058.5,
+        "p1_direct_close_pct": 92.09,
+        "p2_direct_close_pct": 96.62,
+        "cuda_roundtrip_max_abs": 0.0,
+        "cpu_roundtrip_max_abs": 0.0,
+        "gate_pass": true
+      },
+      "ultra_d2_S2048": {
+        "encoder": "bvt4_ultra_encoder.cu",
+        "vernier_delta": 2,
+        "s_bits1": 10,
+        "s_bits2": 11,
+        "sqnr_db": 25.2754,
+        "nmse": 0.00296801,
+        "encode_ms_2iters": 2155.8,
+        "p1_direct_close_pct": 12.75,
+        "p2_direct_close_pct": 8.45,
+        "cuda_roundtrip_max_abs": 0.0,
+        "cpu_roundtrip_max_abs": 0.0,
+        "gate_pass": true
+      },
+      "ultra_d3_S2048": {
+        "encoder": "bvt4_ultra_encoder.cu",
+        "vernier_delta": 3,
+        "s_bits1": 10,
+        "s_bits2": 11,
+        "sqnr_db": 25.0604,
+        "nmse": 0.00311861,
+        "encode_ms_2iters": 2139.0,
+        "p1_direct_close_pct": 12.59,
+        "p2_direct_close_pct": 12.1,
+        "cuda_roundtrip_max_abs": 0.0,
+        "cpu_roundtrip_max_abs": 0.0,
+        "gate_pass": true
+      }
+    }
+  },
+  "vernier_delta_shootout_L00": {
+    "delta_2": {
+      "q_proj": {
+        "wnse_raw": 3.8219e-05,
+        "wnse_beta": 3.8211e-05,
+        "hsqnr_beta_db": 44.178,
+        "beta": 1.000016,
+        "elapsed_s": 17.72,
+        "p1_close_pct": 92.64,
+        "p2_close_pct": 80.54
+      },
+      "k_proj": {
+        "wnse_raw": 2.3543e-05,
+        "wnse_beta": 2.3543e-05,
+        "hsqnr_beta_db": 46.281,
+        "beta": 1.0,
+        "elapsed_s": 3.06,
+        "p1_close_pct": 92.82,
+        "p2_close_pct": 81.25
+      },
+      "v_proj": {
+        "wnse_raw": 0.000140304,
+        "wnse_beta": 0.000140304,
+        "hsqnr_beta_db": 38.529,
+        "beta": 1.0,
+        "elapsed_s": 3.06,
+        "p1_close_pct": 92.12,
+        "p2_close_pct": 79.85
+      },
+      "o_proj": {
+        "wnse_raw": 6.6937e-05,
+        "wnse_beta": 6.6932e-05,
+        "hsqnr_beta_db": 41.744,
+        "beta": 1.000016,
+        "elapsed_s": 17.2,
+        "p1_close_pct": 92.62,
+        "p2_close_pct": 80.84
+      },
+      "down_mlp": {
+        "wnse_raw": 4.0574e-05,
+        "wnse_beta": 4.0574e-05,
+        "hsqnr_beta_db": 43.917,
+        "beta": 1.0,
+        "elapsed_s": 89.3,
+        "p1_close_pct": 92.11,
+        "p2_close_pct": 79.96
+      },
+      "mean_wnse_beta": 6.1913e-05,
+      "mean_hsqnr_db": 42.93
+    },
+    "delta_3": {
+      "q_proj": {
+        "wnse_raw": 4.1833e-05,
+        "wnse_beta": 4.1826e-05,
+        "hsqnr_beta_db": 43.786,
+        "beta": 1.000039,
+        "elapsed_s": 13.46,
+        "p1_close_pct": 92.52,
+        "p2_close_pct": 94.21
+      },
+      "k_proj": {
+        "wnse_raw": 2.611e-05,
+        "wnse_beta": 2.611e-05,
+        "hsqnr_beta_db": 45.832,
+        "beta": 1.0,
+        "elapsed_s": 2.96,
+        "p1_close_pct": 93.33,
+        "p2_close_pct": 94.26
+      },
+      "v_proj": {
+        "wnse_raw": 0.000154102,
+        "wnse_beta": 0.000154102,
+        "hsqnr_beta_db": 38.122,
+        "beta": 1.0,
+        "elapsed_s": 2.99,
+        "p1_close_pct": 92.14,
+        "p2_close_pct": 94.08
+      },
+      "o_proj": {
+        "wnse_raw": 8.3576e-05,
+        "wnse_beta": 8.355e-05,
+        "hsqnr_beta_db": 40.781,
+        "beta": 1.000025,
+        "elapsed_s": 12.88,
+        "p1_close_pct": 92.56,
+        "p2_close_pct": 94.19
+      },
+      "down_mlp": {
+        "wnse_raw": 4.4689e-05,
+        "wnse_beta": 4.4689e-05,
+        "hsqnr_beta_db": 43.498,
+        "beta": 1.0,
+        "elapsed_s": 66.99,
+        "p1_close_pct": 92.08,
+        "p2_close_pct": 94.21
+      },
+      "mean_wnse_beta": 7.0055e-05,
+      "mean_hsqnr_db": 42.404
+    }
+  },
+  "l00_qproj_encoder_shootout": {
+    "smem_fast_S1024_S2048": {
+      "q_proj_s": 17.96,
+      "projected_layer_s": 318.8,
+      "projected_52l_h": 4.6,
+      "wnse_beta": 3.8211e-05,
+      "hsqnr_db": 44.178,
+      "p1_close_pct": 92.64,
+      "p2_close_pct": 80.54
+    },
+    "smem_fast_S1024_S1024": {
+      "q_proj_s": 11.84,
+      "projected_layer_s": 210.2,
+      "projected_52l_h": 3.04,
+      "wnse_beta": 3.8491e-05,
+      "hsqnr_db": 44.146,
+      "p1_close_pct": 92.55,
+      "p2_close_pct": 85.54
+    },
+    "ultra_S1024_S2048": {
+      "q_proj_s": 18.83,
+      "projected_layer_s": 334.2,
+      "projected_52l_h": 4.83,
+      "wnse_beta": 3.8665e-05,
+      "hsqnr_db": 44.127,
+      "p1_close_pct": 12.36,
+      "p2_close_pct": 8.05
+    }
+  },
+  "hw_sm121a_vernier_parity": {
+    "L00_q_proj_d2_S2048": {
+      "N": 4096,
+      "K": 6656,
+      "M": 256,
+      "s_bits2": 11,
+      "vernier_delta": 2,
+      "cpu_vs_cuda_unpack_max_abs": 0.0,
+      "cases": {
+        "inhomog_0.02_2.50": {
+          "l2_rel_err": 1.514e-06,
+          "max_abs_err": 0.023312,
+          "pass": true
+        },
+        "real_l00_row_scale": {
+          "l2_rel_err": 1.543e-06,
+          "max_abs_err": 7.5e-06,
+          "pass": true
+        }
+      },
+      "wnse_beta": 3.8211e-05,
+      "hsqnr_db": 44.178
+    },
+    "L00_k_proj_d2_S2048": {
+      "N": 256,
+      "K": 6656,
+      "M": 256,
+      "s_bits2": 11,
+      "vernier_delta": 2,
+      "cpu_vs_cuda_unpack_max_abs": 0.0,
+      "cases": {
+        "inhomog_0.02_2.50": {
+          "l2_rel_err": 1.516e-06,
+          "max_abs_err": 0.0172244,
+          "pass": true
+        },
+        "real_l00_row_scale": {
+          "l2_rel_err": 1.535e-06,
+          "max_abs_err": 4.4e-06,
+          "pass": true
+        }
+      },
+      "wnse_beta": 2.3543e-05,
+      "hsqnr_db": 46.281
+    },
+    "L00_k_proj_d3_S1024": {
+      "N": 256,
+      "K": 6656,
+      "M": 256,
+      "s_bits2": 10,
+      "vernier_delta": 3,
+      "cpu_vs_cuda_unpack_max_abs": 0.0,
+      "cases": {
+        "inhomog_0.02_2.50": {
+          "l2_rel_err": 1.616e-06,
+          "max_abs_err": 0.0152328,
+          "pass": true
+        },
+        "real_l00_row_scale": {
+          "l2_rel_err": 1.64e-06,
+          "max_abs_err": 5.5e-06,
+          "pass": true
+        }
+      }
+    }
+  },
+  "worst_inhomog_row_scale_rel_err": 1.616e-06,
+  "selected_config": {
+    "profile": "fast_R250_S1024_R200_S2048_delta2",
+    "encoder_kernel": "hyb_wava_d4_fast_450.cu",
+    "vernier_delta": 2,
+    "sfb_packed": 32127,
+    "s_bits1": 10,
+    "s_bits2": 11,
+    "rate_ids": [
+      0,
+      1,
+      3,
+      5,
+      6,
+      7
+    ],
+    "rate_s_bits": [
+      11,
+      11,
+      10,
+      10,
+      9,
+      8
+    ],
+    "scale_iters": 2,
+    "wava_revs": 2,
+    "top_k_fallback": 8,
+    "beta_fold": true,
+    "abi_note": "spec/BVT_V4_ABI.md Section 4 parameterizes dual-plane UE8M0 Vernier with integer delta (Q = row_scale * (Q1 + 2^(-delta) * Q2), sfb = 127 | ((127 - delta) << 8)). For 2.5+2.0 bpw (Plane 1 R250 residual RMS ~0.193), vernier_delta=2 (2^-2 = 0.250) is strictly superior to delta=3 on both locked N(0,1) SQNR (25.3278 vs 25.0959 dB) and real L00 BOS-clean mix_E Hessians (0.0000619 vs 0.0000701)."
+  },
+  "gate0_pass": true,
+  "elapsed_s": 321.44
+}
