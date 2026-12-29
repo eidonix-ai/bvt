@@ -1,0 +1,101 @@
+{
+  "schema": "muse_glimmer.reasoning_eval.v1",
+  "timestamp_utc": "2026-12-29T04:14:49Z",
+  "arm": "bf16",
+  "arm_label": "bf16",
+  "model_dir": "meta-models/Muse-Glimmer-1.5-30B",
+  "hw_act_h128_e4m3": false,
+  "benchmark": "gpqa_diamond",
+  "input_jsonl": "benchmarks/gpqa_diamond_198.jsonl",
+  "input_sha256": "418479b961369e254dc6aa0633339000d09358653d85c35536c1342f809de337",
+  "current_date_lock": "2026-12-28",
+  "reasoning_effort": "xhigh",
+  "max_new_tokens": 16384,
+  "temperature": 0.0,
+  "top_p": 0.95,
+  "top_k": 64,
+  "seed_base": 20261228,
+  "batch_size": 32,
+  "combined_queue": true,
+  "ood15_parity": null,
+  "combined_wall_s": 17930.61,
+  "run_new_tokens": 1089791,
+  "combined_agg_tok_per_s": 77.99,
+  "n_total": 198,
+  "correct": 164,
+  "acc_pct": 82.828,
+  "wilson_ci95_pct": [
+    76.96,
+    87.44
+  ],
+  "parse_fail_count": 21,
+  "parse_fail_rate_pct": 10.606,
+  "truncated_count": 24,
+  "truncation_rate_pct": 12.121,
+  "loop_detected_count": 0,
+  "hit_to_user_count": 174,
+  "parse_sources": {
+    "final_boxed": 174,
+    "parse_fail": 21,
+    "truncated_reasoning_boxed": 3
+  },
+  "total_gen_tokens": {
+    "mean": 5503.99,
+    "median": 3354.0,
+    "p95": 16384.0,
+    "max": 16384,
+    "sum": 1089791
+  },
+  "reasoning_tokens": {
+    "mean": 5357.78,
+    "median": 3179.0,
+    "p95": 16381.0,
+    "max": 16383,
+    "sum": 1060841
+  },
+  "final_tokens": {
+    "mean": 137.08,
+    "median": 137.0,
+    "p95": 266.0,
+    "max": 337,
+    "sum": 27141
+  },
+  "by_subset": {
+    "Biology": {
+      "correct": 11,
+      "total": 19,
+      "acc_pct": 57.89,
+      "ci95_pct": [
+        36.28,
+        76.86
+      ],
+      "truncated": 6,
+      "loop_detected": 0,
+      "parse_fail": 5
+    },
+    "Chemistry": {
+      "correct": 71,
+      "total": 93,
+      "acc_pct": 76.34,
+      "ci95_pct": [
+        66.77,
+        83.83
+      ],
+      "truncated": 17,
+      "loop_detected": 0,
+      "parse_fail": 15
+    },
+    "Physics": {
+      "correct": 82,
+      "total": 86,
+      "acc_pct": 95.35,
+      "ci95_pct": [
+        88.64,
+        98.18
+      ],
+      "truncated": 1,
+      "loop_detected": 0,
+      "parse_fail": 1
+    }
+  }
+}

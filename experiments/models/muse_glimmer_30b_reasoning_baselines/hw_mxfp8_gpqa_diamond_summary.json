@@ -1,0 +1,101 @@
+{
+  "schema": "muse_glimmer.reasoning_eval.v1",
+  "timestamp_utc": "2026-12-28T23:15:02Z",
+  "arm": "mxfp8",
+  "arm_label": "hw_mxfp8",
+  "model_dir": "meta-models/Muse-Glimmer-1.5-30B",
+  "hw_act_h128_e4m3": false,
+  "benchmark": "gpqa_diamond",
+  "input_jsonl": "benchmarks/gpqa_diamond_198.jsonl",
+  "input_sha256": "418479b961369e254dc6aa0633339000d09358653d85c35536c1342f809de337",
+  "current_date_lock": "2026-12-28",
+  "reasoning_effort": "xhigh",
+  "max_new_tokens": 16384,
+  "temperature": 0.0,
+  "top_p": 0.95,
+  "top_k": 64,
+  "seed_base": 20261228,
+  "batch_size": 32,
+  "combined_queue": true,
+  "ood15_parity": null,
+  "combined_wall_s": 12756.7,
+  "run_new_tokens": 1108937,
+  "combined_agg_tok_per_s": 114.03,
+  "n_total": 198,
+  "correct": 168,
+  "acc_pct": 84.848,
+  "wilson_ci95_pct": [
+    79.19,
+    89.18
+  ],
+  "parse_fail_count": 20,
+  "parse_fail_rate_pct": 10.101,
+  "truncated_count": 21,
+  "truncation_rate_pct": 10.606,
+  "loop_detected_count": 0,
+  "hit_to_user_count": 178,
+  "parse_sources": {
+    "final_boxed": 177,
+    "parse_fail": 20,
+    "truncated_reasoning_boxed": 1
+  },
+  "total_gen_tokens": {
+    "mean": 5600.69,
+    "median": 3369.5,
+    "p95": 16384.0,
+    "max": 16384,
+    "sum": 1108937
+  },
+  "reasoning_tokens": {
+    "mean": 5448.77,
+    "median": 3150.5,
+    "p95": 16381.0,
+    "max": 16381,
+    "sum": 1078856
+  },
+  "final_tokens": {
+    "mean": 142.63,
+    "median": 144.5,
+    "p95": 272.0,
+    "max": 320,
+    "sum": 28240
+  },
+  "by_subset": {
+    "Biology": {
+      "correct": 14,
+      "total": 19,
+      "acc_pct": 73.68,
+      "ci95_pct": [
+        51.21,
+        88.19
+      ],
+      "truncated": 3,
+      "loop_detected": 0,
+      "parse_fail": 3
+    },
+    "Chemistry": {
+      "correct": 73,
+      "total": 93,
+      "acc_pct": 78.49,
+      "ci95_pct": [
+        69.1,
+        85.62
+      ],
+      "truncated": 16,
+      "loop_detected": 0,
+      "parse_fail": 15
+    },
+    "Physics": {
+      "correct": 81,
+      "total": 86,
+      "acc_pct": 94.19,
+      "ci95_pct": [
+        87.1,
+        97.49
+      ],
+      "truncated": 2,
+      "loop_detected": 0,
+      "parse_fail": 2
+    }
+  }
+}
