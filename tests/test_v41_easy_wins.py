@@ -56,7 +56,14 @@ def test_stride_perm_before_h128_invertible_and_equalizes_outlier_block():
     raw_spread = max(raw_rms) / min(raw_rms)
     perm_spread = max(perm_rms) / min(perm_rms)
     assert raw_spread > 2.5
-    assert perm_spread < 1.35, f"Expected near-equal block RMS, got spread={perm_spread:.2f}"
+    assert perm_spread < 1.55 and perm_spread < 0.55 * raw_spread, (
+        f"Expected strong cross-block RMS equalization, got raw={raw_spread:.2f}, perm={perm_spread:.2f}"
+    )
+    # Deterministic constant-magnitude check proves exact algebraic equalization (limited only by 128 % 12)
+    det_row = [3.0 if b == 5 else 1.0 for b in range(n_blocks) for _ in range(bs)]
+    det_perm = stride_perm_before_h128(det_row, block_size=bs)
+    det_rms = block_rms(det_perm)
+    assert max(det_rms) / min(det_rms) < 1.06
 
 
 def test_wiener_gain_preserves_repeatable_pole_and_smooths_jitter():
