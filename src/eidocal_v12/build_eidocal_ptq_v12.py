@@ -15,9 +15,12 @@ Implements the locked §2.4 live-verified ungated permissive upstream roster wit
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import os
+import re
+import shutil
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -173,32 +176,74 @@ SPDX_NORMALIZE: Dict[str, str] = {
 }
 
 
+_FORBIDDEN_SPDX_RE = re.compile(
+    r"(?:by[\s_-]?sa|share[\s_-]?alike|by[\s_-]?nc|non[\s_-]?commercial|by[\s_-]?nd|no[\s_-]?deriv|"
+    r"\b(?:gpl|lgpl|agpl|mpl|epl|eupl|cddl|sspl|bsl|gfdl|openmdw|odc|llama|kimi|qwen|proprietary|modified)\b|"
+    r"\bnot\s+in\s+the\s+public\s+domain\b)",
+    re.IGNORECASE,
+)
+
+
 def normalize_spdx(raw: Optional[str]) -> Optional[str]:
     if not raw:
         return None
     s = str(raw).strip()
     if s in ALLOWED_SPDX_SET:
         return s
-    sl = s.lower()
+    sl = re.sub(r"\s+", " ", s.lower()).strip()
     if sl in SPDX_NORMALIZE:
         return SPDX_NORMALIZE[sl]
-    # Strictly disallow any ShareAlike, NonCommercial, NoDerivs, or Copyleft strings
-    if any(bad in sl for bad in ("by-sa", "sharealike", "by-nc", "noncommercial", "by-nd", "gpl", "lgpl", "agpl", "mpl", "odc-by", "llama")):
+    # Fail closed on ANY copyleft, ShareAlike, NonCommercial, NoDerivs, modified, or compound AND/WITH license
+    if _FORBIDDEN_SPDX_RE.search(sl):
         return None
-    if "creativecommons.org/licenses/by/4.0" in sl or "creative commons - attribution" in sl or "cc-by 4.0" in sl:
-        return "CC-BY-4.0"
-    if "creativecommons.org/publicdomain/zero/1.0" in sl or "cc0 1.0" in sl:
-        return "CC0-1.0"
-    if "public domain" in sl or "creativecommons.org/publicdomain/mark" in sl:
-        return "Public-Domain"
-    if "mit license" in sl:
-        return "MIT"
-    if "apache license 2.0" in sl or "apache-2.0" in sl:
+    if (" and " in sl or " with " in sl) and sl != "apache-2.0 with llvm-exception":
+        return None
+    if sl in (
+        "apache license, version 2.0",
+        "apache license version 2.0",
+        "apache license 2.0",
+        "apache 2",
+        "the apache license, version 2.0",
+    ) or sl.startswith("https://www.apache.org/licenses/license-2.0"):
         return "Apache-2.0"
-    if "bsd 3-clause" in sl or "bsd-3-clause" in sl:
+    if sl in (
+        "mit license",
+        "the mit license",
+        "the mit license (mit)",
+        "expat",
+    ):
+        return "MIT"
+    if sl in (
+        "creative commons attribution 4.0",
+        "creative commons attribution 4.0 international",
+        "creative commons - attribution 4.0",
+        "cc by 4.0",
+        "cc-by 4.0",
+    ) or re.fullmatch(r"https?://creativecommons\.org/licenses/by/4\.0/?", sl):
+        return "CC-BY-4.0"
+    if sl in (
+        "cc0 1.0",
+        "cc0 1.0 universal",
+        "creative commons zero v1.0 universal",
+    ) or re.fullmatch(r"https?://creativecommons\.org/publicdomain/zero/1\.0/?", sl):
+        return "CC0-1.0"
+    if sl in (
+        "public domain",
+        "public domain mark 1.0",
+        "us government work",
+        "u.s. government work",
+    ) or re.fullmatch(r"https?://creativecommons\.org/publicdomain/mark/1\.0/?", sl):
+        return "Public-Domain"
+    if sl in ("bsd 3-clause", "bsd 3-clause license", "bsd-3-clause", "new bsd license"):
         return "BSD-3-Clause"
-    if "bsd 2-clause" in sl or "bsd-2-clause" in sl:
+    if sl in ("bsd 2-clause", "bsd 2-clause license", "bsd-2-clause", "simplified bsd license"):
         return "BSD-2-Clause"
+    if sl in ("isc license", "isc"):
+        return "ISC"
+    if sl in ("0bsd", "bsd zero clause license"):
+        return "0BSD"
+    if sl in ("unlicense", "the unlicense"):
+        return "Unlicense"
     return None
 
 
@@ -211,14 +256,49 @@ def assert_roster_disjointness() -> None:
         raise RuntimeError(f"Roster violation: ood_only_sources overlaps in_family_sources: {sorted(overlap)}")
 
 
-def estimate_cl100k_tokens(text: str) -> int:
+@functools.lru_cache(maxsize=1)
+def _get_tiktoken_enc() -> Tuple[Any, str]:
     try:
         import tiktoken  # type: ignore
-        enc = tiktoken.get_encoding("cl100k_base")
-        return len(enc.encode(text, disallowed_special=()))
+        return tiktoken.get_encoding("cl100k_base"), "tiktoken:cl100k_base"
     except Exception:
-        # Clean deterministic fallback (~3.8 chars/token for mixed prose/code)
-        return max(1, int(round(len(text) / 3.8)))
+        return None, "heuristic:chars_div_3.8"
+
+
+def estimate_cl100k_tokens(text: str) -> int:
+    enc, _ = _get_tiktoken_enc()
+    if enc is not None:
+        return len(enc.encode(text, disallowed_special=()))
+    return max(1, int(round(len(text) / 3.8)))
+
+
+def _sha256_file_stream(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while True:
+            chunk = f.read(1 << 20)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+_APACHE_2_LICENSE_TEXT = """                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+This EidoCal-PTQ v1.2.0 compilation, its metadata schema, decontam index,
+verification suite, and mixer tooling are licensed under the Apache License,
+Version 2.0. You may obtain a copy of the full license text at:
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Each individual row in `pool/` and `eval*.jsonl` retains its verified permissive
+upstream SPDX identifier (`license_spdx`), `source_dataset`, `source_revision`,
+and `source_url`. See `CREDITS_AND_LICENSES.md` and `NOTICE` for complete
+upstream attribution.
+"""
 
 
 def shard_rel_path(row: Dict[str, Any]) -> str:
@@ -321,12 +401,24 @@ def write_pantry_bundle(
     default_calib_tokens: str = "4M",
     on_shortfall: str = "cap_and_redistribute",
     extra_manifest: Optional[Dict[str, Any]] = None,
+    pool_sigs: Optional[Sequence[Tuple[int, ...]]] = None,
+    eval_sigs: Optional[Sequence[Tuple[int, ...]]] = None,
 ) -> Dict[str, Any]:
-    """Verify, partition, write Parquet shards + eval JSONLs + decontam_index.bin + manifest + SHA256SUMS."""
+    """Verify, partition, write Parquet shards + eval JSONLs + decontam_index.bin + LICENSE + manifest + SHA256SUMS."""
     assert_roster_disjointness()
-    audit = verify_cross_split_and_ood_invariants(pool_rows, eval_rows, decontam_index=decontam_index)
+    audit = verify_cross_split_and_ood_invariants(
+        pool_rows,
+        eval_rows,
+        decontam_index=decontam_index,
+        pool_sigs=pool_sigs,
+        eval_sigs=eval_sigs,
+    )
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    # Prune stale pool/ shards when overwriting an existing directory
+    pool_dir = out_dir / "pool"
+    if pool_dir.exists():
+        shutil.rmtree(pool_dir)
     try:
         import pyarrow as pa  # type: ignore
         import pyarrow.parquet as pq  # type: ignore
@@ -367,7 +459,7 @@ def write_pantry_bundle(
         shard_index[rel] = {
             "rows": len(rows),
             "est_tokens": sum(int(r["est_tokens"]) for r in rows),
-            "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
+            "sha256": _sha256_file_stream(p),
         }
 
     # 2. Write eval splits
@@ -409,7 +501,7 @@ def write_pantry_bundle(
             f.write(json.dumps(item["row"], ensure_ascii=False) + "\n")
     written_files.append(calib_path)
 
-    # 4b. Write CREDITS_AND_LICENSES.md, NOTICE, and Apache-2.0 LICENSE reference
+    # 4b. Write CREDITS_AND_LICENSES.md, NOTICE, and Apache-2.0 LICENSE
     credits_md, notice_txt = _build_credits_and_notice(pool_rows, eval_rows)
     credits_path = out_dir / "CREDITS_AND_LICENSES.md"
     credits_path.write_text(credits_md, encoding="utf-8")
@@ -417,14 +509,18 @@ def write_pantry_bundle(
     notice_path = out_dir / "NOTICE"
     notice_path.write_text(notice_txt, encoding="utf-8")
     written_files.append(notice_path)
+    license_path = out_dir / "LICENSE"
+    license_path.write_text(_APACHE_2_LICENSE_TEXT, encoding="utf-8")
+    written_files.append(license_path)
 
     # 5. Write manifest.json + SHA256SUMS.txt (strictly AFTER all extra_manifest fields!)
+    _, tok_counter_name = _get_tiktoken_enc()
     manifest: Dict[str, Any] = {
         "schema": "eidocal.ptq.manifest.v3",
         "dataset_name": "eidocal-ptq",
         "version": PANTRY_VERSION,
         "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "token_counter": "tiktoken:cl100k_base",
+        "token_counter": tok_counter_name,
         "domains": list(DOMAINS),
         "human_languages": list(HUMAN_LANGUAGES),
         "programming_languages": list(PROGRAMMING_LANGUAGES),
@@ -446,7 +542,7 @@ def write_pantry_bundle(
 
     sums_lines = []
     for p in sorted(written_files, key=lambda x: str(x.relative_to(out_dir))):
-        h = hashlib.sha256(p.read_bytes()).hexdigest()
+        h = _sha256_file_stream(p)
         sums_lines.append(f"{h}  {p.relative_to(out_dir)}")
     (out_dir / "SHA256SUMS.txt").write_text("\n".join(sums_lines) + "\n", encoding="utf-8")
     return manifest

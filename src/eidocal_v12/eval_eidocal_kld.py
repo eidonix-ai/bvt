@@ -63,10 +63,11 @@ def sample_span_exact_positions(
     Positions are target token indices `p in [1, seq_len - 1]` (predicted from prefix `0..p-1`).
     """
     if seq_len < 2:
-        return []
+        raise RuntimeError(f"seq_len must be >= 2 for KLD evaluation (got {seq_len})")
+    if positions_per_row < 1:
+        raise RuntimeError(f"positions_per_row must be >= 1 (got {positions_per_row})")
     if is_raw_text:
-        start = 1 if has_bos else 1
-        valid = list(range(start, seq_len))
+        valid = list(range(1, seq_len))
     else:
         valid_set = set()
         for s, e in assistant_spans:
@@ -80,8 +81,9 @@ def sample_span_exact_positions(
         raise RuntimeError("Zero valid masked-1 positions available for KLD evaluation")
     if len(valid) <= positions_per_row:
         return valid
+    if positions_per_row == 1:
+        return [valid[len(valid) // 2]]
 
-    # Evenly spaced deterministic grid over valid masked-1 indices
     n = len(valid)
     return [valid[int(round(i * (n - 1) / (positions_per_row - 1)))] for i in range(positions_per_row)]
 
@@ -159,9 +161,12 @@ def aggregate_v12_kld_metrics(
             if v
         }
 
+    if not all_kls:
+        raise RuntimeError("aggregate_v12_kld_metrics received empty row_results")
+
     return {
         "n_rows": len(all_kls),
-        "overall_mean_kl": round(sum(all_kls) / max(len(all_kls), 1), 6),
+        "overall_mean_kl": round(sum(all_kls) / len(all_kls), 6),
         **{name: _summarize(m) for name, m in buckets.items()},
     }
 

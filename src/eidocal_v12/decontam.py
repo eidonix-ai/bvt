@@ -3,10 +3,13 @@
 
 Zero raw benchmark strings are stored in `decontam_index.bin` — only 64-bit hashes,
 repository hashes, and 128-permutation MinHash signatures. Covers:
-  1. Spaced scripts: NFKC + lowercase + LaTeX macro norm -> 8-gram word 64-bit hashes
+  1. Spaced scripts (Unicode: Latin/Cyrillic/Arabic/Devanagari/etc.): NFKC + lowercase + LaTeX
+     macro norm -> 8-gram word 64-bit hashes (skipping trivial all-digit / low-entropy windows)
   2. Non-spaced / CJK scripts (zh, ja, ko): NFKC + punct/space strip -> 16-char n-gram hashes
-  3. Code: identifier/whitespace-normalized 12-gram token hashes + SWE-bench/Multi-SWE-bench repo blocklist
-  4. Near-duplicate guard: 128-perm MinHash LSH (Jaccard >= 0.70) + lineage_group & web-domain hashes
+  3. Code: comment/docstring-stripped identifier-normalized 12-gram token hashes requiring genuine
+     code syntax (>=2 keywords/structural operators, <=7 ID/NUM tokens) + SWE-bench repo blocklist
+  4. Near-duplicate guard: NumPy-vectorized 128-perm MinHash LSH (Jaccard >= 0.70, capped index
+     buckets to guarantee O(N) scaling at 300K+ rows) + lineage_group & web-domain hashes
 """
 from __future__ import annotations
 
@@ -15,14 +18,21 @@ import json
 import re
 import struct
 import unicodedata
+import urllib.parse
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
+
+try:
+    import numpy as _np  # type: ignore
+    _HAS_NP = True
+except ImportError:
+    _np = None
+    _HAS_NP = False
 
 # Default SWE-bench Verified/Lite/Multilingual + Multi-SWE-bench + PR-Review-Bench repo blocklist
 DEFAULT_BLOCKED_REPOS: Tuple[str, ...] = (
-    # SWE-bench core 12 Python repos
     "astropy/astropy",
     "django/django",
     "matplotlib/matplotlib",
@@ -35,7 +45,6 @@ DEFAULT_BLOCKED_REPOS: Tuple[str, ...] = (
     "scikit-learn/scikit-learn",
     "sphinx-doc/sphinx",
     "sympy/sympy",
-    # Major Multi-SWE-bench / SWE-bench Multilingual repos
     "clap-rs/clap",
     "tokio-rs/tokio",
     "serde-rs/serde",
@@ -70,7 +79,6 @@ DEFAULT_BLOCKED_REPOS: Tuple[str, ...] = (
     "jqlang/jq",
 )
 
-# Boilerplate 8-gram allowlist (standard license / legal / typing phrases that should not false-positive)
 DEFAULT_BOILERPLATE_PHRASES: Tuple[str, ...] = (
     "permission is hereby granted free of charge to any",
     "the software is provided as is without warranty of",
@@ -90,9 +98,14 @@ _LATEX_REPLACEMENTS: Tuple[Tuple[str, str], ...] = (
     (r"\!", ""),
 )
 
-_WORD_RE = re.compile(r"[a-z0-9_]+")
-_CJK_RANGE_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]")
+# Unicode word tokens excluding CJK ideographs/kana/hangul (so Russian/Arabic/Hindi/EU all work!)
+_CJK_CHAR_CLASS = r"\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af"
+_CJK_RANGE_RE = re.compile(f"[{_CJK_CHAR_CLASS}]")
+_NON_CJK_WORD_RE = re.compile(rf"[^\W_{_CJK_CHAR_CLASS}]+", re.UNICODE)
 _PUNCT_WS_RE = re.compile(r"[\s\W_]+", re.UNICODE)
+_CODE_COMMENT_RE = re.compile(
+    r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|/\*[\s\S]*?\*/|//[^\n]*|#[^\n]*'
+)
 _CODE_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|[0-9]+|==|!=|<=|>=|->|=>|::|&&|\|\||[^\s]")
 _CODE_KEYWORDS = frozenset({
     "def", "class", "return", "if", "elif", "else", "for", "while", "try", "except", "finally",
@@ -101,32 +114,68 @@ _CODE_KEYWORDS = frozenset({
     "func", "package", "var", "const", "type", "interface", "chan", "go", "defer", "select",
     "public", "private", "protected", "static", "void", "int", "float", "double", "bool", "char",
     "string", "new", "this", "super", "extends", "implements", "throws", "throw", "catch", "switch",
-    "case", "default", "function", "export", "true", "false", "null", "none", "self", "struct",
+    "case", "default", "function", "export", "true", "false", "null", "none", "self",
     "template", "typename", "namespace", "auto", "virtual", "override", "constexpr", "sizeof",
+})
+_CODE_STRUCT_OPS = frozenset({
+    "(", ")", "{", "}", "[", "]", ";", "=", "==", "!=", "<=", ">=", "->", "=>", "::", "&&", "||", "+", "-", "*", "/", "%", ":",
 })
 
 _MINHASH_PERMS = 128
-_MINHASH_BANDS = 16  # 16 bands x 8 rows -> high recall around Jaccard >= 0.70
+_MINHASH_BANDS = 16
 _MINHASH_ROWS = 8
 _MERSENNE_P = (1 << 61) - 1
+_MAX_LSH_BUCKET = 64
+
+_TWO_LEVEL_TLDS = frozenset({
+    "co.uk", "ac.uk", "gov.uk", "org.uk", "com.au", "edu.au", "gov.au", "org.au",
+    "co.jp", "ne.jp", "or.jp", "ac.jp", "go.jp", "com.br", "org.br", "co.kr", "or.kr",
+    "com.cn", "org.cn", "co.in", "co.nz", "co.za", "com.mx", "com.tw", "com.hk",
+})
 
 
 def _u64(data: bytes) -> int:
     return struct.unpack("<Q", hashlib.blake2b(data, digest_size=8).digest())[0]
 
 
+def extract_registered_domain(url: Optional[str]) -> str:
+    """Extract normalized registered web domain handling 2-level ccTLDs (co.uk, com.au, co.jp)."""
+    if not url:
+        return ""
+    try:
+        host = (urllib.parse.urlparse(str(url)).hostname or "").lower().strip(".")
+        if not host or "." not in host:
+            return host
+        parts = host.split(".")
+        if len(parts) >= 3 and ".".join(parts[-2:]) in _TWO_LEVEL_TLDS:
+            return ".".join(parts[-3:])
+        return ".".join(parts[-2:])
+    except Exception:
+        return ""
+
+
 def normalize_spaced_words(text: str) -> List[str]:
+    """NFKC + LaTeX macro norm + Unicode non-CJK word extraction (handles Ru/Ar/Hi/EU + En)."""
     s = unicodedata.normalize("NFKC", text)
     for old, new in _LATEX_REPLACEMENTS:
         s = s.replace(old, new)
-    return _WORD_RE.findall(s.lower())
+    return _NON_CJK_WORD_RE.findall(s.lower())
 
 
 def spaced_8gram_hashes(text: str) -> Set[int]:
     words = normalize_spaced_words(text)
     if len(words) < 8:
         return set()
-    return {_u64(" ".join(words[i : i + 8]).encode("utf-8")) for i in range(len(words) - 7)}
+    out: Set[int] = set()
+    for i in range(len(words) - 7):
+        w = words[i : i + 8]
+        # Skip trivial all-numeric / low-entropy windows (e.g. "1 2 3 4 5 6 7 8")
+        if sum(1 for tok in w if any(ch.isalpha() for ch in tok)) < 3:
+            continue
+        if len(set(w)) < 3:
+            continue
+        out.add(_u64(" ".join(w).encode("utf-8")))
+    return out
 
 
 def cjk_16char_hashes(text: str) -> Set[int]:
@@ -139,20 +188,50 @@ def cjk_16char_hashes(text: str) -> Set[int]:
 
 
 def code_ast_12gram_hashes(code_text: str) -> Set[int]:
-    """Identifier-stripped 12-gram token hashes (catches renamed/re-indented code)."""
-    raw_toks = _CODE_TOKEN_RE.findall(code_text)
+    """Comment/docstring-stripped, identifier-normalized 12-gram hashes requiring genuine code syntax.
+
+    Filters out prose/comment windows (which previously collapsed into `ID ID ID ...` and caused
+    false positives on English technical prose and SWE/terminal transcripts).
+    """
+    stripped = _CODE_COMMENT_RE.sub(" ", code_text)
+    raw_toks = _CODE_TOKEN_RE.findall(stripped)
     if len(raw_toks) < 12:
         return set()
     norm_toks: List[str] = []
+    is_struct: List[int] = []
+    is_id_num: List[int] = []
     for t in raw_toks:
         tl = t.lower()
         if t[0].isalpha() or t[0] == "_":
-            norm_toks.append(tl if tl in _CODE_KEYWORDS else "ID")
+            if tl in _CODE_KEYWORDS:
+                norm_toks.append(tl)
+                is_struct.append(1)
+                is_id_num.append(0)
+            else:
+                norm_toks.append("ID")
+                is_struct.append(0)
+                is_id_num.append(1)
         elif t[0].isdigit():
             norm_toks.append("NUM")
+            is_struct.append(0)
+            is_id_num.append(1)
         else:
             norm_toks.append(t)
-    return {_u64(" ".join(norm_toks[i : i + 12]).encode("utf-8")) for i in range(len(norm_toks) - 11)}
+            is_struct.append(1 if t in _CODE_STRUCT_OPS else 0)
+            is_id_num.append(0)
+
+    out: Set[int] = set()
+    # Sliding sums in O(N)
+    s_sum = sum(is_struct[:12])
+    id_sum = sum(is_id_num[:12])
+    for i in range(len(norm_toks) - 11):
+        if i > 0:
+            s_sum += is_struct[i + 11] - is_struct[i - 1]
+            id_sum += is_id_num[i + 11] - is_id_num[i - 1]
+        # Require >= 3 code keywords/operators AND <= 7 generic ID/NUM tokens (blocks `ID ID ID...`!)
+        if s_sum >= 3 and id_sum <= 7:
+            out.add(_u64(" ".join(norm_toks[i : i + 12]).encode("utf-8")))
+    return out
 
 
 def _minhash_coeffs() -> Tuple[Tuple[int, int], ...]:
@@ -166,24 +245,64 @@ def _minhash_coeffs() -> Tuple[Tuple[int, int], ...]:
 
 
 _COEFFS = _minhash_coeffs()
+if _HAS_NP:
+    # Split 61-bit multiply into 32-bit safe operations or uint64 modular arithmetic (mask 2^61-1 via high/low?
+    # Note: 61-bit * 61-bit overflows uint64, so use 31-bit Mersenne prime 2^31-1 for ultra-fast exact uint64 vectorized MinHash!)
+    _MH_PRIME31 = (1 << 31) - 1
+    _NP_A = _np.array([(a % (_MH_PRIME31 - 1)) + 1 for a, _ in _COEFFS], dtype=_np.uint64)[:, None]
+    _NP_B = _np.array([b % _MH_PRIME31 for _, b in _COEFFS], dtype=_np.uint64)[:, None]
+else:
+    _MH_PRIME31 = (1 << 31) - 1
+    _NP_A = None
+    _NP_B = None
 
 
-def compute_minhash_sig(text: str) -> Tuple[int, ...]:
-    """128-perm MinHash over 5-word / 8-char shingles (handles both spaced & CJK scripts)."""
-    words = normalize_spaced_words(text)
-    if len(words) >= 5:
-        shingles = {_u64(" ".join(words[i : i + 5]).encode("utf-8")) % _MERSENNE_P for i in range(len(words) - 4)}
-    else:
-        norm = _PUNCT_WS_RE.sub("", unicodedata.normalize("NFKC", text).lower())
+def compute_minhash_sig(text: str, *, max_chars: int = 16000) -> Tuple[int, ...]:
+    """Fast vectorized 128-perm MinHash over 5-word (Unicode) or 8-char (CJK-dominant) shingles."""
+    sample = text[:max_chars] if len(text) > max_chars else text
+    non_ws = len(sample) - sample.count(" ") - sample.count("\n") - sample.count("\t")
+    cjk_cnt = len(_CJK_RANGE_RE.findall(sample))
+    use_cjk = non_ws > 0 and (cjk_cnt / max(non_ws, 1)) >= 0.20
+
+    shingles_list: List[int]
+    if use_cjk:
+        norm = _PUNCT_WS_RE.sub("", unicodedata.normalize("NFKC", sample).lower())
         if len(norm) < 8:
-            shingles = {_u64(norm.encode("utf-8")) % _MERSENNE_P}
+            shingles_list = [_u64(norm.encode("utf-8")) % _MH_PRIME31]
         else:
-            shingles = {_u64(norm[i : i + 8].encode("utf-8")) % _MERSENNE_P for i in range(len(norm) - 7)}
+            shingles_list = list({_u64(norm[i : i + 8].encode("utf-8")) % _MH_PRIME31 for i in range(len(norm) - 7)})
+    else:
+        words = normalize_spaced_words(sample)
+        if len(words) >= 5:
+            shingles_list = list({_u64(" ".join(words[i : i + 5]).encode("utf-8")) % _MH_PRIME31 for i in range(len(words) - 4)})
+        else:
+            norm = _PUNCT_WS_RE.sub("", unicodedata.normalize("NFKC", sample).lower())
+            if len(norm) < 8:
+                shingles_list = [_u64(norm.encode("utf-8")) % _MH_PRIME31]
+            else:
+                shingles_list = list({_u64(norm[i : i + 8].encode("utf-8")) % _MH_PRIME31 for i in range(len(norm) - 7)})
+
+    if not shingles_list:
+        return tuple(0 for _ in range(_MINHASH_PERMS))
+
+    if _HAS_NP:
+        x = _np.array(shingles_list, dtype=_np.uint64)[None, :]  # [1, M]
+        # Exact uint64 arithmetic: max(_NP_A * x + _NP_B) < 2^62 < 2^64 (zero overflow!)
+        # Process in chunks of 2048 shingles to keep peak temp array tiny (~2 MB)
+        mins = _np.full(_MINHASH_PERMS, _MH_PRIME31, dtype=_np.uint64)
+        for s in range(0, x.shape[1], 2048):
+            xc = x[:, s : s + 2048]
+            h = (_NP_A * xc + _NP_B) % _MH_PRIME31
+            mins = _np.minimum(mins, h.min(axis=1))
+        return tuple(int(v) for v in mins.tolist())
+
     sig = []
-    for a, b in _COEFFS:
-        mv = _MERSENNE_P
-        for x in shingles:
-            v = (a * x + b) % _MERSENNE_P
+    for a_raw, b_raw in _COEFFS:
+        a = (a_raw % (_MH_PRIME31 - 1)) + 1
+        b = b_raw % _MH_PRIME31
+        mv = _MH_PRIME31
+        for xv in shingles_list:
+            v = (a * xv + b) % _MH_PRIME31
             if v < mv:
                 mv = v
         sig.append(mv)
@@ -216,15 +335,17 @@ def normalize_repo_slug(repo_or_url: str) -> str:
 class DecontamIndex:
     """Hash-only multi-channel decontamination index (serializable to `decontam_index.bin`)."""
 
-    version: str = "eidocal.decontam.v1.2"
+    version: str = "eidocal.decontam.v1.2.1"
     spaced_8grams: Set[int] = field(default_factory=set)
     cjk_16chars: Set[int] = field(default_factory=set)
     code_12grams: Set[int] = field(default_factory=set)
     blocked_repo_hashes: Set[int] = field(default_factory=set)
     eval_lineage_hashes: Set[int] = field(default_factory=set)
     eval_content_hashes: Set[int] = field(default_factory=set)
+    eval_domain_hashes: Set[int] = field(default_factory=set)
     boilerplate_8grams: Set[int] = field(default_factory=set)
-    eval_minhash_bands: Dict[int, List[Tuple[int, ...]]] = field(default_factory=dict)
+    eval_minhash_sigs: List[Tuple[int, ...]] = field(default_factory=list)
+    eval_minhash_bands: Dict[int, List[int]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.boilerplate_8grams:
@@ -250,14 +371,23 @@ class DecontamIndex:
         lineage_group: str,
         content_sha256: str,
         is_code: bool = False,
+        source_url: Optional[str] = None,
+        precomputed_sig: Optional[Tuple[int, ...]] = None,
     ) -> None:
         """Register an eval split row so `stream_upstream` & `pool/` can never leak held-out eval."""
         self.eval_lineage_hashes.add(_u64(lineage_group.strip().lower().encode("utf-8")))
         self.eval_content_hashes.add(_u64(content_sha256.strip().lower().encode("utf-8")))
+        dom = extract_registered_domain(source_url)
+        if dom and dom not in ("github.com", "arxiv.org", "huggingface.co", "python.org"):
+            self.eval_domain_hashes.add(_u64(dom.encode("utf-8")))
         self.add_benchmark_text(text, is_code=is_code)
-        sig = compute_minhash_sig(text)
+        sig = precomputed_sig if precomputed_sig is not None else compute_minhash_sig(text)
+        idx = len(self.eval_minhash_sigs)
+        self.eval_minhash_sigs.append(sig)
         for bk in minhash_band_keys(sig):
-            self.eval_minhash_bands.setdefault(bk, []).append(sig)
+            bucket = self.eval_minhash_bands.setdefault(bk, [])
+            if len(bucket) < _MAX_LSH_BUCKET:
+                bucket.append(idx)
 
     def check_candidate(
         self,
@@ -268,6 +398,7 @@ class DecontamIndex:
         lineage_group: Optional[str] = None,
         content_sha256: Optional[str] = None,
         minhash_threshold: float = 0.70,
+        precomputed_sig: Optional[Tuple[int, ...]] = None,
     ) -> Optional[str]:
         """Return contamination reason string if contaminated, or None if clean."""
         if content_sha256 and _u64(content_sha256.strip().lower().encode("utf-8")) in self.eval_content_hashes:
@@ -278,6 +409,9 @@ class DecontamIndex:
             rh = _u64(normalize_repo_slug(repo_or_url).encode("utf-8"))
             if rh in self.blocked_repo_hashes:
                 return f"blocked_eval_repo:{normalize_repo_slug(repo_or_url)}"
+            dom = extract_registered_domain(repo_or_url)
+            if dom and _u64(dom.encode("utf-8")) in self.eval_domain_hashes:
+                return f"eval_web_domain_overlap:{dom}"
         if lineage_group and "/" in lineage_group:
             if _u64(normalize_repo_slug(lineage_group).encode("utf-8")) in self.blocked_repo_hashes:
                 return f"blocked_eval_repo:{normalize_repo_slug(lineage_group)}"
@@ -293,10 +427,14 @@ class DecontamIndex:
             if k12 & self.code_12grams:
                 return "code_ast_12gram_hit"
         if self.eval_minhash_bands:
-            sig = compute_minhash_sig(text)
+            sig = precomputed_sig if precomputed_sig is not None else compute_minhash_sig(text)
+            seen_idx: Set[int] = set()
             for bk in minhash_band_keys(sig):
-                for esig in self.eval_minhash_bands.get(bk, ()):
-                    if minhash_jaccard(sig, esig) >= minhash_threshold:
+                for idx in self.eval_minhash_bands.get(bk, ()):
+                    if idx in seen_idx:
+                        continue
+                    seen_idx.add(idx)
+                    if minhash_jaccard(sig, self.eval_minhash_sigs[idx]) >= minhash_threshold:
                         return "eval_minhash_lsh_hit"
         return None
 
@@ -310,8 +448,10 @@ class DecontamIndex:
             "blocked_repo_hashes": sorted(self.blocked_repo_hashes),
             "eval_lineage_hashes": sorted(self.eval_lineage_hashes),
             "eval_content_hashes": sorted(self.eval_content_hashes),
+            "eval_domain_hashes": sorted(self.eval_domain_hashes),
             "boilerplate_8grams": sorted(self.boilerplate_8grams),
-            "eval_minhash_bands": {str(k): [list(s) for s in v] for k, v in self.eval_minhash_bands.items()},
+            "eval_minhash_sigs": [list(s) for s in self.eval_minhash_sigs],
+            "eval_minhash_bands": {str(k): v for k, v in self.eval_minhash_bands.items()},
         }
         raw = zlib.compress(json.dumps(payload, separators=(",", ":")).encode("utf-8"), level=6)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -322,6 +462,8 @@ class DecontamIndex:
     def load(cls, path: Path) -> "DecontamIndex":
         raw = zlib.decompress(path.read_bytes())
         d = json.loads(raw.decode("utf-8"))
+        sigs = [tuple(s) for s in d.get("eval_minhash_sigs", [])]
+        bands = {int(k): list(v) for k, v in d.get("eval_minhash_bands", {}).items()}
         return cls(
             version=d["version"],
             spaced_8grams=set(d["spaced_8grams"]),
@@ -330,6 +472,8 @@ class DecontamIndex:
             blocked_repo_hashes=set(d["blocked_repo_hashes"]),
             eval_lineage_hashes=set(d["eval_lineage_hashes"]),
             eval_content_hashes=set(d["eval_content_hashes"]),
+            eval_domain_hashes=set(d.get("eval_domain_hashes", [])),
             boilerplate_8grams=set(d["boilerplate_8grams"]),
-            eval_minhash_bands={int(k): [tuple(s) for s in v] for k, v in d["eval_minhash_bands"].items()},
+            eval_minhash_sigs=sigs,
+            eval_minhash_bands=bands,
         )

@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import sys
 from collections import defaultdict
@@ -138,8 +139,8 @@ def resolve_pct_map(
     validate_known_keys(spec.keys(), canonical_keys, context)
 
     for k, v in spec.items():
-        if not isinstance(v, (int, float)) or isinstance(v, bool) or v < 0:
-            raise ValueError(f"Weight for {context}.{k} must be a number >= 0, got {v!r}")
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or v < 0:
+            raise ValueError(f"Weight for {context}.{k} must be a finite number >= 0, got {v!r}")
 
     total = float(sum(float(v) for v in spec.values()))
     if total > 100.0 + FLOAT_TOL:
@@ -475,30 +476,28 @@ def resolve_recipe(
     )
 
 
-def _row_sort_key(seed: int, row_id: str) -> str:
-    return hashlib.sha256(f"{seed}:{row_id}".encode("utf-8")).hexdigest()
+def _row_sort_key(seed: int, salt: str, row_id: str) -> str:
+    return hashlib.sha256(f"{seed}:{salt}:{row_id}".encode("utf-8")).hexdigest()
 
 
 def _row_token_counts(
     row: Dict[str, Any],
     trace: Optional[Dict[str, Any]],
-    *,
-    seq_len: int,
 ) -> Tuple[int, int]:
-    """Return (non_pad_tokens, loss_tokens) using sidecar realized counts when joined."""
+    """Return unclamped (non_pad_tokens, loss_tokens) so sidecar > seq_len filtering is never bypassed."""
     if trace is not None:
         np_tok = int(trace.get("non_pad_tokens") or len(trace.get("input_ids", [])))
         spans = trace.get("assistant_spans") or []
-        loss_tok = sum(max(0, min(e, seq_len) - min(s, seq_len)) for s, e in spans)
-        return min(np_tok, seq_len), loss_tok
+        loss_tok = sum(max(0, int(e) - int(s)) for s, e in spans)
+        return np_tok, loss_tok
     est = int(row["est_tokens"])
     if row["format"] == "raw_text":
-        # BOS masked 0 on raw_text
         return est, max(0, est - 1)
-    # Approximate loss_tokens from reference assistant content when no sidecar is joined
     msgs = row.get("messages") or []
-    total_chars = sum(len(str(m.get("content") or "")) for m in msgs)
-    asst_chars = sum(len(str(m.get("content") or "")) for m in msgs if m.get("role") == "assistant")
+    if isinstance(msgs, str):
+        msgs = json.loads(msgs)
+    total_chars = sum(len(str(m.get("content") or "")) for m in msgs if isinstance(m, dict))
+    asst_chars = sum(len(str(m.get("content") or "")) for m in msgs if isinstance(m, dict) and m.get("role") == "assistant")
     frac = (asst_chars / total_chars) if total_chars > 0 else 0.5
     return est, max(1, int(round(est * frac)))
 
@@ -509,6 +508,7 @@ def _select_stratified_rows(
     *,
     budget_basis: str,
     seed: int,
+    sort_salt: str,
     seq_len: int,
     allow_single_row_above_budget: bool,
     overshoot_tolerance: float,
@@ -518,7 +518,6 @@ def _select_stratified_rows(
     if not candidates:
         return [], 0, 0, f"empty cell (requested {target_budget:,} tokens, 0 eligible rows)"
 
-    # Filter chat/multiturn > seq_len (never truncate!)
     eligible = []
     for item in candidates:
         row, tr, np_tok, loss_tok = item
@@ -531,9 +530,10 @@ def _select_stratified_rows(
     def _cost(item: Tuple[Dict[str, Any], Optional[Dict[str, Any]], int, int]) -> int:
         if budget_basis == "loss_tokens":
             return item[3]
+        if budget_basis == "padded_slots":
+            return seq_len if item[0]["format"] != "raw_text" else item[2]
         return item[2]
 
-    # Group by (sub_domain, length_bucket) and deterministic shuffle inside each group
     by_sub: Dict[str, Dict[str, List[Tuple[Dict[str, Any], Optional[Dict[str, Any]], int, int]]]] = defaultdict(
         lambda: defaultdict(list)
     )
@@ -541,7 +541,7 @@ def _select_stratified_rows(
         by_sub[str(it[0]["sub_domain"])][str(it[0]["length_bucket"])].append(it)
     for sd in by_sub:
         for lb in by_sub[sd]:
-            by_sub[sd][lb].sort(key=lambda x: _row_sort_key(seed, str(x[0]["row_id"])))
+            by_sub[sd][lb].sort(key=lambda x: _row_sort_key(seed, sort_salt, str(x[0]["row_id"])))
 
     # Interleave deterministically across sub_domains (Priority 1) -> length_buckets (Priority 2)
     ordered: List[Tuple[Dict[str, Any], Optional[Dict[str, Any]], int, int]] = []
@@ -583,7 +583,9 @@ def _select_stratified_rows(
     for _ep in range(epochs):
         for it in ordered:
             c = _cost(it)
-            if acc + c <= max_budget or (acc < target_budget and acc + c <= max_budget):
+            if c <= 0:
+                continue
+            if acc + c <= max_budget:
                 selected.append(it)
                 acc += c
                 acc_np += it[2]
@@ -593,7 +595,7 @@ def _select_stratified_rows(
 
     if not selected and allow_single_row_above_budget:
         shortest = min(ordered, key=_cost)
-        if shortest[2] <= seq_len:
+        if shortest[0]["format"] == "raw_text" or shortest[2] <= seq_len:
             c = _cost(shortest)
             warn = f"small-cell overshoot: accepted 1 shortest row ({c:,} tok > target {target_budget:,} tok)"
             return [shortest], shortest[2], shortest[3], warn
@@ -634,30 +636,38 @@ def run_mix(
 
     selected_all: List[Dict[str, Any]] = []
     cell_reports: List[Dict[str, Any]] = []
+    # Prevent duplicate row_id selection across effort-split leaves sharing (domain, fmt)!
+    used_row_ids_by_df: Dict[Tuple[str, str], Set[str]] = defaultdict(set)
+    # Track surplus cells for optional `cap_and_redistribute` 2nd-pass token top-up
+    surplus_cells: List[Tuple[str, LeafSpec, List[Tuple[Dict[str, Any], Optional[Dict[str, Any]], int, int]]]] = []
+    total_shortfall_tokens = 0
 
     for lf in rec.leaves:
         leaf_budget = max(1, int(round(rec.tokens * lf.frac)))
         rows_df = by_df.get((lf.domain, lf.fmt), [])
+        already_used = used_row_ids_by_df[(lf.domain, lf.fmt)]
 
         # Pre-join sidecar traces for chat/multiturn (never raw_text)
         joined: List[Tuple[Dict[str, Any], Optional[Dict[str, Any]], int, int]] = []
         eff_map = (sidecar_by_effort or {}).get(lf.effort or "", {}) if (has_sidecar and lf.fmt != "raw_text") else {}
         for r in rows_df:
+            rid = str(r["row_id"])
+            if rec.on_shortfall != "repeat_up_to_2x" and rid in already_used:
+                continue
             tr: Optional[Dict[str, Any]] = None
             if has_sidecar and lf.fmt != "raw_text" and trace_policy != "reference_only":
-                cand_tr = eff_map.get(str(r["row_id"]))
+                cand_tr = eff_map.get(rid)
                 if cand_tr is not None:
-                    # Verify 1:1 row_sha256 join integrity!
                     if cand_tr.get("row_sha256") and cand_tr["row_sha256"] != r["sha256"]:
                         raise RuntimeError(
-                            f"Sidecar row_sha256 mismatch on {r['row_id']}: "
+                            f"Sidecar row_sha256 mismatch on {rid}: "
                             f"pantry={r['sha256']} vs sidecar={cand_tr['row_sha256']}"
                         )
                     tr = cand_tr
                 elif trace_policy == "require":
-                    missing_trace_ids.append((lf.effort or "none", str(r["row_id"])))
+                    missing_trace_ids.append((lf.effort or "none", rid))
                     continue
-            np_tok, loss_tok = _row_token_counts(r, tr, seq_len=rec.seq_len)
+            np_tok, loss_tok = _row_token_counts(r, tr)
             joined.append((r, tr, np_tok, loss_tok))
 
         # Sub-partition leaf by programming_languages (if set) and/or languages (per_domain intersection)
@@ -701,21 +711,31 @@ def run_mix(
             sub_cells.append((f"{lf.domain}.{lf.fmt}", None, None, leaf_budget, joined))
 
         for label, pl, hl, c_bud, c_rows in sub_cells:
+            salt = f"{lf.domain}:{lf.fmt}:{lf.effort}:{pl}:{hl}"
             picked, np_sum, loss_sum, note = _select_stratified_rows(
                 c_rows,
                 c_bud,
                 budget_basis=rec.budget_basis,
                 seed=rec.seed,
+                sort_salt=salt,
                 seq_len=rec.seq_len,
                 allow_single_row_above_budget=rec.allow_single_row_above_budget,
                 overshoot_tolerance=rec.cell_overshoot_tolerance,
                 on_shortfall=rec.on_shortfall,
             )
+            picked_ids = {str(x[0]["row_id"]) for x in picked}
+            used_row_ids_by_df[(lf.domain, lf.fmt)].update(picked_ids)
             if note:
                 if "shortfall" in note or "empty" in note or "exceed" in note:
                     shortfalls.append(f"{label}: {note}")
+                    realized_c = loss_sum if rec.budget_basis == "loss_tokens" else np_sum
+                    total_shortfall_tokens += max(0, c_bud - realized_c)
                 else:
                     warnings.append(f"{label}: {note}")
+            else:
+                rem_rows = [x for x in c_rows if str(x[0]["row_id"]) not in picked_ids]
+                if rem_rows:
+                    surplus_cells.append((label, lf, rem_rows))
             for r, tr, np_t, l_t in picked:
                 selected_all.append({
                     "row": r,
@@ -737,6 +757,41 @@ def run_mix(
                 "realized_loss_tokens": loss_sum,
                 "rows": len(picked),
             })
+
+    # Real 2nd-pass proportional redistribution when on_shortfall == "cap_and_redistribute"
+    if total_shortfall_tokens > 0 and rec.on_shortfall == "cap_and_redistribute" and surplus_cells:
+        per_cell_extra = max(1, total_shortfall_tokens // len(surplus_cells))
+        rem_to_fill = total_shortfall_tokens
+        for label, lf, rem_rows in surplus_cells:
+            if rem_to_fill <= 0:
+                break
+            already = used_row_ids_by_df[(lf.domain, lf.fmt)]
+            avail = [x for x in rem_rows if str(x[0]["row_id"]) not in already]
+            if not avail:
+                continue
+            ask = min(per_cell_extra, rem_to_fill)
+            extra_picked, ex_np, ex_loss, _ = _select_stratified_rows(
+                avail,
+                ask,
+                budget_basis=rec.budget_basis,
+                seed=rec.seed + 1,
+                sort_salt=f"redist:{label}:{lf.effort}",
+                seq_len=rec.seq_len,
+                allow_single_row_above_budget=False,
+                overshoot_tolerance=rec.cell_overshoot_tolerance,
+                on_shortfall="cap_and_redistribute",
+            )
+            for r, tr, np_t, l_t in extra_picked:
+                used_row_ids_by_df[(lf.domain, lf.fmt)].add(str(r["row_id"]))
+                selected_all.append({
+                    "row": r,
+                    "trace": tr,
+                    "target_effort": lf.effort,
+                    "non_pad_tokens": np_t,
+                    "loss_tokens": l_t,
+                    "on_policy": tr is not None,
+                })
+            rem_to_fill -= ex_loss if rec.budget_basis == "loss_tokens" else ex_np
 
     if shortfalls and rec.on_shortfall == "error":
         hint = ""

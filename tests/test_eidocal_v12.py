@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from eidocal_v12.build_eidocal_ptq_v12 import assert_roster_disjointness, write_pantry_bundle
+from eidocal_v12.build_eidocal_ptq_v12 import assert_roster_disjointness, normalize_spdx, write_pantry_bundle
 from eidocal_v12.decontam import DecontamIndex
 from eidocal_v12.eval_eidocal_kld import (
     aggregate_v12_kld_metrics,
@@ -372,12 +372,13 @@ def test_eval_kld_v12_span_exact_and_builder_e2e() -> None:
         assert (td_path / "decontam_index.bin").exists()
         assert (td_path / "CREDITS_AND_LICENSES.md").exists()
         assert (td_path / "NOTICE").exists()
-        # Verify EVERY hash in SHA256SUMS.txt matches exact bytes on disk (including manifest.json!)
+        assert (td_path / "LICENSE").exists()
+        # Verify EVERY hash in SHA256SUMS.txt matches exact bytes on disk (including manifest.json & LICENSE!)
         import hashlib as _hl
         for line in (td_path / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
             h_exp, rel = line.split("  ", 1)
             assert _hl.sha256((td_path / rel).read_bytes()).hexdigest() == h_exp, f"SHA mismatch on {rel}"
-        # Verify heterogeneous Parquet shards share ONE exact Arrow schema (no pa.null() clash!)
+        # Verify heterogeneous Parquet shards share ONE exact Arrow schema AND reloaded chat shard works!
         try:
             import pyarrow as pa  # type: ignore
             import pyarrow.parquet as pq  # type: ignore
@@ -390,6 +391,85 @@ def test_eval_kld_v12_span_exact_and_builder_e2e() -> None:
             pass
 
 
+def test_audit_regressions_c1_through_m2() -> None:
+    # C1: English prose inside code-indexed benchmark NEVER poisons code_12grams with "ID ID ID..."!
+    idx = DecontamIndex()
+    idx.add_benchmark_text("This specification explains how software engineers organize documentation across multiple repositories cleanly.", is_code=True)
+    assert idx.check_candidate(
+        text="Another completely unrelated English paragraph discussing weather patterns across northern coastal mountains.",
+        is_code=True,
+    ) is None
+
+    # C2: Unicode Russian/Arabic/Hindi decontamination + CJK-dominant MinHash with ASCII tokens
+    idx.add_benchmark_text("Вычислите точный интеграл функции синуса на отрезке от нуля до пи", is_code=False)
+    assert idx.check_candidate(text="Задача: Вычислите точный интеграл функции синуса на отрезке от нуля до пи.") == "spaced_8gram_hit"
+    idx.add_benchmark_text("احسب التكامل المحدد للدالة التربيعية من الصفر إلى الواحد بدقة تامة", is_code=False)
+    assert idx.check_candidate(text="السؤال: احسب التكامل المحدد للدالة التربيعية من الصفر إلى الواحد بدقة تامة.") == "spaced_8gram_hit"
+
+    # C3: Zero duplicate row_ids when math.chat splits across effort={none, high}
+    math_rows = [
+        _make_sample_row(
+            domain="math", fmt="chat", lang="english", plang=None, est_tokens=200,
+            messages=[{"role": "user", "content": f"Solve problem {i}"}, {"role": "assistant", "content": f"Answer {i}"}],
+            lineage_group=f"math/{i}",
+        )
+        for i in range(10)
+    ]
+    eff_split_recipe = {
+        "schema": "eidocal.mix.v2",
+        "tokens": 1200,
+        "domains": {"math": {"pct": 100, "format": {"chat": {"pct": 100, "effort": {"none": 50, "high": 50}}}}},
+    }
+    res_split = run_mix(math_rows, eff_split_recipe)
+    picked_ids = [x["row"]["row_id"] for x in res_split["selected"]]
+    assert len(picked_ids) == len(set(picked_ids)), f"Duplicate row_ids across effort split: {picked_ids}"
+
+    # C4: Reloaded Parquet chat row (messages stored as JSON str) passes verify_row_hygiene & run_mix!
+    chat_row = dict(math_rows[0])
+    chat_row["messages"] = json.dumps(chat_row["messages"])
+    verify_row_hygiene(chat_row)
+    res_pq = run_mix([chat_row], {"schema": "eidocal.mix.v2", "tokens": 200, "domains": {"math": {"pct": 100, "format": {"chat": 100}}}})
+    assert res_pq["receipt"]["n_rows"] == 1
+
+    # H1: Strict normalize_spdx rejects space/hyphen ShareAlike, Modified MIT, compound AND licenses!
+    for bad_lic in (
+        "CC BY SA 4.0",
+        "Creative Commons - Attribution - Share Alike 4.0",
+        "Creative Commons - Attribution - Non-Commercial 4.0",
+        "Modified MIT License",
+        "Apache-2.0 AND EPL-2.0",
+        "Not in the Public Domain",
+    ):
+        assert normalize_spdx(bad_lic) is None, f"Should have rejected {bad_lic!r}"
+    assert normalize_spdx("Apache License, Version 2.0") == "Apache-2.0"
+    assert normalize_spdx("Creative Commons Attribution 4.0") == "CC-BY-4.0"
+
+    # H4: Markdown horizontal rule is NOT a degeneration loop + multi-effort trace_manifest persists to disk!
+    assert detect_degeneration_loop("Section A\n" + "-" * 80 + "\nSection B") is None
+    with tempfile.TemporaryDirectory() as td:
+        sd = Path(td)
+        validate_or_init_sidecar_manifest(
+            sd, model_id="m1", model_revision="rev1", effort="none",
+            teacher_license="apache-2.0", sidecar_license="apache-2.0",
+            pantry_manifest_sha256="abc", decoding={"temperature": 0.0},
+        )
+        validate_or_init_sidecar_manifest(
+            sd, model_id="m1", model_revision="rev1", effort="high",
+            teacher_license="apache-2.0", sidecar_license="apache-2.0",
+            pantry_manifest_sha256="abc", decoding={"temperature": 0.6},
+        )
+        persisted = json.loads((sd / "trace_manifest.json").read_text(encoding="utf-8"))
+        assert "high" in persisted["efforts"] and persisted["efforts"]["high"]["decoding"] == {"temperature": 0.6}
+
+    # M1 & M2: positions_per_row == 1 works; expect_bos=False rejects single BOS at index 0
+    assert len(sample_span_exact_positions(20, [(5, 18)], positions_per_row=1)) == 1
+    try:
+        verify_bos_and_mask_hygiene([1, 42, 43], [0, 1, 1], bos_token_id=1, expect_bos=False)
+        raise AssertionError("Unexpected BOS when expect_bos=False must fail closed")
+    except RuntimeError as e:
+        assert "unexpected BOS" in str(e)
+
+
 if __name__ == "__main__":
     for fn in [
         test_default_recipe_exact_arithmetic,
@@ -400,7 +480,8 @@ if __name__ == "__main__":
         test_verifier_runtime_error_guards,
         test_opd_loop_detector_and_verbatim_mock_tool_loop,
         test_eval_kld_v12_span_exact_and_builder_e2e,
+        test_audit_regressions_c1_through_m2,
     ]:
         fn()
         print(f"PASS: {fn.__name__}")
-    print("ALL EIDOCAL v1.2.0 UNIT TESTS PASSED (8/8)")
+    print("ALL EIDOCAL v1.2.0 UNIT TESTS PASSED (9/9)")

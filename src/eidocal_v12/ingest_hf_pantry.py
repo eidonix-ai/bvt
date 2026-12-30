@@ -48,7 +48,7 @@ from .build_eidocal_ptq_v12 import (
     normalize_spdx,
     write_pantry_bundle,
 )
-from .decontam import DecontamIndex, compute_minhash_sig, minhash_band_keys, minhash_jaccard
+from .decontam import DecontamIndex, compute_minhash_sig, extract_registered_domain, minhash_band_keys, minhash_jaccard
 from .schema import (
     ALLOWED_SPDX_SET,
     EXT_TO_PROG_LANG,
@@ -122,15 +122,15 @@ ISO_TO_LANG: Dict[str, str] = {
 }
 
 
+_FORBIDDEN_GEN_RE = re.compile(r"(?:claude|anthropic|gpt-?3|gpt-?4|llama-?3|kimi-?k2|qwen2\.5)", re.IGNORECASE)
+
+
+def _is_forbidden_generator(raw: Optional[str]) -> bool:
+    return bool(raw and _FORBIDDEN_GEN_RE.search(str(raw)))
+
+
 def _reg_domain(url: Optional[str]) -> str:
-    if not url:
-        return ""
-    try:
-        host = (urllib.parse.urlparse(str(url)).hostname or "").lower()
-        parts = host.split(".")
-        return ".".join(parts[-2:]) if len(parts) >= 2 else host
-    except Exception:
-        return ""
+    return extract_registered_domain(url)
 
 
 def _repo_sha(api: HfApi, repo: str, cache: Dict[str, str]) -> str:
@@ -166,7 +166,8 @@ def _make_row(
     if spdx is None or spdx not in ALLOWED_SPDX_SET:
         return None
     if fmt == "raw_text":
-        if not text or len(text.strip()) < 160:
+        min_len = 120 if programming_language in ("zig", "verilog") else 160
+        if not text or len(text.strip()) < min_len:
             return None
         est = estimate_cl100k_tokens(text)
         n_turns = 0
@@ -214,14 +215,18 @@ def _make_row(
 
 
 class PantryAccumulator:
-    """Streams candidate rows through hygiene, decontam, and cross-source MinHash dedup."""
+    """Streams candidate rows through hygiene, decontam, exact sha256, and O(N) capped MinHash LSH dedup."""
+
+    MAX_LSH_BUCKET = 64
 
     def __init__(self, decontam: DecontamIndex, *, is_eval: bool = False) -> None:
         self.decontam = decontam
         self.is_eval = is_eval
         self.rows: List[Dict[str, Any]] = []
+        self.sigs: List[Tuple[int, ...]] = []
         self.seen_ids: Set[str] = set()
-        self.mh_bands: Dict[int, List[Tuple[int, ...]]] = defaultdict(list)
+        self.seen_shas: Set[str] = set()
+        self.mh_bands: Dict[int, List[int]] = defaultdict(list)
         self.dropped: Counter[str] = Counter()
 
     def try_add(self, row: Optional[Dict[str, Any]]) -> bool:
@@ -232,45 +237,63 @@ class PantryAccumulator:
         if rid in self.seen_ids:
             self.dropped["dup_row_id"] += 1
             return False
-        # Check decontam on the EXACT full payload string used by verify_cross_split_and_ood_invariants!
+        sha = str(row["sha256"])
+        if sha in self.seen_shas:
+            self.dropped["dup_sha256"] += 1
+            return False
+
+        # Compute ONE MinHash signature per candidate row and reuse across decontam + LSH + verifier!
         full_payload = "\n".join(_extract_payload_strings(row))
+        sig = compute_minhash_sig(full_payload)
+        is_code_raw = (row["domain"] == "code" and row["format"] == "raw_text" and row.get("sub_domain") != "peps_ood")
         hit = self.decontam.check_candidate(
             text=full_payload,
-            is_code=(row["domain"] == "code"),
+            is_code=is_code_raw,
             repo_or_url=row.get("source_url"),
             lineage_group=row.get("lineage_group"),
-            content_sha256=row["sha256"],
+            content_sha256=sha,
+            precomputed_sig=sig,
         )
         if hit is not None:
             self.dropped[f"decontam:{hit}"] += 1
             return False
 
-        # Compute MinHash on non-system content so shared agent system prompts don't falsely collide
-        if row["format"] == "raw_text":
-            mh_payload = row["text"] or ""
-        else:
-            non_sys = [str(m.get("content") or "") for m in (row["messages"] or []) if m.get("role") != "system"]
-            mh_payload = "\n".join(non_sys) if non_sys else full_payload
-        sig = compute_minhash_sig(mh_payload[:12000])
+        # O(1) capped LSH bucket scan with per-query seen_idx dedup
         bks = minhash_band_keys(sig)
+        seen_idx: Set[int] = set()
         for bk in bks:
-            for prev in self.mh_bands.get(bk, ()):
-                if minhash_jaccard(sig, prev) >= 0.70:
+            for prev_i in self.mh_bands.get(bk, ()):
+                if prev_i in seen_idx:
+                    continue
+                seen_idx.add(prev_i)
+                if minhash_jaccard(sig, self.sigs[prev_i]) >= 0.70:
                     self.dropped["minhash_near_dup"] += 1
                     return False
 
+        row_idx = len(self.rows)
         self.seen_ids.add(rid)
-        for bk in bks:
-            self.mh_bands[bk].append(sig)
+        self.seen_shas.add(sha)
         self.rows.append(row)
+        self.sigs.append(sig)
+        for bk in bks:
+            bkt = self.mh_bands[bk]
+            if len(bkt) < self.MAX_LSH_BUCKET:
+                bkt.append(row_idx)
         if self.is_eval:
             self.decontam.add_eval_row(
                 text=full_payload,
                 lineage_group=str(row["lineage_group"]),
-                content_sha256=str(row["sha256"]),
-                is_code=(row["domain"] == "code"),
+                content_sha256=sha,
+                is_code=is_code_raw,
+                source_url=row.get("source_url"),
+                precomputed_sig=sig,
             )
         return True
+
+    def clear_lsh_index(self) -> None:
+        self.mh_bands.clear()
+        self.seen_ids.clear()
+        self.seen_shas.clear()
 
 
 def seed_benchmark_decontam(decontam: DecontamIndex) -> Dict[str, int]:
@@ -379,7 +402,7 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
     assert_roster_disjointness()
     api = HfApi()
     shas: Dict[str, str] = {}
-    mult = 1.0 if scale == "standard" else 0.12
+    mult = {"smoke": 0.12, "standard": 1.0, "large": 7.0}[scale]
 
     print(f"=== [1/4] Seeding hash-only decontam_index.bin ({scale}) ===", flush=True)
     decontam = DecontamIndex()
@@ -483,9 +506,10 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
             if added >= n_goal or i >= n_goal * 15:
                 break
             cmv = r.get("correctness_math_verify")
-            if isinstance(cmv, list) and not any(cmv):
-                continue
-            if cmv is False:
+            if isinstance(cmv, list):
+                if not any(bool(x) for x in cmv):
+                    continue
+            elif not bool(cmv):
                 continue
             prob, sol = str(r.get("problem") or ""), str(r.get("solution") or "")
             if len(prob) < 30 or len(sol) < 40:
@@ -569,7 +593,7 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
                 if added >= n_goal:
                     break
                 meta = r.get("metadata") or {}
-                lic = normalize_spdx(meta.get("license") or "Public-Domain")
+                lic = normalize_spdx(meta.get("license"))
                 if not lic:
                     continue
                 txt = str(r.get("text") or "")[:24000]
@@ -596,12 +620,20 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
             for i, r in enumerate(_stream_gz_jsonl("common-pile/project_gutenberg_filtered", fn, max_lines=2000)):
                 if added >= n_goal:
                     break
-                txt = str(r.get("text") or "")[500:24500]
+                meta = r.get("metadata") or {}
+                lic = normalize_spdx(meta.get("license") or "Public-Domain")
+                if not lic:
+                    continue
+                txt = str(r.get("text") or "")
+                # Skip Project Gutenberg header cleanly on a paragraph boundary rather than mid-word
+                if len(txt) > 800:
+                    cut = txt.find("\n\n", 400)
+                    txt = txt[cut + 2 : cut + 24002] if 0 < cut < 2000 else txt[:24000]
                 row = _make_row(
                     split=_split_assign(added), source_tier="ood_only", domain="general_prose", sub_domain="gutenberg_ood",
                     fmt="raw_text", language="english", programming_language=None, text=txt, messages=None,
                     tools_json=None, context_files_json=None, source_dataset="common-pile/project_gutenberg_filtered",
-                    source_revision=sha, source_url=None, license_spdx="Public-Domain",
+                    source_revision=sha, source_url=None, license_spdx=lic,
                     synthetic_origin="human", lineage_group=f"gutenberg:{r.get('id') or i}",
                 )
                 if eval_acc.try_add(row):
@@ -619,13 +651,17 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
         for i, r in enumerate(ds):
             if added >= n_goal or i >= n_goal * 10:
                 break
+            meta = r.get("metadata") or {}
+            lic = normalize_spdx(meta.get("license"))
+            if not lic:
+                continue
             txt = str(r.get("text") or "")[:24000]
             row = _make_row(
                 split=_split_assign(added), source_tier="ood_only", domain="code", sub_domain="peps_ood",
                 fmt="raw_text", language=None, programming_language="python", text=txt, messages=None,
                 tools_json=None, context_files_json=None,
                 source_dataset="common-pile/python_enhancement_proposals_filtered",
-                source_revision=sha, source_url=None, license_spdx="Public-Domain",
+                source_revision=sha, source_url=meta.get("url"), license_spdx=lic,
                 synthetic_origin="human", lineage_group=f"peps:{r.get('id') or i}",
             )
             if eval_acc.try_add(row):
@@ -732,9 +768,9 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
     try:
         sha = _repo_sha(api, "common-pile/stackv2_edu_filtered", shas)
         sv2_files = sorted(f for f in api.list_repo_files("common-pile/stackv2_edu_filtered", repo_type="dataset") if f.endswith(".json.gz"))
-        # Stride across 48/95 language shards (step=2) so rust, python, java, go, cpp, ts all get long files!
-        chosen_shards = sv2_files[::2][:48]
-        per_lang_cap = max(20, int(180 * mult))
+        # On `large` scale stream ALL 95 language shards (or 48 strided on standard) via streaming HTTP / gz!
+        chosen_shards = sv2_files if scale == "large" else sv2_files[::2][:48]
+        per_lang_cap = max(20, int(220 * mult))
         per_lang_got: Counter[str] = Counter()
         got_docs = 0
         got_schemas = 0
@@ -742,7 +778,7 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
         max_schemas = max(30, int(300 * mult))
         schema_exts = {".json", ".yaml", ".yml", ".toml", ".graphql", ".proto"}
         for sfn in chosen_shards:
-            for i, r in enumerate(_stream_gz_jsonl("common-pile/stackv2_edu_filtered", sfn, max_lines=int(900 * mult))):
+            for i, r in enumerate(_stream_gz_jsonl("common-pile/stackv2_edu_filtered", sfn, max_lines=int(1200 * mult))):
                 meta = r.get("metadata") or {}
                 det = meta.get("detected_licenses") or []
                 if isinstance(det, str):
@@ -795,14 +831,14 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
                     )
                     if pool_acc.try_add(row):
                         got_schemas += 1
-        print(f"  [POOL] stackv2_edu_filtered (24 strided shards): code={dict(per_lang_got.most_common(12))} docs={got_docs} schemas={got_schemas}", flush=True)
+        print(f"  [POOL] stackv2_edu_filtered ({len(chosen_shards)} shards): code={dict(per_lang_got.most_common(12))} docs={got_docs} schemas={got_schemas}", flush=True)
     except Exception as e:
         print(f"  [POOL WARN] stackv2_edu_filtered: {e}", flush=True)
 
     # 3c. CODE multiturn SWE & Terminal: Nemotron-SFT-SWE-v3, Nemotron-Terminal-Corpus, nebius/SWE-rebench-V2
     for repo, cfg, sub_dom, syn, n_lim in [
         ("nvidia/Nemotron-SFT-SWE-v3", None, "nemotron_swe_v3", "nemotron", max(30, int(400 * mult))),
-        ("nvidia/Nemotron-Terminal-Corpus", "skill_based_mixed", "terminal_ops", "deepseek", max(30, int(350 * mult))),
+        ("nvidia/Nemotron-Terminal-Corpus", "skill_based_mixed", "terminal_ops", "deepseek", max(30, int(450 * mult))),
     ]:
         try:
             sha = _repo_sha(api, repo, shas)
@@ -811,15 +847,32 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
             for i, r in enumerate(ds):
                 if added >= n_lim or i >= n_lim * 8:
                     break
+                if _is_forbidden_generator(r.get("model") or r.get("generator")):
+                    continue
+                raw_lic = r.get("license")
+                # Require verified per-row license on multi-license repos (no silent fallback!)
+                lic = normalize_spdx(raw_lic) if raw_lic else ("CC-BY-4.0" if "Terminal-Corpus" in repo else None)
+                if not lic:
+                    continue
                 raw_m = r.get("messages") or r.get("conversations")
                 msgs = _norm_messages_list(raw_m)
                 if not msgs:
                     continue
-                lic = normalize_spdx(r.get("license") or "CC-BY-4.0")
-                if not lic:
+                # Bound very large 160 KB SWE trajectories cleanly to <= 28 KB to keep RAM & token lengths sane
+                tot_c = 0
+                capped_msgs = []
+                for m in msgs:
+                    c_txt = m["content"][:8000]
+                    if tot_c + len(c_txt) > 28000:
+                        break
+                    m2 = dict(m)
+                    m2["content"] = c_txt
+                    capped_msgs.append(m2)
+                    tot_c += len(c_txt)
+                if len(capped_msgs) < 2:
                     continue
+                msgs = capped_msgs
                 fmt = "multiturn" if count_logical_turns(msgs) >= 4 else "chat"
-                # Infer primary programming_language conservatively from message text
                 blob = " ".join(str(m.get("content") or "")[:500] for m in msgs[:3]).lower()
                 pl = "shell" if "terminal" in sub_dom else "python"
                 for cand_pl, toks in [
@@ -832,12 +885,15 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
                     if any(t in blob for t in toks):
                         pl = cand_pl
                         break
+                repo_hint = r.get("repo") or r.get("repository")
+                src_url = f"https://github.com/{repo_hint}" if repo_hint else None
+                lg = str(repo_hint) if repo_hint else f"{sub_dom}:{r.get('uuid') or r.get('run_id') or i}"
                 row = _make_row(
                     split="pool", source_tier="in_family", domain="code", sub_domain=sub_dom,
                     fmt=fmt, language="english", programming_language=pl, text=None, messages=msgs,
                     tools_json=None, context_files_json=None, source_dataset=repo,
-                    source_revision=sha, source_url=None, license_spdx=lic,
-                    synthetic_origin=syn, lineage_group=f"{sub_dom}:{r.get('uuid') or r.get('run_id') or i}",
+                    source_revision=sha, source_url=src_url, license_spdx=lic,
+                    synthetic_origin=str(r.get("model") or r.get("generator") or syn), lineage_group=lg,
                 )
                 if pool_acc.try_add(row):
                     added += 1
@@ -845,13 +901,22 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
         except Exception as e:
             print(f"  [POOL WARN] {repo}: {e}", flush=True)
 
-    # nebius/SWE-rebench-V2 (polyglot Rust/Go/Java/TS/C++/Py real GitHub SWE issue/patch seeds!)
+    # nebius/SWE-rebench-V2 (polyglot Rust/Go/Java/TS/JS/C++/Py/Kotlin/PHP/Ruby real GitHub SWE issue/patch pairs!)
     try:
         sha = _repo_sha(api, "nebius/SWE-rebench-V2", shas)
         ds = load_dataset("nebius/SWE-rebench-V2", split="train", streaming=True)
         per_pl: Counter[str] = Counter()
-        cap_pl = max(15, int(140 * mult))
-        lang_norm = {"python": "python", "rust": "rust", "java": "java", "go": "go", "typescript": "typescript", "javascript": "javascript", "c++": "cpp", "cpp": "cpp", "c": "c"}
+        cap_pl = max(15, int(180 * mult))
+        lang_norm = {
+            "python": "python", "py": "python", "rust": "rust", "rs": "rust",
+            "java": "java", "go": "go", "golang": "go",
+            "typescript": "typescript", "ts": "typescript",
+            "javascript": "javascript", "js": "javascript",
+            "c++": "cpp", "cpp": "cpp", "c": "c",
+            "c#": "csharp", "csharp": "csharp", "kotlin": "kotlin",
+            "php": "php", "ruby": "ruby", "swift": "swift",
+            "scala": "scala", "elixir": "elixir", "shell": "shell",
+        }
         for i, r in enumerate(ds):
             if i >= int(60000 * mult):
                 break
@@ -864,15 +929,15 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
             patch = str(r.get("patch") or "")
             if len(prob) < 80 or len(patch) < 40:
                 continue
-            # Build clean multi-turn issue diagnosis -> patch seed!
             msgs = [
                 {"role": "user", "content": f"Repository: `{repo_slug}` ({pl})\n\nIssue:\n{prob[:10000]}"},
                 {"role": "assistant", "content": f"Proposed fix patch:\n```diff\n{patch[:10000]}\n```"},
             ]
+            # 2-turn issue -> patch is `chat` (never fake `multiturn`, and NEVER put solution patch into context_files_json!)
             row = _make_row(
                 split="pool", source_tier="in_family", domain="code", sub_domain="swe_rebench_v2_polyglot",
-                fmt="multiturn", language="english", programming_language=pl, text=None, messages=msgs,
-                tools_json=None, context_files_json=json.dumps({"patch.diff": patch[:16000]}),
+                fmt="chat", language="english", programming_language=pl, text=None, messages=msgs,
+                tools_json=None, context_files_json=None,
                 source_dataset="nebius/SWE-rebench-V2", source_revision=sha,
                 source_url=f"https://github.com/{repo_slug}", license_spdx=lic,
                 synthetic_origin="human", lineage_group=repo_slug,
@@ -926,16 +991,34 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
         for i, r in enumerate(ds):
             if added >= n_lim or i >= n_lim * 8:
                 break
+            if _is_forbidden_generator(r.get("generator")):
+                continue
+            lic = normalize_spdx(r.get("license"))
+            if not lic:
+                continue
             msgs = _norm_messages_list(r.get("messages"))
             if not msgs:
                 continue
+            meta_tc = r.get("metadata")
+            if isinstance(meta_tc, str):
+                try:
+                    meta_tc = json.loads(meta_tc)
+                except Exception:
+                    meta_tc = {}
+            raw_tools = meta_tc.get("tools") if isinstance(meta_tc, dict) else None
+            if isinstance(raw_tools, str):
+                try:
+                    raw_tools = json.loads(raw_tools)
+                except Exception:
+                    raw_tools = None
+            tj = json.dumps(raw_tools, ensure_ascii=False) if isinstance(raw_tools, list) and raw_tools and all(isinstance(x, dict) for x in raw_tools) else None
             fmt = "multiturn" if count_logical_turns(msgs) >= 4 else "chat"
             row = _make_row(
                 split="pool", source_tier="in_family", domain="structured_tools", sub_domain="nemotron_tool_calling",
                 fmt=fmt, language="english", programming_language=None, text=None, messages=msgs,
-                tools_json=None, context_files_json=None, source_dataset="nvidia/Nemotron-Post-Training-Dataset-v1",
-                source_revision=sha, source_url=None, license_spdx="CC-BY-4.0",
-                synthetic_origin="qwen3", lineage_group=f"nemo_tc:{r.get('uuid') or i}",
+                tools_json=tj, context_files_json=None, source_dataset="nvidia/Nemotron-Post-Training-Dataset-v1",
+                source_revision=sha, source_url=None, license_spdx=lic,
+                synthetic_origin=str(r.get("generator") or "qwen3"), lineage_group=f"nemo_tc:{r.get('uuid') or i}",
             )
             if pool_acc.try_add(row):
                 added += 1
@@ -989,7 +1072,7 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
                 if added >= n_lim or i >= n_lim * 10:
                     break
                 meta = r.get("metadata") if isinstance(r.get("metadata"), dict) else {}
-                lic = normalize_spdx(def_lic or meta.get("license"))
+                lic = normalize_spdx(meta.get("license") or def_lic)
                 if not lic:
                     continue
                 txt = str(r.get("text") or "")[:20000]
@@ -1143,6 +1226,9 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
             for i, r in enumerate(ds):
                 if added >= n_lim or i >= n_lim * 8:
                     break
+                lic = normalize_spdx(r.get("license") or "CC-BY-4.0")
+                if not lic:
+                    continue
                 txt = str(r.get("text") or "")[:20000]
                 if len(txt) < 500:
                     continue
@@ -1150,7 +1236,7 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
                     split="pool", source_tier="in_family", domain="legal", sub_domain=cfg_name.lower(),
                     fmt="raw_text", language="english", programming_language=None, text=txt, messages=None,
                     tools_json=None, context_files_json=None, source_dataset="nvidia/Nemotron-Pretraining-Legal-v1",
-                    source_revision=sha, source_url=None, license_spdx="CC-BY-4.0",
+                    source_revision=sha, source_url=None, license_spdx=lic,
                     synthetic_origin="human", lineage_group=f"nemolegal:{cfg_name}:{r.get('uuid') or i}",
                 )
                 if pool_acc.try_add(row):
@@ -1222,21 +1308,24 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
         n_lim = max(40, int(1200 * mult))
         added = 0
         for i, r in enumerate(ds):
-            if added >= n_lim or i >= n_lim * 6:
+            if added >= n_lim or i >= n_lim * 10:
                 break
+            # Quality filter HelpSteer2 (it is an RLHF preference dataset containing low-quality negative responses!)
+            if (r.get("helpfulness") or 0) < 3 or (r.get("correctness") or 0) < 3:
+                continue
             p_s, r_s = str(r.get("prompt") or ""), str(r.get("response") or "")
             if len(p_s) < 20 or len(r_s) < 40:
                 continue
-            # Also seed tech_docs chat when technical!
             is_doc = any(k in p_s.lower() for k in ("api", "documentation", "linux", "docker", "http", "sql", "compiler", "server", "database", "network", "protocol", "kubernetes", "git", "kernel", "posix"))
             dom = "tech_docs" if is_doc else "grounded_chat"
+            p_hash = hashlib.sha256(p_s.strip().lower().encode("utf-8")).hexdigest()[:16]
             row = _make_row(
                 split="pool", source_tier="in_family", domain=dom, sub_domain="helpsteer2_chat",
                 fmt="chat", language="english", programming_language=None, text=None,
                 messages=[{"role": "user", "content": p_s}, {"role": "assistant", "content": r_s}],
                 tools_json=None, context_files_json=None, source_dataset="nvidia/HelpSteer2",
                 source_revision=sha, source_url=None, license_spdx="CC-BY-4.0",
-                synthetic_origin="human", lineage_group=f"helpsteer2:{i}",
+                synthetic_origin="human", lineage_group=f"helpsteer2:{p_hash}",
             )
             if pool_acc.try_add(row):
                 added += 1
@@ -1244,16 +1333,14 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
     except Exception as e:
         print(f"  [POOL WARN] HelpSteer2: {e}", flush=True)
 
-    # github_archive_filtered -> tech_docs raw_text + tech_docs chat + grounded_chat multiturn (per-repo permissive SPDX!)
+    # github_archive_filtered -> authentic tech_docs raw_text (never fabricate fake multiturn by splitting prose on \n\n!)
     try:
         sha = _repo_sha(api, "common-pile/github_archive_filtered", shas)
         ds = load_dataset("common-pile/github_archive_filtered", split="train", streaming=True)
-        got_td = got_td_chat = got_mt = 0
-        lim_td, lim_td_chat, lim_mt = max(25, int(250 * mult)), max(30, int(450 * mult)), max(40, int(1000 * mult))
+        got_td = 0
+        lim_td = max(40, int(600 * mult))
         for i, r in enumerate(ds):
-            if got_td >= lim_td and got_td_chat >= lim_td_chat and got_mt >= lim_mt:
-                break
-            if i >= (lim_td + lim_td_chat + lim_mt) * 15:
+            if got_td >= lim_td or i >= lim_td * 12:
                 break
             meta = r.get("metadata") or {}
             lic = normalize_spdx(meta.get("license"))
@@ -1263,70 +1350,81 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
             repo = str(meta.get("repo") or f"gharchive:{i}")
             if len(txt) < 500:
                 continue
-            # Split multi-comment threads into genuine 4-turn dialogues or 2-turn tech_docs Q&A
-            paras = [p.strip() for p in re.split(r"\n{2,}", txt) if len(p.strip()) >= 60]
-            if got_mt < lim_mt and len(paras) >= 4:
-                msgs = [
-                    {"role": "user", "content": paras[0][:3000]},
-                    {"role": "assistant", "content": paras[1][:3000]},
-                    {"role": "user", "content": paras[2][:3000]},
-                    {"role": "assistant", "content": paras[3][:3000]},
-                ]
-                row = _make_row(
-                    split="pool", source_tier="in_family", domain="grounded_chat", sub_domain="github_multiturn_qa",
-                    fmt="multiturn", language="english", programming_language=None, text=None, messages=msgs,
-                    tools_json=None, context_files_json=None, source_dataset="common-pile/github_archive_filtered",
-                    source_revision=sha, source_url=meta.get("url"), license_spdx=lic,
-                    synthetic_origin="human", lineage_group=repo,
-                )
-                if pool_acc.try_add(row):
-                    got_mt += 1
-                    continue
-            if got_td_chat < lim_td_chat and len(paras) >= 2:
-                msgs = [
-                    {"role": "user", "content": paras[0][:3000]},
-                    {"role": "assistant", "content": "\n\n".join(paras[1:3])[:4000]},
-                ]
-                row = _make_row(
-                    split="pool", source_tier="in_family", domain="tech_docs", sub_domain="github_tech_qa",
-                    fmt="chat", language="english", programming_language=None, text=None, messages=msgs,
-                    tools_json=None, context_files_json=None, source_dataset="common-pile/github_archive_filtered",
-                    source_revision=sha, source_url=meta.get("url"), license_spdx=lic,
-                    synthetic_origin="human", lineage_group=repo,
-                )
-                if pool_acc.try_add(row):
-                    got_td_chat += 1
-                    continue
-            if got_td < lim_td:
-                row = _make_row(
-                    split="pool", source_tier="in_family", domain="tech_docs", sub_domain="github_tech_discussions",
-                    fmt="raw_text", language="english", programming_language=None, text=txt, messages=None,
-                    tools_json=None, context_files_json=None, source_dataset="common-pile/github_archive_filtered",
-                    source_revision=sha, source_url=meta.get("url"), license_spdx=lic,
-                    synthetic_origin="human", lineage_group=repo,
-                )
-                if pool_acc.try_add(row):
-                    got_td += 1
-        print(f"  [POOL] github_archive_filtered: tech_docs={got_td} tech_docs_chat={got_td_chat} multiturn={got_mt}", flush=True)
+            row = _make_row(
+                split="pool", source_tier="in_family", domain="tech_docs", sub_domain="github_tech_discussions",
+                fmt="raw_text", language="english", programming_language=None, text=txt, messages=None,
+                tools_json=None, context_files_json=None, source_dataset="common-pile/github_archive_filtered",
+                source_revision=sha, source_url=meta.get("url"), license_spdx=lic,
+                synthetic_origin="human", lineage_group=repo,
+            )
+            if pool_acc.try_add(row):
+                got_td += 1
+        print(f"  [POOL] github_archive_filtered: tech_docs={got_td}", flush=True)
     except Exception as e:
         print(f"  [POOL WARN] github_archive_filtered: {e}", flush=True)
+
+    # coastalcph/multi_eurlex -> multilingual EU legal (en/de/fr/es/it/pt/pl/nl, CC-BY-4.0!)
+    try:
+        sha = _repo_sha(api, "coastalcph/multi_eurlex", shas)
+        tar_p = hf_hub_download("coastalcph/multi_eurlex", "data/multi_eurlex.tar.gz", repo_type="dataset")
+        eu_iso_map = {"en": "english", "de": "german", "fr": "french", "es": "spanish", "it": "italian", "pt": "portuguese", "pl": "polish", "nl": "dutch"}
+        eu_counts: Counter[str] = Counter()
+        cap_eu = max(25, int(180 * mult))
+        with tarfile.open(tar_p, "r:gz") as tf:
+            for member in tf:
+                if not member.isfile() or not member.name.endswith(".json"):
+                    continue
+                if all(eu_counts[l] >= cap_eu for l in eu_iso_map.values()):
+                    break
+                fobj = tf.extractfile(member)
+                if fobj is None:
+                    continue
+                try:
+                    doc = json.loads(fobj.read().decode("utf-8", errors="ignore"))
+                except Exception:
+                    continue
+                celex = str(doc.get("celex_id") or Path(member.name).stem)
+                text_map = doc.get("text") if isinstance(doc.get("text"), dict) else {}
+                for iso, lang in eu_iso_map.items():
+                    if eu_counts[lang] >= cap_eu:
+                        continue
+                    t_val = str(text_map.get(iso) or "")[:20000]
+                    if len(t_val) < 500:
+                        continue
+                    row = _make_row(
+                        split="pool", source_tier="in_family", domain="legal", sub_domain="eu_eurlex",
+                        fmt="raw_text", language=lang, programming_language=None, text=t_val, messages=None,
+                        tools_json=None, context_files_json=None, source_dataset="coastalcph/multi_eurlex",
+                        source_revision=sha, source_url=None, license_spdx="CC-BY-4.0",
+                        synthetic_origin="human", lineage_group=f"eurlex:{celex}:{iso}",
+                    )
+                    if pool_acc.try_add(row):
+                        eu_counts[lang] += 1
+        print(f"  [POOL] coastalcph/multi_eurlex (8 EU langs): {dict(eu_counts)}", flush=True)
+    except Exception as e:
+        print(f"  [POOL WARN] multi_eurlex: {e}", flush=True)
 
     # ------------------------------------------------------------------
     # [4/4] Independent Verification, Selective Parquet Partitioning & Packaging
     # ------------------------------------------------------------------
     print(f"=== [4/4] Verifying & packaging {len(pool_acc.rows)} pool + {len(eval_acc.rows)} eval rows ===", flush=True)
+    pool_acc.clear_lsh_index()
+    eval_acc.clear_lsh_index()
     manifest = write_pantry_bundle(
         out_dir,
         pool_acc.rows,
         eval_acc.rows,
         decontam,
-        default_calib_tokens="4M" if scale == "standard" else "500K",
+        default_calib_tokens="4M" if scale in ("standard", "large") else "500K",
         on_shortfall="cap_and_redistribute",
         extra_manifest={
+            "scale": scale,
             "build_s": round(time.perf_counter() - t0, 1),
             "pool_dropped_counts": dict(pool_acc.dropped),
             "eval_dropped_counts": dict(eval_acc.dropped),
         },
+        pool_sigs=pool_acc.sigs,
+        eval_sigs=eval_acc.sigs,
     )
     print(
         f"=== COMPLETE in {manifest['build_s']}s: pool={manifest['pool_rows']} rows "
@@ -1340,7 +1438,7 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Live HF multi-source pantry builder for EidoCal-PTQ v1.2.0")
     ap.add_argument("--out-dir", type=Path, required=True)
-    ap.add_argument("--scale", choices=["smoke", "standard"], default="standard")
+    ap.add_argument("--scale", choices=["smoke", "standard", "large"], default="standard")
     args = ap.parse_args(argv)
     build_live_v12_pantry(args.out_dir, scale=args.scale)
     return 0

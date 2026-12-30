@@ -53,10 +53,12 @@ def detect_degeneration_loop(text: str) -> Optional[str]:
             if c >= 3:
                 return "loop_16gram_repeat"
 
-    # Channel 2: Short motif / character-block repetition (e.g. "wait wait..." or repeated 12-60 char chunk >= 6x)
-    m_motif = re.search(r"(.{12,80}?)\1{5,}", text, re.DOTALL)
-    if m_motif:
-        return "loop_short_motif_repeat"
+    # Channel 2: Short motif / character-block repetition (guarded against ASCII/Markdown divider rules like "---"!)
+    tail = text[-16000:] if len(text) > 16000 else text
+    for m_motif in re.finditer(r"(.{12,80}?)\1{5,}", tail, re.DOTALL):
+        unit = m_motif.group(1).strip()
+        if len(set(unit)) >= 3 and any(ch.isalnum() for ch in unit):
+            return "loop_short_motif_repeat"
 
     # Channel 3: Monotonic arithmetic progression spiral (e.g. "Step 1... Step 2... Step 3... Step 25..." or "n=1, n=2, ... n=20")
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
@@ -207,8 +209,13 @@ class MockToolSandbox:
                 return {"error": "not_in_snapshot", "requested": path, "available_files": sorted(self.files.keys())}, False
             content = self.files[path]
             lines = content.splitlines()
-            start = max(1, int(call.arguments.get("start_line", 1)))
-            end = min(len(lines), int(call.arguments.get("end_line", len(lines))))
+            try:
+                raw_start = call.arguments.get("start_line", 1)
+                raw_end = call.arguments.get("end_line", len(lines))
+                start = max(1, int(1 if raw_start is None else raw_start))
+                end = min(len(lines), int(len(lines) if raw_end is None else raw_end))
+            except (TypeError, ValueError):
+                return {"error": "invalid_line_range", "path": path}, False
             numbered = "\n".join(f"{ln}: {lines[ln - 1]}" for ln in range(start, end + 1))
             return {"path": path, "start_line": start, "end_line": end, "content": numbered}, False
 
@@ -272,6 +279,8 @@ def run_verbatim_mock_tool_loop(
         try:
             calls = parse_tool_calls(comp_text, parser=tool_parser)
         except Exception as e:
+            # Never train/eval on a malformed tool-call turn!
+            assistant_spans.pop()
             parse_retries += 1
             if parse_retries > 1:
                 return {"status": "dropped", "reason": f"malformed_tool_call:{e}", "turn": turn}
@@ -362,6 +371,7 @@ def validate_or_init_sidecar_manifest(
                 f"Sidecar decoding mismatch for effort={effort!r}: existing={eff_meta.get('decoding')} vs {decoding}"
             )
         existing.setdefault("efforts", {})[effort] = {"decoding": decoding}
+        mp.write_text(json.dumps(existing, indent=2), encoding="utf-8")
         return existing
 
     sidecar_dir.mkdir(parents=True, exist_ok=True)
