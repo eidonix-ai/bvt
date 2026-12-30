@@ -98,7 +98,7 @@ COMMITPACK_DIR_MAP: Dict[str, str] = {
     "nix": "nix",
     "cmake": "cmake",
     "makefile": "makefile",
-    "verilog": "verilog",
+    "systemverilog": "verilog",
 }
 
 # ISO 639-1/3 -> canonical 16 human language names
@@ -651,11 +651,11 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
         fn = f"data/{cp_dir}/data.jsonl"
         if fn not in cp_files:
             continue
-        target_raw = max(25, int((300 if plang in core6 else 90) * mult))
-        target_chat = max(15, int((180 if plang in core6 else 30) * mult))
+        target_raw = max(25, int((300 if plang in core6 else (200 if plang == "zig" else 110)) * mult))
+        target_chat = max(15, int((180 if plang in core6 else 35) * mult))
         got_raw = got_chat = 0
         try:
-            for i, r in enumerate(_stream_plain_jsonl("bigcode/commitpackft", fn, max_lines=(target_raw + target_chat) * 6)):
+            for i, r in enumerate(_stream_plain_jsonl("bigcode/commitpackft", fn, max_lines=(target_raw + target_chat) * 8)):
                 if got_raw >= target_raw and got_chat >= target_chat:
                     break
                 lic = normalize_spdx(r.get("license"))
@@ -663,7 +663,8 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
                     continue
                 old_c, new_c, subj = str(r.get("old_contents") or ""), str(r.get("new_contents") or ""), str(r.get("subject") or r.get("message") or "")
                 repo_slug = str(r.get("repos") or f"commitpack/{plang}_{i}").split(",")[0].strip()
-                if got_raw < target_raw and len(new_c) >= 200:
+                min_raw_len = 120 if plang in ("zig", "verilog") else 200
+                if got_raw < target_raw and len(new_c) >= min_raw_len:
                     row = _make_row(
                         split="pool", source_tier="in_family", domain="code", sub_domain="commitpackft_code",
                         fmt="raw_text", language=None, programming_language=plang, text=new_c[:24000], messages=None,
@@ -700,10 +701,10 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
         fn = f"data/{sdir}/data.jsonl"
         if fn not in cp_files:
             continue
-        lim = max(15, int(70 * mult))
+        lim = max(25, int(240 * mult))
         got = 0
         try:
-            for i, r in enumerate(_stream_plain_jsonl("bigcode/commitpackft", fn, max_lines=lim * 6)):
+            for i, r in enumerate(_stream_plain_jsonl("bigcode/commitpackft", fn, max_lines=lim * 8)):
                 if got >= lim:
                     break
                 lic = normalize_spdx(r.get("license"))
@@ -826,7 +827,7 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
                     ("java", ("maven", "gradle", ".java")),
                     ("go", ("go test", ".go", "golang")),
                     ("typescript", (".tsx", ".ts", "tsconfig")),
-                    ("cpp", (".cpp", "cmake", "g++")),
+                    ("cpp", (".cpp", ".cc", ".hpp", "c++", "std::", "cmake", "g++")),
                 ]:
                     if any(t in blob for t in toks):
                         pl = cand_pl
@@ -849,10 +850,10 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
         sha = _repo_sha(api, "nebius/SWE-rebench-V2", shas)
         ds = load_dataset("nebius/SWE-rebench-V2", split="train", streaming=True)
         per_pl: Counter[str] = Counter()
-        cap_pl = max(15, int(120 * mult))
+        cap_pl = max(15, int(140 * mult))
         lang_norm = {"python": "python", "rust": "rust", "java": "java", "go": "go", "typescript": "typescript", "javascript": "javascript", "c++": "cpp", "cpp": "cpp", "c": "c"}
         for i, r in enumerate(ds):
-            if i >= int(12000 * mult):
+            if i >= int(60000 * mult):
                 break
             lic = normalize_spdx(r.get("license"))
             pl = lang_norm.get(str(r.get("language") or "").lower().strip())
@@ -1218,7 +1219,7 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
     try:
         sha = _repo_sha(api, "nvidia/HelpSteer2", shas)
         ds = load_dataset("nvidia/HelpSteer2", split="train", streaming=True)
-        n_lim = max(30, int(400 * mult))
+        n_lim = max(40, int(1200 * mult))
         added = 0
         for i, r in enumerate(ds):
             if added >= n_lim or i >= n_lim * 6:
@@ -1227,8 +1228,8 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
             if len(p_s) < 20 or len(r_s) < 40:
                 continue
             # Also seed tech_docs chat when technical!
-            is_doc = any(k in p_s.lower() for k in ("api", "documentation", "linux", "docker", "http", "sql", "compiler"))
-            dom = "tech_docs" if (is_doc and added % 3 == 0) else "grounded_chat"
+            is_doc = any(k in p_s.lower() for k in ("api", "documentation", "linux", "docker", "http", "sql", "compiler", "server", "database", "network", "protocol", "kubernetes", "git", "kernel", "posix"))
+            dom = "tech_docs" if is_doc else "grounded_chat"
             row = _make_row(
                 split="pool", source_tier="in_family", domain=dom, sub_domain="helpsteer2_chat",
                 fmt="chat", language="english", programming_language=None, text=None,
@@ -1243,16 +1244,16 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
     except Exception as e:
         print(f"  [POOL WARN] HelpSteer2: {e}", flush=True)
 
-    # github_archive_filtered -> tech_docs raw_text + grounded_chat multiturn (per-repo permissive SPDX!)
+    # github_archive_filtered -> tech_docs raw_text + tech_docs chat + grounded_chat multiturn (per-repo permissive SPDX!)
     try:
         sha = _repo_sha(api, "common-pile/github_archive_filtered", shas)
         ds = load_dataset("common-pile/github_archive_filtered", split="train", streaming=True)
-        got_td = got_mt = 0
-        lim_td, lim_mt = max(25, int(250 * mult)), max(30, int(350 * mult))
+        got_td = got_td_chat = got_mt = 0
+        lim_td, lim_td_chat, lim_mt = max(25, int(250 * mult)), max(30, int(450 * mult)), max(40, int(1000 * mult))
         for i, r in enumerate(ds):
-            if got_td >= lim_td and got_mt >= lim_mt:
+            if got_td >= lim_td and got_td_chat >= lim_td_chat and got_mt >= lim_mt:
                 break
-            if i >= (lim_td + lim_mt) * 15:
+            if i >= (lim_td + lim_td_chat + lim_mt) * 15:
                 break
             meta = r.get("metadata") or {}
             lic = normalize_spdx(meta.get("license"))
@@ -1262,7 +1263,7 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
             repo = str(meta.get("repo") or f"gharchive:{i}")
             if len(txt) < 500:
                 continue
-            # Split multi-comment threads into genuine 4-turn dialogues when structured cleanly
+            # Split multi-comment threads into genuine 4-turn dialogues or 2-turn tech_docs Q&A
             paras = [p.strip() for p in re.split(r"\n{2,}", txt) if len(p.strip()) >= 60]
             if got_mt < lim_mt and len(paras) >= 4:
                 msgs = [
@@ -1281,6 +1282,21 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
                 if pool_acc.try_add(row):
                     got_mt += 1
                     continue
+            if got_td_chat < lim_td_chat and len(paras) >= 2:
+                msgs = [
+                    {"role": "user", "content": paras[0][:3000]},
+                    {"role": "assistant", "content": "\n\n".join(paras[1:3])[:4000]},
+                ]
+                row = _make_row(
+                    split="pool", source_tier="in_family", domain="tech_docs", sub_domain="github_tech_qa",
+                    fmt="chat", language="english", programming_language=None, text=None, messages=msgs,
+                    tools_json=None, context_files_json=None, source_dataset="common-pile/github_archive_filtered",
+                    source_revision=sha, source_url=meta.get("url"), license_spdx=lic,
+                    synthetic_origin="human", lineage_group=repo,
+                )
+                if pool_acc.try_add(row):
+                    got_td_chat += 1
+                    continue
             if got_td < lim_td:
                 row = _make_row(
                     split="pool", source_tier="in_family", domain="tech_docs", sub_domain="github_tech_discussions",
@@ -1291,7 +1307,7 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
                 )
                 if pool_acc.try_add(row):
                     got_td += 1
-        print(f"  [POOL] github_archive_filtered: tech_docs={got_td} multiturn={got_mt}", flush=True)
+        print(f"  [POOL] github_archive_filtered: tech_docs={got_td} tech_docs_chat={got_td_chat} multiturn={got_mt}", flush=True)
     except Exception as e:
         print(f"  [POOL WARN] github_archive_filtered: {e}", flush=True)
 
