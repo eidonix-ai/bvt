@@ -46,23 +46,44 @@ Independent token/extension auditing of `EidoCal-PTQ v1.1` uncovered three calib
 
 ---
 
-## 3. Signal-Processing Depth Allocation (`Jackson SNR-Normalized Full-L + dB-Wiener`) — **`feat/v4.1`**
+## 3. Signal-Processing & Information-Geometry Depth Allocation (`√(BF16-Bg × Exact-Fisher)` + dB-Wiener) — **`feat/v4.1`**
 
-Replace piecewise empirical U-shape overrides and artificial expert floors (`c_min`) with a single, smooth, theory-based digital-filter allocation framework (`src/bvt/v41/jackson_allocator.py`):
+Replace piecewise empirical U-shape overrides and artificial expert floors (`c_min`) with a smooth, parameter-free allocation framework (`src/bvt_v41/jackson_allocator.py`):
 
-1. **Jackson's Cascaded Roundoff-Noise Transfer Theorem (Full-$L$, Nyquist-Complete):**
-   - Treat the $L$-layer transformer as a cascaded fixed-point digital filter ($h_{l+1} = h_l + f_l(h_l) + e_l$).
-   - Inject **SNR-normalized** relative Gaussian noise ($\sigma = -15\,\text{dB}$ scaled to each layer's own routed-expert output RMS, capturing real discrete MoE router-flip cascades) at **every layer** $l \in \{0, \dots, L-1\}$ on clean assistant + raw OOD tokens (zero loss-masked prompt tokens).
-   - Unlike 5-anchor parametric fits (which alias over narrowband architectural poles by `1.3–2.6 bpw` on real `DS-4.1`, `Qwen4`, and `GLM-5.4` curves), full-$L$ measurement captures both the natural U-shape (early cascade + pre-`lm_head` boundary) and every genuine architectural resonance automatically.
-2. **Automatic Log-Domain (dB) Wiener Shrinkage:**
-   - Run two independent stratified probe halves ($G_l^{(A)}, G_l^{(B)}$) to measure empirical probe variance $\sigma_{\text{probe}}^2$ vs. true cross-layer signal variance $\sigma_{\text{sig}}^2$, automatically setting the raised-cosine (Hann) low-pass shrinkage weight $\beta = \sigma_{\text{probe}}^2 / (\sigma_{\text{sig}}^2 + \sigma_{\text{probe}}^2)$.
-   - Smooths finite-batch probe jitter without blurring repeatable architectural poles — zero magic constants, zero step discontinuities.
+1. **Full-$L$ SNR-Normalized Finite-Noise Transfer Probe (`BF16-Bg -15 dB`):**
+   - Inject SNR-normalized relative Gaussian noise ($\sigma = -15\,\text{dB}$ scaled to each layer's routed-expert output RMS) at every layer $l \in \{0, \dots, L-1\}$ on clean assistant + raw OOD tokens (zero loss-masked prompts), capturing discrete `top_k` MoE router-flip cascades (`37×` larger than continuous backprop on early layers!) plus narrowband architectural poles (`L22`, `L27*`, `L09`).
+   - Run two independent stratified halves ($G_l^{(A)}, G_l^{(B)}$) to apply automatic log-domain (dB) Wiener shrinkage ($\beta = \sigma_{\text{probe}}^2 / (\sigma_{\text{sig}}^2 + \sigma_{\text{probe}}^2)$), smoothing batch jitter without blurring repeatable poles.
+2. **Parameter-Free Geometric Mean with 1-Pass Exact Output Fisher (`√(G_BF16 × G_Fisher)`):**
+   - Pair the discrete-cascade-aware `BF16-Bg` gain with 1-pass exact backprop Output Fisher (which captures continuous pre-`lm_head` logit sensitivity) via their parameter-free geometric mean $\sqrt{G_{\text{BF16}} \cdot G_{\text{Fisher}}}$ — automatically recovering early cascade protection, narrowband poles, and the late output boundary with zero hardcoded constants.
 3. **Pure Mix-Steered KKT Reverse Water-Filling (Zero Expert `c_min` Floor):**
-   - Allocate rates across `(layer, expert)` via exact global Lagrangian / KKT reverse water-filling using $G_l^{\text{opt}} \cdot \text{routing\_energy}_{l,e} \cdot \text{HNSE}_{l,e}(R)$ with **no artificial expert `c_min` floor**, allowing `EidoCal-PTQ v1.2.0` to steer expert bitrate allocation directly.
+   - Allocate rates across `(layer, expert)` via exact global Lagrangian / KKT reverse water-filling with **no artificial expert `c_min` floor**, allowing `EidoCal-PTQ v1.2.0` to steer expert bitrate allocation directly.
 
 ---
 
-## 4. Paper 2 / Longer-Horizon Research Track
+## 4. Cold-Expert Hessian Regularization, Bilinear Gauges & Stability Guards (Cited: `nagi-quant`) — **`feat/v4.1`**
+
+Inspired by empirical findings and boundary laws documented in [`nagisanzenin/nagi-quant`](https://github.com/nagisanzenin/nagi-quant) (Pillars XV–XXIII, Boundary Laws #1–#34; verified across `Muse-Glimmer-1.5-30B` and `Qwen4-35B-A3B`):
+
+1. **Empirical-Bayes Cold-Expert Hessian Shrinkage (`EB-MoE` + Ledoit-Wolf) — `feat/v4.1` (`src/bvt_v41/eb_moe_gauge.py`):**
+   - Rather than adding an artificial `c_min` bitrate floor (which fights calibration-mix steering), regularize rare/cold MoE expert Hessians directly toward the full-rank layer-pooled input Hessian $\bar{H}_{\text{layer}}$ (`nagi-quant` Pillar XXIII `T23d` / `E26`, where `EB-MoE` cut cold-expert OOD MSE by `-26.9%` and overall OOD MSE by `-40.3%` with `0` cold regressions):
+     $$\tilde{H}_e = \frac{N_e}{N_e + N_0}\hat{H}_e + \frac{N_0}{N_e + N_0}\bar{H}_{\text{layer}}$$
+     with optional Ledoit-Wolf diagonal shrinkage ($\eta \approx 0.28$). Zero wire-ABI change, zero runtime cost, zero `c_min` floor.
+2. **Monotone-Gated Zero-Cost Bilinear Gauge Transforms (`SwiGLU Up↔Down` `D^+` & `VO-gauge`) — `feat/v4.1` (`src/bvt_v41/eb_moe_gauge.py`):**
+   - Exploit exact homogeneity of `SiLU(W_gate x) ⊙ (W_up x)` in `W_up` (scaling `W_up` row $j$ by $s_j > 0$ and dividing `W_down` column $j$ by $s_j$) and exact `W_V ↔ W_O` gauge invariance in dense attention (`nagi-quant` `G_stock^eco`, `E22`, `52/52` `VO-gauge` and `48/52` `SwiGLU` accepts with `P_res = I`, preserving `mmproj`/`MTP`/`DFlash-2` bit-identically).
+   - Complements Nero's Item #2 (`W_down` outlier equalization before `FWHT128`) at `0` extra bytes and `0` runtime FLOPs. Gate strictly monotonically per layer/expert so flat-spectrum layers stay untouched (`nagi-quant` Boundary Law #34).
+3. **Native Chat-Template Alignment, Long-Horizon Calibration & Multi-Domain `p99.9 / L_max` Guards:**
+   - Render all `chat_sft` / `agentic_reasoning` calibration sequences through each target model's exact `chat_template.jinja` (preventing the `4.66×` chat-template nullspace explosion in `nagi-quant` Boundary Laws #9 & #24) and preserve genuine `4K–8K` long-reasoning traces (avoiding the `seq_len = 1024` premature-exit anti-proxy in Boundary Laws #19 & #22).
+   - Gate per-layer v4.1 transforms on `(mean MSE + worst-domain + p99.9 + L_max)` and adopt 3-channel loop auditing (`n-gram` + motif + monotonic arithmetic spiral, Boundary Law #16).
+4. **Explicitly Excluded Dead-Ends (Already Falsified in `nagi-quant`):**
+   - *Row-coupled router-nullspace CDQ on deep MoEs* (Boundary Law #33: `+7.4%` isotropic collateral exceeds `3.85%` 40L dilution ceiling).
+   - *Activation-importance or flat-spectrum weight-norm column sorting* (`PermPack` / `WNormSort`, Boundary Laws #29 & #34: hurts `+1.5%–15.5%` MSE; prefer Nero's cross-block `Stride-Perm` or native Blackwell `sfb` block scales).
+   - *Folding FP32 `RMSNorm` into 2-bit weights* (Boundary Law #1: `3.3×–3.6×` KL blowup).
+   - *`Q3c` sink eviction on narrow MoE experts* (`d_ff = 512`, `B = 2`, Boundary Law #33: `+10%` MSE regression).
+   - *Over-distilling already-clean PTQ on short contexts* (Boundary Law #23: always gate QAD on held-out OOD + long-CoT reasoning).
+
+---
+
+## 5. Paper 2 / Longer-Horizon Research Track
 
 - **Damped Inter-Layer $\Sigma\Delta$ Error Feedback:** Stability-bounded ($\alpha < 0.5$) cross-layer residual compensation avoiding router-flip limit cycles.
 - **Inverse-Filter / Stopband-Focused QAD:** Concentrate QAD learning-rate budget on heavily compressed stopband layers (`1 - W(x)`) while keeping clean passband layers stable.
