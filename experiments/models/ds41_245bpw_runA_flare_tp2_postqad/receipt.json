@@ -1,0 +1,751 @@
+{
+  "schema_version": "bvt.receipt.v1",
+  "tier": "tier2_paper",
+  "timestamp_utc": "2026-12-30T22:58:20Z",
+  "git_commit": "flare-recipes@fcb26b4+patch;flashinfer@9a8ce95d(v35,BVT4-008);hyperflare@v0.8.0(73a95ac8)",
+  "model": {
+    "name": "voipmonitor/DeepSeek-V4.1-Flash-1214-BVT-HYB-E4M3-2.45bpw",
+    "revision": "72e1dbcac5a9c68976410389f805433939f2395f",
+    "staged_pre_config_fix_revision": "2080c24ede476b1d0ddb20dc3452535009225dee",
+    "weight_bytes_verified_identical_to_bumped_revision": true,
+    "bpw_resident": 2.449994,
+    "calibration_dataset": "eidonix/eidocal-ptq",
+    "calibration_commit": "44214fd6f54c9a26a5fdd6b5699aa92894e78cc3",
+    "qad_stage": "qad_continuous_opd",
+    "compress_kv_grad": false,
+    "teacher_engine": "same_engine_bf16"
+  },
+  "codec": {
+    "token": "HYB-E4M3",
+    "tile_layout": "hyb_n32k64",
+    "sign_xor_mode": "hash_msb_d2",
+    "rate_ids": [
+      0,
+      1,
+      3,
+      5,
+      6,
+      7
+    ],
+    "rate_s_bits": [
+      11,
+      11,
+      11,
+      10,
+      9,
+      8
+    ],
+    "lut_plane1_sha256": "40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49",
+    "lut_plane2_sha256": null,
+    "vernier_delta": null
+  },
+  "hardware": {
+    "gpu_sku": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+    "gpu_count": 2,
+    "memory_architecture": "discrete_vram",
+    "driver": "610.57.04",
+    "cuda": "13.3",
+    "clocks_mem_max_mhz": 14001,
+    "clocks_mem_active_mhz": 14001,
+    "nvml_mem_vf_offset": 0,
+    "nvml_gpc_vf_offset": 0,
+    "power_limit_w": 600.0,
+    "power_default_limit_w": 600.0,
+    "zero_offset_verified": true,
+    "cold_l2_flush_mib": 0,
+    "notes": "Live TP=2 FLARE serving + independent full-vocab quality gates on 2x 600 W Workstation Edition GPUs at verified zero-offset stock 14,001 MHz / 600 W (1 Hz NVML logged throughout; hw_slowdown=0, hw_thermal=0). Stack pinned identically across Post-QAD and Step-0 PTQ: flare 0.8.0 (73a95ac8, incl. #1507), eidonix-ai/flare-recipes@fcb26b4 + disclosed 5-file flare_recipes_bvt_export_fixes.patch, eidonix-ai/flashinfer@9a8ce95d (BVT33_COMPILE_VERSION=35, incl. BVT4-008 3ee42186 Regime-0 FP32 FMA fix)."
+  },
+  "safety": {
+    "memcheck_errors": 0,
+    "max_local_bytes": 0,
+    "max_stl_ldl": 0,
+    "inhomog_row_scale_rel_err": 0.0,
+    "pytest_passed": "detect_bvt_checkpoint + flare inspect + BVT4-008 (3ee42186) + zero server errors"
+  },
+  "metrics": {
+    "quality": {
+      "decoding": {
+        "temperature": 1.0,
+        "top_p": 1.0,
+        "top_k": -1,
+        "max_new_tokens": 8192,
+        "reasoning_effort": "default",
+        "seed": null
+      },
+      "compress_kv_grad": false,
+      "live_flare_nomtp_verified": true,
+      "live_flare_ood15_top128_lumped": {
+        "ood_raw_text": {
+          "n_docs": 15,
+          "total_pos": 960,
+          "kl_lumped": 0.034007,
+          "kl_lumped_ci95": [
+            0.024638,
+            0.043956
+          ],
+          "kl_renorm": 0.034472,
+          "top1_pct": 92.188,
+          "tv95": 0.054131,
+          "stu_ppl": 3.834,
+          "teacher_ppl": 3.8759,
+          "missing_total": 0
+        }
+      },
+      "live_flare_ref1214_top128_lumped": {
+        "2k_prefill_s16": {
+          "n_docs": 16,
+          "total_pos": 2032,
+          "kl_lumped": 0.096171,
+          "kl_lumped_ci95": [
+            0.056675,
+            0.141701
+          ],
+          "kl_renorm": 0.106333,
+          "top1_pct": 88.189,
+          "tv95": 0.075866,
+          "stu_ppl": 5.4936,
+          "teacher_ppl": 6.1343,
+          "missing_total": 0
+        },
+        "8k_prefill_s64": {
+          "n_docs": 8,
+          "total_pos": 1016,
+          "kl_lumped": 0.092766,
+          "kl_lumped_ci95": [
+            0.037395,
+            0.156336
+          ],
+          "kl_renorm": 0.093313,
+          "top1_pct": 89.469,
+          "tv95": 0.069136,
+          "stu_ppl": 4.1595,
+          "teacher_ppl": 4.7385,
+          "missing_total": 0
+        },
+        "2k_decode1_exact": {
+          "n_docs": 16,
+          "total_pos": 240,
+          "kl_lumped": 0.111489,
+          "kl_lumped_ci95": [
+            0.055577,
+            0.173754
+          ],
+          "kl_renorm": 0.108775,
+          "top1_pct": 92.083,
+          "tv95": 0.087889,
+          "stu_ppl": 4.5008,
+          "teacher_ppl": 4.7675,
+          "missing_total": 0
+        },
+        "8k_decode1_exact": {
+          "n_docs": 8,
+          "total_pos": 504,
+          "kl_lumped": 0.102151,
+          "kl_lumped_ci95": [
+            0.026648,
+            0.218841
+          ],
+          "kl_renorm": 0.102781,
+          "top1_pct": 91.667,
+          "tv95": 0.07716,
+          "stu_ppl": 3.8153,
+          "teacher_ppl": 4.1288,
+          "missing_total": 0
+        }
+      },
+      "fullvocab_sealed_ood15_col_a": {
+        "suite": "ood15_sealed_2k",
+        "windows": 30,
+        "positions": 61410,
+        "vocab_scope": "full_vocab_fp64",
+        "bvt33_compile_version": 35,
+        "teacher_self_kl": 0.0,
+        "equal_domain_mean_kld": 0.06014006243000126,
+        "unweighted_bca_ci95": [
+          0.053932388378475235,
+          0.06809478471416536
+        ],
+        "median_kld": 0.019522606466372962,
+        "p90_kld": 0.14441973476912306,
+        "p99_kld": 0.6147314255371972,
+        "p99_9_kld": 1.5306402653450268,
+        "max_kld": 6.5934940746253545,
+        "top1_agreement_pct": 90.942843185149,
+        "teacher_mean_ppl": 4.912397543396883,
+        "student_mean_ppl": 4.886405747842896,
+        "perplexity_ratio": 0.9947089388991075,
+        "kl_rev_mean": 0.06484830625159517,
+        "mean_tv": 0.0845140132238423,
+        "flip_regret_mean": 0.05125375790231839,
+        "secondary_diagnostics": {
+          "position_decomposition": {
+            "split_pos": 1024,
+            "pos_le_count": 30720,
+            "pos_gt_count": 30690,
+            "pos_le_mean_kld": 0.06693358705630068,
+            "pos_gt_mean_kld": 0.05333989701716588,
+            "pos_gt_kl_mass_fraction": 0.4432472903083023
+          },
+          "role_decomposition": {
+            "assistant_count": 0,
+            "prompt_count": 0,
+            "assistant_only_mean_kld": null,
+            "prompt_only_mean_kld": null
+          },
+          "dsa_indexer_recall_all": null,
+          "dsa_indexer_recall_pos_gt_1024": null,
+          "dsa_recall_gate_gt_095_passed": null,
+          "router_top6_mean_jaccard": 0.8264767316017314,
+          "router_top6_drift_pp": 17.35232683982686
+        },
+        "checks": {
+          "one_window_per_forward": true,
+          "max_cal_13gram_overlap": 0.0,
+          "overlap_gate_strict_passed": true,
+          "overlap_gate_sealed_passed": true,
+          "realized_alignment_rate": 0.6425663572708028,
+          "canary_shift1_kld": 10.491590551095392,
+          "canary_passed": true,
+          "r0_first_kld": 0.10415801029394652,
+          "r0_repeat_kld": null,
+          "r0_repeat_abs_diff": null,
+          "r0_repeat_passed": null
+        }
+      },
+      "fullvocab_sealed_longctx_32k_and_8ldsa": {
+        "suite": "longctx_32k",
+        "windows": 10,
+        "positions": 327670,
+        "vocab_scope": "full_vocab_fp64",
+        "bvt33_compile_version": 35,
+        "teacher_self_kl": 0.0,
+        "equal_domain_mean_kld": 0.0880581541863045,
+        "unweighted_bca_ci95": [
+          0.0723933515664061,
+          0.1087954292205246
+        ],
+        "median_kld": 0.030504589051388344,
+        "p90_kld": 0.19935343581260673,
+        "p99_kld": 0.9398268736577428,
+        "p99_9_kld": 2.915112552483489,
+        "max_kld": 13.458731194875226,
+        "top1_agreement_pct": 89.04263435773797,
+        "teacher_mean_ppl": 4.399256825647985,
+        "student_mean_ppl": 4.611750586842029,
+        "perplexity_ratio": 1.0483021950333045,
+        "kl_rev_mean": 0.10641650218981773,
+        "mean_tv": 0.10257692706956296,
+        "flip_regret_mean": 0.08577255513352491,
+        "secondary_diagnostics": {
+          "position_decomposition": {
+            "split_pos": 1024,
+            "pos_le_count": 10240,
+            "pos_gt_count": 317430,
+            "pos_le_mean_kld": 0.09660324714646784,
+            "pos_gt_mean_kld": 0.08778249734255289,
+            "pos_gt_kl_mass_fraction": 0.9657164787057966
+          },
+          "role_decomposition": {
+            "assistant_count": 0,
+            "prompt_count": 0,
+            "assistant_only_mean_kld": null,
+            "prompt_only_mean_kld": null
+          },
+          "dsa_indexer_recall_all": 0.8126062781348106,
+          "dsa_indexer_recall_pos_gt_1024": 0.8072226077033715,
+          "dsa_recall_gate_gt_095_passed": false,
+          "router_top6_mean_jaccard": 0.8245914869102048,
+          "router_top6_drift_pp": 17.540851308979523
+        },
+        "checks": {
+          "one_window_per_forward": true,
+          "max_cal_13gram_overlap": 0.0,
+          "overlap_gate_strict_passed": true,
+          "overlap_gate_sealed_passed": true,
+          "realized_alignment_rate": 0.6525955992309336,
+          "canary_shift1_kld": 12.442656185762054,
+          "canary_passed": true,
+          "r0_first_kld": 0.09784988271691733,
+          "r0_repeat_kld": null,
+          "r0_repeat_abs_diff": null,
+          "r0_repeat_passed": null
+        },
+        "dsa_layer_count": 8,
+        "dsa_8layer_per_layer": {
+          "2": {
+            "recall_all": 0.9028047404305399,
+            "recall_pos_gt_1024": 0.8996693107043283
+          },
+          "8": {
+            "recall_all": 0.8581647026734215,
+            "recall_pos_gt_1024": 0.8535892263648679
+          },
+          "14": {
+            "recall_all": 0.8458856161496323,
+            "recall_pos_gt_1024": 0.8409140277974672
+          },
+          "20": {
+            "recall_all": 0.7833250105381012,
+            "recall_pos_gt_1024": 0.7773846054641969
+          },
+          "24": {
+            "recall_all": 0.7417102158069611,
+            "recall_pos_gt_1024": 0.7345055221328323
+          },
+          "28": {
+            "recall_all": 0.7782903909683228,
+            "recall_pos_gt_1024": 0.7721870520665973
+          },
+          "32": {
+            "recall_all": 0.7870672643184662,
+            "recall_pos_gt_1024": 0.7812625089094446
+          },
+          "36": {
+            "recall_all": 0.8036022841930389,
+            "recall_pos_gt_1024": 0.7982686081872381
+          }
+        }
+      }
+    },
+    "serving": {
+      "topology": {
+        "tp": 2,
+        "dcp": 1,
+        "mtp_depth": 7,
+        "concurrency": 64,
+        "kv_cache_tokens": 7005056
+      },
+      "kv_cache_gib_per_rank": 12.0,
+      "shared_snapshot_slots": 1657,
+      "graphs_uploaded_total": 272,
+      "server_log_errors": 0,
+      "tool_call_multiturn_errors": 0,
+      "agentic_c30_summary": {
+        "valid_flare080_cases_passed": 210,
+        "valid_flare080_cases_total": 210,
+        "valid_flare080_errors": 0,
+        "deprecated_thinking_flag_http400_requests": 30,
+        "note": "All 7 flare-0.8.0-compatible multi-turn and tool-call suites passed 210/210 (100%) with zero server errors. Case 8 ('edge cases (DSV4.1)') returned client-side HTTP 400 'unsupported DeepSeek prompt option: thinking' because the legacy v0.7 test harness sends the deprecated 'thinking' prompt option removed in flare 0.8.0 in favor of 'reasoning_effort'.",
+        "cases": {
+          "chat two turns": {
+            "ok": 30,
+            "total": 30,
+            "error_count": 0,
+            "first_error": null
+          },
+          "responses two turns": {
+            "ok": 30,
+            "total": 30,
+            "error_count": 0,
+            "first_error": null
+          },
+          "chat tool round trip": {
+            "ok": 30,
+            "total": 30,
+            "error_count": 0,
+            "first_error": null
+          },
+          "responses tool round trip": {
+            "ok": 30,
+            "total": 30,
+            "error_count": 0,
+            "first_error": null
+          },
+          "responses tool error result": {
+            "ok": 30,
+            "total": 30,
+            "error_count": 0,
+            "first_error": null
+          },
+          "responses custom (free-text) tool": {
+            "ok": 30,
+            "total": 30,
+            "error_count": 0,
+            "first_error": null
+          },
+          "chat parallel tool calls": {
+            "ok": 30,
+            "total": 30,
+            "error_count": 0,
+            "first_error": null
+          },
+          "edge cases (DSV4.1)": {
+            "ok": 0,
+            "total": 30,
+            "error_count": 30,
+            "first_error": "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+          }
+        }
+      },
+      "needle_128k": {
+        "pass": true,
+        "prompt_tokens": 137341,
+        "elapsed_s": 4.677,
+        "e2e_prompt_tok_s": 29366.0,
+        "math_sanity_pass": true,
+        "tool_call_sanity_pass": true
+      },
+      "vision_gamut_summary": {
+        "passed_trials": 11,
+        "total_trials": 13,
+        "server_errors": 0,
+        "failed_trials": [
+          {
+            "name": "real_nebius_console_ocr",
+            "missing": [
+              "default-security-group-zguqbh9l",
+              "vpcsecuritygroup-e04xvw61fw5dhs6gyp"
+            ],
+            "completion_tokens": 2048,
+            "seconds": 6.79,
+            "error": null
+          },
+          {
+            "name": "c4_real_nebius_console_ocr",
+            "missing": [
+              "vpcsecuritygroup-e04xvw61fw5dhs6gyp"
+            ],
+            "completion_tokens": 423,
+            "seconds": 2.35,
+            "error": null
+          }
+        ]
+      },
+      "prefill": {
+        "2048": {
+          "prompt_tokens": 2045,
+          "client_tok_per_sec": 11534.0,
+          "server_tok_per_sec": 11885.0,
+          "ttft_seconds": 0.177,
+          "cached_tokens": 1,
+          "samples": 17
+        },
+        "8192": {
+          "prompt_tokens": 8192,
+          "client_tok_per_sec": 24108.0,
+          "server_tok_per_sec": 24617.0,
+          "ttft_seconds": 0.34,
+          "cached_tokens": 1,
+          "samples": 17
+        },
+        "32768": {
+          "prompt_tokens": 32768,
+          "client_tok_per_sec": 28754.0,
+          "server_tok_per_sec": 28965.0,
+          "ttft_seconds": 1.14,
+          "cached_tokens": 1,
+          "samples": 8
+        },
+        "65536": {
+          "prompt_tokens": 65532,
+          "client_tok_per_sec": 29484.0,
+          "server_tok_per_sec": 29647.0,
+          "ttft_seconds": 2.223,
+          "cached_tokens": 1,
+          "samples": 6
+        },
+        "131072": {
+          "prompt_tokens": 131071,
+          "client_tok_per_sec": 29605.0,
+          "server_tok_per_sec": 29717.0,
+          "ttft_seconds": 4.427,
+          "cached_tokens": 1,
+          "samples": 3
+        }
+      },
+      "decode": {
+        "0k_c1": {
+          "returncode": 0,
+          "context_tokens": 0,
+          "concurrency": 1,
+          "aggregate_tps": 243.46,
+          "per_request_avg_tps": 243.46,
+          "tau_eff": 2.4695,
+          "tau_drafted": 2.4686,
+          "tokens_per_graph": 2.469,
+          "ms_per_graph": 10.276,
+          "raw_draft_acceptance": 0.434,
+          "budget_skip_fraction": 0.0,
+          "client_output_tokens": 4867,
+          "server_output_tokens": 4872,
+          "failure_reason": ""
+        },
+        "0k_c4": {
+          "returncode": 0,
+          "context_tokens": 0,
+          "concurrency": 4,
+          "aggregate_tps": 587.97,
+          "per_request_avg_tps": 146.99,
+          "tau_eff": 2.2568,
+          "tau_drafted": 2.2836,
+          "tokens_per_graph": 6.719,
+          "ms_per_graph": 13.549,
+          "raw_draft_acceptance": 0.5221,
+          "budget_skip_fraction": 0.0215,
+          "client_output_tokens": 11758,
+          "server_output_tokens": 11758,
+          "failure_reason": ""
+        },
+        "0k_c8": {
+          "returncode": 0,
+          "context_tokens": 0,
+          "concurrency": 8,
+          "aggregate_tps": 869.62,
+          "per_request_avg_tps": 108.7,
+          "tau_eff": 2.2404,
+          "tau_drafted": 2.2899,
+          "tokens_per_graph": 11.519,
+          "ms_per_graph": 16.202,
+          "raw_draft_acceptance": 0.5302,
+          "budget_skip_fraction": 0.0391,
+          "client_output_tokens": 17381,
+          "server_output_tokens": 17381,
+          "failure_reason": ""
+        },
+        "0k_c16": {
+          "returncode": 0,
+          "context_tokens": 0,
+          "concurrency": 16,
+          "aggregate_tps": 1323.23,
+          "per_request_avg_tps": 82.7,
+          "tau_eff": 2.2562,
+          "tau_drafted": 2.2987,
+          "tokens_per_graph": 20.119,
+          "ms_per_graph": 18.811,
+          "raw_draft_acceptance": 0.507,
+          "budget_skip_fraction": 0.0336,
+          "client_output_tokens": 26432,
+          "server_output_tokens": 26432,
+          "failure_reason": ""
+        },
+        "0k_c32": {
+          "returncode": 0,
+          "context_tokens": 0,
+          "concurrency": 32,
+          "aggregate_tps": 1922.45,
+          "per_request_avg_tps": 60.08,
+          "tau_eff": 2.0587,
+          "tau_drafted": 2.226,
+          "tokens_per_graph": 32.313,
+          "ms_per_graph": 20.969,
+          "raw_draft_acceptance": 0.5926,
+          "budget_skip_fraction": 0.1375,
+          "client_output_tokens": 38423,
+          "server_output_tokens": 38423,
+          "failure_reason": ""
+        },
+        "32k_c1": {
+          "returncode": 0,
+          "context_tokens": 32768,
+          "concurrency": 1,
+          "aggregate_tps": 230.68,
+          "per_request_avg_tps": 230.68,
+          "tau_eff": 2.3615,
+          "tau_drafted": 2.3612,
+          "tokens_per_graph": 2.36,
+          "ms_per_graph": 10.138,
+          "raw_draft_acceptance": 0.4486,
+          "budget_skip_fraction": 0.001,
+          "client_output_tokens": 4613,
+          "server_output_tokens": 4613,
+          "failure_reason": ""
+        },
+        "32k_c4": {
+          "returncode": 0,
+          "context_tokens": 32768,
+          "concurrency": 4,
+          "aggregate_tps": 594.85,
+          "per_request_avg_tps": 148.71,
+          "tau_eff": 2.3303,
+          "tau_drafted": 2.3555,
+          "tokens_per_graph": 7.186,
+          "ms_per_graph": 13.954,
+          "raw_draft_acceptance": 0.5309,
+          "budget_skip_fraction": 0.0194,
+          "client_output_tokens": 11891,
+          "server_output_tokens": 11891,
+          "failure_reason": ""
+        },
+        "32k_c8": {
+          "returncode": 0,
+          "context_tokens": 32768,
+          "concurrency": 8,
+          "aggregate_tps": 850.3,
+          "per_request_avg_tps": 106.29,
+          "tau_eff": 2.2711,
+          "tau_drafted": 2.3221,
+          "tokens_per_graph": 12.353,
+          "ms_per_graph": 16.882,
+          "raw_draft_acceptance": 0.5467,
+          "budget_skip_fraction": 0.0395,
+          "client_output_tokens": 17006,
+          "server_output_tokens": 17006,
+          "failure_reason": ""
+        },
+        "32k_c16": {
+          "returncode": 0,
+          "context_tokens": 32768,
+          "concurrency": 16,
+          "aggregate_tps": 1275.82,
+          "per_request_avg_tps": 79.74,
+          "tau_eff": 2.2877,
+          "tau_drafted": 2.319,
+          "tokens_per_graph": 21.689,
+          "ms_per_graph": 20.038,
+          "raw_draft_acceptance": 0.5199,
+          "budget_skip_fraction": 0.0248,
+          "client_output_tokens": 25482,
+          "server_output_tokens": 25525,
+          "failure_reason": ""
+        },
+        "128k_c1": {
+          "returncode": 0,
+          "context_tokens": 131072,
+          "concurrency": 1,
+          "aggregate_tps": 242.36,
+          "per_request_avg_tps": 242.36,
+          "tau_eff": 2.4887,
+          "tau_drafted": 2.487,
+          "tokens_per_graph": 2.488,
+          "ms_per_graph": 10.311,
+          "raw_draft_acceptance": 0.452,
+          "budget_skip_fraction": 0.0,
+          "client_output_tokens": 4845,
+          "server_output_tokens": 4849,
+          "failure_reason": ""
+        },
+        "128k_c4": {
+          "returncode": 0,
+          "context_tokens": 131072,
+          "concurrency": 4,
+          "aggregate_tps": 574.36,
+          "per_request_avg_tps": 143.59,
+          "tau_eff": 2.2635,
+          "tau_drafted": 2.29,
+          "tokens_per_graph": 7.026,
+          "ms_per_graph": 13.918,
+          "raw_draft_acceptance": 0.5328,
+          "budget_skip_fraction": 0.0215,
+          "client_output_tokens": 11480,
+          "server_output_tokens": 11486,
+          "failure_reason": ""
+        },
+        "128k_c8": {
+          "returncode": 0,
+          "context_tokens": 131072,
+          "concurrency": 8,
+          "aggregate_tps": 843.47,
+          "per_request_avg_tps": 105.43,
+          "tau_eff": 2.234,
+          "tau_drafted": 2.2886,
+          "tokens_per_graph": 12.155,
+          "ms_per_graph": 16.86,
+          "raw_draft_acceptance": 0.5277,
+          "budget_skip_fraction": 0.0434,
+          "client_output_tokens": 16864,
+          "server_output_tokens": 16864,
+          "failure_reason": ""
+        },
+        "128k_c16": {
+          "returncode": 0,
+          "context_tokens": 131072,
+          "concurrency": 16,
+          "aggregate_tps": 1284.03,
+          "per_request_avg_tps": 80.25,
+          "tau_eff": 2.2986,
+          "tau_drafted": 2.3375,
+          "tokens_per_graph": 21.778,
+          "ms_per_graph": 20.08,
+          "raw_draft_acceptance": 0.5307,
+          "budget_skip_fraction": 0.0301,
+          "client_output_tokens": 25662,
+          "server_output_tokens": 25662,
+          "failure_reason": ""
+        }
+      },
+      "nvml_telemetry": {
+        "timestamp_utc": "2026-12-30T20:33:32Z",
+        "driver": "610.57.04",
+        "cuda": "13.3",
+        "duration_s": 717.37,
+        "n_samples": 710,
+        "zero_offset_verified": true,
+        "per_gpu": {
+          "gpu1": {
+            "gpu_sku": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+            "n_samples": 710,
+            "zero_offset_verified": true,
+            "nvml_mem_vf_offset_set": [
+              0
+            ],
+            "nvml_gpc_vf_offset_set": [
+              0
+            ],
+            "clocks_mem_max_mhz": 14001,
+            "clocks_mem_active_mean_mhz": 13370.4,
+            "clocks_mem_active_max_mhz": 14001,
+            "clocks_gr_active_mean_mhz": 2735.7,
+            "clocks_gr_active_max_mhz": 2872,
+            "power_limit_w": 600.0,
+            "power_draw_mean_w": 426.79,
+            "power_draw_p95_w": 596.72,
+            "power_draw_max_w": 602.26,
+            "temp_mean_c": 58.8,
+            "temp_max_c": 70,
+            "mem_used_max_mib": 97823,
+            "sw_power_cap_ticks": 0,
+            "hw_slowdown_ticks": 0,
+            "hw_thermal_ticks": 0,
+            "sw_thermal_ticks": 0
+          },
+          "gpu4": {
+            "gpu_sku": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+            "n_samples": 710,
+            "zero_offset_verified": true,
+            "nvml_mem_vf_offset_set": [
+              0
+            ],
+            "nvml_gpc_vf_offset_set": [
+              0
+            ],
+            "clocks_mem_max_mhz": 14001,
+            "clocks_mem_active_mean_mhz": 13371.3,
+            "clocks_mem_active_max_mhz": 14001,
+            "clocks_gr_active_mean_mhz": 2643.2,
+            "clocks_gr_active_max_mhz": 2865,
+            "power_limit_w": 600.0,
+            "power_draw_mean_w": 456.86,
+            "power_draw_p95_w": 600.68,
+            "power_draw_max_w": 609.1,
+            "temp_mean_c": 75.2,
+            "temp_max_c": 90,
+            "mem_used_max_mib": 97823,
+            "sw_power_cap_ticks": 43,
+            "hw_slowdown_ticks": 0,
+            "hw_thermal_ticks": 0,
+            "sw_thermal_ticks": 19
+          }
+        }
+      }
+    }
+  },
+  "artifacts": [
+    "AUDIT_VERIFICATION.md",
+    "REPORT.md",
+    "SHA256SUMS.txt",
+    "flare_recipes_bvt_export_fixes.patch",
+    "raw_agentic_c30.json",
+    "raw_decode_summary.json",
+    "raw_fullvocab_longctx_32k_8ldsa.json",
+    "raw_fullvocab_ood15_sealed_2k.json",
+    "raw_live_kld_ood15.json",
+    "raw_live_kld_ref1214.json",
+    "raw_needle_128k.json",
+    "raw_nomtp_proof.json",
+    "raw_nvml_offsets.json",
+    "raw_prefill.json",
+    "raw_telemetry_summary.json",
+    "raw_vision_gamut.json",
+    "receipt.json"
+  ]
+}

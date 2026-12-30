@@ -1,0 +1,258 @@
+diff --git a/hyperflare_recipes/components/bvt_moe.py b/hyperflare_recipes/components/bvt_moe.py
+index c4793b1..2a52032 100644
+--- a/hyperflare_recipes/components/bvt_moe.py
++++ b/hyperflare_recipes/components/bvt_moe.py
+@@ -23,7 +23,7 @@ from typing import Any
+ import torch
+ from safetensors import safe_open
+ 
+-from ignition.preparation.persistent import persistent_copy
++from ignition.preparation.persistent import persistent_copy, persistent_empty
+ from ignition.preparation.tensor_metadata import record_numeric_tensor
+ 
+ __all__ = [
+@@ -326,15 +326,39 @@ def load_bvt_pair8k_layer(
+     """Load one PAIR8K MoE layer from a standalone HF BVT checkpoint into ``CoreStorage``."""
+     from b12x.moe._shared.p8.bvt33.runtime import Bvt33Pair8kNativeTPMoE
+     from b12x.moe.fused_moe.trellismx_p8 import prepare_trellismx_bvt32_experts
++    from hyperflare_recipes.components.tiered_moe.packer import layer_transient_scope
+ 
+     source.require_tp_degree(world_size)
+     entry = source.require_shard(layer, tp_rank)
+     shard_path = source.root_dir / entry.file
+ 
+-    cpu_tensors: dict[str, torch.Tensor] = {}
++    # Stage heavy BVT weight banks directly from host into CoreStorage persistent arenas
++    # so Bvt33Pair8kNativeTPMoE reuses them zero-copy without bloating the outer transient pool.
++    _PERSISTENT_SHARD_DTYPES = {
++        "w1_codes": torch.uint8,
++        "w1_expert_offsets": torch.int64,
++        "w1_expert_rates": torch.uint8,
++        "w1_row_scales": torch.float16,
++        "w2_codes": torch.uint8,
++        "w2_expert_offsets": torch.int64,
++        "w2_expert_rates": torch.uint8,
++        "w2_row_scales": torch.float16,
++    }
++    staged_tensors: dict[str, torch.Tensor] = {}
+     with safe_open(str(shard_path), framework="pt", device="cpu") as fh:
+         for raw_k, hf_k in entry.key_mapping.items():
+-            cpu_tensors[raw_k] = fh.get_tensor(hf_k)
++            t_cpu = fh.get_tensor(hf_k)
++            target_dt = _PERSISTENT_SHARD_DTYPES.get(raw_k)
++            if target_dt is not None and torch.device(device).type == "cuda":
++                if t_cpu.dtype != target_dt or not t_cpu.is_contiguous():
++                    t_cpu = t_cpu.to(dtype=target_dt).contiguous()
++                pt = persistent_empty(t_cpu.shape, target_dt, device)
++                pt.copy_(t_cpu)
++                record_numeric_tensor(pt)
++                staged_tensors[raw_k] = pt
++                del t_cpu
++            else:
++                staged_tensors[raw_k] = t_cpu
+ 
+     raw_meta = source.resolve_shard_meta(entry)
+     w2_h512_fused = bool(raw_meta.get("w2_output_h512_fused", False))
+@@ -364,57 +388,61 @@ def load_bvt_pair8k_layer(
+             meta_str[rate_key] = val if isinstance(val, str) else json.dumps(val)
+     clamp_val = float(raw_meta.get("clamp_scale", default_swiglu_limit))
+ 
+-    runtime = Bvt33Pair8kNativeTPMoE(
+-        cpu_tensors,
+-        meta_str,
+-        layer=int(layer),
+-        tp_rank=int(tp_rank),
+-        world_size=int(world_size),
+-        device=device,
+-        topk=int(top_k),
+-        hidden=int(hidden_size),
+-        intermediate=int(local_intermediate_size),
+-        gated=gated,
+-        activation=activation,
+-        swiglu_limit=clamp_val,
+-    )
+-    runtime.sidecar_manifest_sha256 = source.manifest_sha256
+-    del cpu_tensors
+-
+-    # Persist all runtime tensors into CoreStorage immediately and release transient allocations.
+-    for attr in runtime.persistent_tensors:
+-        old_t = getattr(runtime, attr, None)
+-        if isinstance(old_t, torch.Tensor) and old_t.is_cuda:
+-            pt = persistent_copy(old_t)
+-            record_numeric_tensor(pt)
+-            setattr(runtime, attr, pt)
+-            del old_t
+-    torch.cuda.empty_cache()
+-
+-    prepared = prepare_trellismx_bvt32_experts(
+-        runtime,
+-        meta_str,
+-        top_k=int(top_k),
+-        global_intermediate_size=int(global_intermediate_size),
+-    )
+-
+-    impl = prepared._impl
+-    rep = getattr(impl, "representation", None)
+-    if rep is not None:
+-        val = rep.value
+-        unit_p = persistent_copy(val.w13_global_scale)
+-        record_numeric_tensor(unit_p)
+-        val = dataclasses.replace(val, w13_global_scale=unit_p, w2_global_scale=unit_p)
+-        rep = dataclasses.replace(rep, value=val)
+-        impl = dataclasses.replace(
+-            impl,
+-            a1_gscale=unit_p,
+-            a2_gscale=unit_p,
+-            w1_alphas=unit_p,
+-            w2_alphas=unit_p,
+-            representation=rep,
++    with layer_transient_scope():
++        runtime = Bvt33Pair8kNativeTPMoE(
++            staged_tensors,
++            meta_str,
++            layer=int(layer),
++            tp_rank=int(tp_rank),
++            world_size=int(world_size),
++            device=device,
++            topk=int(top_k),
++            hidden=int(hidden_size),
++            intermediate=int(local_intermediate_size),
++            gated=gated,
++            activation=activation,
++            swiglu_limit=clamp_val,
++        )
++        runtime.sidecar_manifest_sha256 = source.manifest_sha256
++        del staged_tensors
++
++        # Persist remaining small runtime tensors (LUT + boundary vectors) into CoreStorage.
++        for attr in runtime.persistent_tensors:
++            if attr in _PERSISTENT_SHARD_DTYPES and torch.device(device).type == "cuda":
++                continue
++            old_t = getattr(runtime, attr, None)
++            if isinstance(old_t, torch.Tensor) and old_t.is_cuda:
++                pt = persistent_copy(old_t)
++                record_numeric_tensor(pt)
++                setattr(runtime, attr, pt)
++                del old_t
++
++        prepared = prepare_trellismx_bvt32_experts(
++            runtime,
++            meta_str,
++            top_k=int(top_k),
++            global_intermediate_size=int(global_intermediate_size),
+         )
+-        prepared = dataclasses.replace(prepared, _impl=impl)
++
++        impl = prepared._impl
++        rep = getattr(impl, "representation", None)
++        if rep is not None:
++            val = rep.value
++            unit_p = persistent_copy(val.w13_global_scale)
++            record_numeric_tensor(unit_p)
++            val = dataclasses.replace(val, w13_global_scale=unit_p, w2_global_scale=unit_p)
++            rep = dataclasses.replace(rep, value=val)
++            impl = dataclasses.replace(
++                impl,
++                a1_gscale=unit_p,
++                a2_gscale=unit_p,
++                w1_alphas=unit_p,
++                w2_alphas=unit_p,
++                representation=rep,
++            )
++            prepared = dataclasses.replace(prepared, _impl=impl)
++            del val, rep, impl, unit_p
++        gc.collect()
+ 
+     _drop_page_cache(shard_path)
+     gc.collect()
+diff --git a/hyperflare_recipes/components/persistent_decode.py b/hyperflare_recipes/components/persistent_decode.py
+index 22bffd8..317d538 100644
+--- a/hyperflare_recipes/components/persistent_decode.py
++++ b/hyperflare_recipes/components/persistent_decode.py
+@@ -523,6 +523,8 @@ def _inspect_trellismx_p8(
+     except Exception:
+         return None
+     p8_moe = attachment.runtime
++    if bool(getattr(p8_moe, "is_bvt32", False)) or bool(getattr(p8_moe, "is_bvt33_pair8k", False)):
++        return None
+     if not (bool(getattr(p8_moe, "full_coupled", False)) and bool(getattr(p8_moe, "deterministic_output", False))):
+         return None
+     if hidden_size % 512 != 0:
+diff --git a/hyperflare_recipes/recipes/deepseek41/bootstrap.py b/hyperflare_recipes/recipes/deepseek41/bootstrap.py
+index c6ab073..822e493 100644
+--- a/hyperflare_recipes/recipes/deepseek41/bootstrap.py
++++ b/hyperflare_recipes/recipes/deepseek41/bootstrap.py
+@@ -743,7 +743,7 @@ class PreparationConfig(BasePreparationConfig):
+                     roce_chain=self.roce_chain,
+                 ),
+                 tiered_offload=self.tiered_moe_offload.enabled,
+-                trellismx=self.trellismx_sidecar_sha256 is not None,
++                trellismx=(self.trellismx_sidecar_sha256 is not None or self.bvt_tp_degree is not None),
+                 dcp=self.dcp,
+                 dcp_degree=self.dcp_degree if self.dcp else None,
+                 speculative_graph_budget=int(
+@@ -3758,7 +3758,9 @@ def _prepare_rank_impl(
+             release_unused()
+             torch.cuda.empty_cache()
+ 
+-        is_trellismx = _is_resident_trellismx(tmx_source, config.tiered_moe_offload)
++        is_trellismx = _is_resident_trellismx(tmx_source, config.tiered_moe_offload) or (
++            config.bvt_tp_degree is not None and not config.tiered_moe_offload.enabled
++        )
+         growth_scope = _tuning_growth_scope(
+             device, is_exl3=weights.config.is_exl3, world_size=shard.world_size,
+             is_trellismx=is_trellismx,
+diff --git a/hyperflare_recipes/recipes/deepseek41/recipe.py b/hyperflare_recipes/recipes/deepseek41/recipe.py
+index 0eac8c0..aed1e19 100644
+--- a/hyperflare_recipes/recipes/deepseek41/recipe.py
++++ b/hyperflare_recipes/recipes/deepseek41/recipe.py
+@@ -431,7 +431,10 @@ class DeepSeek41Parameters(RecipeParameters):
+             else (
+                 context is not None
+                 and not _is_exl3_checkpoint(context.checkpoint)
+-                and _trellismx_sidecar_bytes(context.checkpoint) is not None
++                and (
++                    _trellismx_sidecar_bytes(context.checkpoint) is not None
++                    or getattr(context.checkpoint, "bvt_tp_degree", None) is not None
++                )
+             )
+         )
+         resident_budget = min((gpu.total_bytes for gpu in gpus), default=None)
+@@ -729,7 +732,10 @@ class DeepSeek41Parameters(RecipeParameters):
+         if (
+             not self.tiered_moe_offload.enabled
+             and context.world_size == 2
+-            and _trellismx_sidecar_bytes(context.checkpoint) is not None
++            and (
++                _trellismx_sidecar_bytes(context.checkpoint) is not None
++                or getattr(context.checkpoint, "bvt_tp_degree", None) is not None
++            )
+         ):
+             # TP=2 resident 2.35 bpw TrellisMX keeps ~1.95 GiB free before tuning on 96 GiB
+             # discrete GPUs, where _TUNING_GROWTH_BYTES (1 GiB) reserves physical headroom; on
+@@ -1002,7 +1008,7 @@ def prepare(snapshot, plan, *, compile_forwards, kernel_cache, progress, retain_
+     policy = plan.parameters.resolve_policy(
+         param_ctx,
+         world_size=plan.world_size,
+-        trellismx=(tmx_source is not None),
++        trellismx=(tmx_source is not None or getattr(plan.checkpoint, "bvt_tp_degree", None) is not None),
+         is_sm121=is_sm121,
+         is_roce=(
+             is_dcp_roce_topology(
+diff --git a/hyperflare_recipes/recipes/deepseek41/weights.py b/hyperflare_recipes/recipes/deepseek41/weights.py
+index 2eba05e..8cb9d0f 100644
+--- a/hyperflare_recipes/recipes/deepseek41/weights.py
++++ b/hyperflare_recipes/recipes/deepseek41/weights.py
+@@ -630,7 +630,11 @@ class DeepSeekWeightLoader(BlockFP8WeightLoader):
+ 
+     @property
+     def block_size(self):
+-        if getattr(self.config, "is_exl3", False):
++        if (
++            getattr(self.config, "is_exl3", False)
++            or self._bvt_source is not None
++            or self.config.quantization.get("quant_method") == "bvt"
++        ):
+             return 32
+         return super().block_size
+ 

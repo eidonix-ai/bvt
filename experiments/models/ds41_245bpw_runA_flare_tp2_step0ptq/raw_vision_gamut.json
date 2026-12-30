@@ -1,0 +1,303 @@
+[
+  {
+    "name": "real_bench_table_ocr",
+    "passed": true,
+    "missing": [],
+    "ok": true,
+    "error": null,
+    "seconds": 1.47,
+    "text": "- **Sustained Decode C=1:** 706.8 tok/s (4.1 tok/st)\n- **Sustained Decode C=64:** 5,496.2 tok/s (85.9/req, 192.9 tok/st)",
+    "usage": {
+      "prompt_tokens": 259,
+      "completion_tokens": 549,
+      "total_tokens": 808,
+      "prompt_tokens_details": {
+        "cached_tokens": 1,
+        "multimodal_tokens": {
+          "image": 174
+        }
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 490
+      }
+    }
+  },
+  {
+    "name": "real_nebius_console_ocr",
+    "passed": false,
+    "missing": [
+      "vpcsecuritygroup-e04xvw61fw5dhs6gyp"
+    ],
+    "ok": true,
+    "error": null,
+    "seconds": 1.21,
+    "text": "- **Security group name:** `default-security-group-zguqbh9l`\n- **VPC security group ID:** `vpcsecuritygroup-e04xwv61fw5dhs6gyp`",
+    "usage": {
+      "prompt_tokens": 472,
+      "completion_tokens": 404,
+      "total_tokens": 876,
+      "prompt_tokens_details": {
+        "cached_tokens": 1,
+        "multimodal_tokens": {
+          "image": 400
+        }
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 358
+      }
+    }
+  },
+  {
+    "name": "synthetic_deed_1024_ocr",
+    "passed": true,
+    "missing": [],
+    "ok": true,
+    "error": null,
+    "seconds": 1.19,
+    "text": "- **Deed Book and Page:** DEED BOOK 914 PAGE 227\n- **Consideration amount:** $487,500.00\n- **Parcel ID:** 084-00-00-019.04",
+    "usage": {
+      "prompt_tokens": 547,
+      "completion_tokens": 372,
+      "total_tokens": 919,
+      "prompt_tokens_details": {
+        "cached_tokens": 1,
+        "multimodal_tokens": {
+          "image": 475
+        }
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 324
+      }
+    }
+  },
+  {
+    "name": "synthetic_hires_2048_ocr",
+    "passed": true,
+    "missing": [],
+    "ok": true,
+    "error": null,
+    "seconds": 1.63,
+    "text": "- **Case Number:** 2025-CA-0419-MR\n- **Damages Awarded:** $1,245,900.50\n- **KRS Statute Numbers:** KRS 382.270 and KRS 413.010",
+    "usage": {
+      "prompt_tokens": 1052,
+      "completion_tokens": 494,
+      "total_tokens": 1546,
+      "prompt_tokens_details": {
+        "cached_tokens": 1,
+        "multimodal_tokens": {
+          "image": 972
+        }
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 440
+      }
+    }
+  },
+  {
+    "name": "multi_image_invoice_diff",
+    "passed": true,
+    "missing": [],
+    "ok": true,
+    "error": null,
+    "seconds": 1.47,
+    "text": "Here is the comparison between the two invoices:\n\n| Detail | Invoice A-101 | Invoice B-202 |\n| :--- | :--- | :--- |\n| **Client** | Bluegrass Logistics | Bluegrass Logistics |\n| **Total Due** | $14,250.00 | $19,750.00 |\n| **Due Date** | 2026-01-15 | 2026-02-28 |\n\n**Calculation for the difference:**\n$19,750.00 (Invoice B-202) \u2212 $14,250.00 (Invoice A-101) = **$5,500.00**\n\nInvoice B-202 is **$5,500.00** more than Invoice A-101.",
+    "usage": {
+      "prompt_tokens": 464,
+      "completion_tokens": 516,
+      "total_tokens": 980,
+      "prompt_tokens_details": {
+        "cached_tokens": 1,
+        "multimodal_tokens": {
+          "image": 384
+        }
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 366
+      }
+    }
+  },
+  {
+    "name": "c4_real_bench_table_ocr",
+    "passed": true,
+    "missing": [],
+    "ok": true,
+    "error": null,
+    "seconds": 2.09,
+    "text": "**1214 P23 + Tier-1:**\n- **Sustained Decode C=1:** 706.8 tok/s (4.1 tok/st)\n- **Sustained Decode C=64:** 5,496.2 tok/s (85.9/req, 192.9 tok/st)",
+    "usage": {
+      "prompt_tokens": 259,
+      "completion_tokens": 517,
+      "total_tokens": 776,
+      "prompt_tokens_details": {
+        "cached_tokens": 257,
+        "multimodal_tokens": {
+          "image": 174
+        }
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 447
+      }
+    }
+  },
+  {
+    "name": "c4_real_nebius_console_ocr",
+    "passed": true,
+    "missing": [],
+    "ok": true,
+    "error": null,
+    "seconds": 4.11,
+    "text": "- **Security group name:** `default-security-group-zguqbh9l`\n- **VPC security group ID:** `vpcsecuritygroup-e04xvw61fw5dhs6gyp`",
+    "usage": {
+      "prompt_tokens": 472,
+      "completion_tokens": 691,
+      "total_tokens": 1163,
+      "prompt_tokens_details": {
+        "cached_tokens": 470,
+        "multimodal_tokens": {
+          "image": 400
+        }
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 646
+      }
+    }
+  },
+  {
+    "name": "c4_synthetic_deed_1024_ocr",
+    "passed": true,
+    "missing": [],
+    "ok": true,
+    "error": null,
+    "seconds": 1.8,
+    "text": "* **Deed Book and Page:** DEED BOOK 914 PAGE 227\n* **Consideration amount:** $487,500.00\n* **Parcel ID:** 084-00-00-019.04",
+    "usage": {
+      "prompt_tokens": 547,
+      "completion_tokens": 460,
+      "total_tokens": 1007,
+      "prompt_tokens_details": {
+        "cached_tokens": 545,
+        "multimodal_tokens": {
+          "image": 475
+        }
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 412
+      }
+    }
+  },
+  {
+    "name": "c4_synthetic_hires_2048_ocr",
+    "passed": true,
+    "missing": [],
+    "ok": true,
+    "error": null,
+    "seconds": 1.62,
+    "text": "* **Case Number:** 2025-CA-0419-MR\n* **Damages Awarded:** $1,245,900.50\n* **KRS Statute Numbers:** KRS 382.270 and KRS 413.010",
+    "usage": {
+      "prompt_tokens": 1052,
+      "completion_tokens": 377,
+      "total_tokens": 1429,
+      "prompt_tokens_details": {
+        "cached_tokens": 1050,
+        "multimodal_tokens": {
+          "image": 972
+        }
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 323
+      }
+    }
+  },
+  {
+    "name": "c4_real_bench_table_ocr",
+    "passed": true,
+    "missing": [],
+    "ok": true,
+    "error": null,
+    "seconds": 1.45,
+    "text": "- **Sustained Decode C=1:** 706.8 tok/s (4.1 tok/st)\n- **Sustained Decode C=64:** 5,496.2 tok/s (85.9/req, 192.9 tok/st)",
+    "usage": {
+      "prompt_tokens": 259,
+      "completion_tokens": 349,
+      "total_tokens": 608,
+      "prompt_tokens_details": {
+        "cached_tokens": 257,
+        "multimodal_tokens": {
+          "image": 174
+        }
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 290
+      }
+    }
+  },
+  {
+    "name": "c4_real_nebius_console_ocr",
+    "passed": true,
+    "missing": [],
+    "ok": true,
+    "error": null,
+    "seconds": 3.01,
+    "text": "- **Security group name:** `default-security-group-zguqbh9l`\n- **VPC security group ID:** `vpcsecuritygroup-e04xvw61fw5dhs6gyp`",
+    "usage": {
+      "prompt_tokens": 472,
+      "completion_tokens": 631,
+      "total_tokens": 1103,
+      "prompt_tokens_details": {
+        "cached_tokens": 470,
+        "multimodal_tokens": {
+          "image": 400
+        }
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 586
+      }
+    }
+  },
+  {
+    "name": "c4_synthetic_deed_1024_ocr",
+    "passed": true,
+    "missing": [],
+    "ok": true,
+    "error": null,
+    "seconds": 1.49,
+    "text": "* **Deed Book and Page:** DEED BOOK 914 PAGE 227\n* **Consideration:** $487,500.00\n* **Parcel ID:** 084-00-00-019.04",
+    "usage": {
+      "prompt_tokens": 547,
+      "completion_tokens": 356,
+      "total_tokens": 903,
+      "prompt_tokens_details": {
+        "cached_tokens": 545,
+        "multimodal_tokens": {
+          "image": 475
+        }
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 309
+      }
+    }
+  },
+  {
+    "name": "c4_synthetic_hires_2048_ocr",
+    "passed": true,
+    "missing": [],
+    "ok": true,
+    "error": null,
+    "seconds": 1.6,
+    "text": "* **Case Number:** 2025-CA-0419-MR\n* **Damages Awarded:** $1,245,900.50\n* **KRS Statute Numbers:** KRS 382.270 and KRS 413.010",
+    "usage": {
+      "prompt_tokens": 1052,
+      "completion_tokens": 487,
+      "total_tokens": 1539,
+      "prompt_tokens_details": {
+        "cached_tokens": 1050,
+        "multimodal_tokens": {
+          "image": 972
+        }
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 433
+      }
+    }
+  }
+]

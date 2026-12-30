@@ -1,0 +1,64 @@
+{
+  "timestamp_utc": "2026-12-30T20:33:32Z",
+  "driver": "610.57.04",
+  "cuda": "13.3",
+  "duration_s": 717.37,
+  "n_samples": 710,
+  "zero_offset_verified": true,
+  "per_gpu": {
+    "gpu1": {
+      "gpu_sku": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+      "n_samples": 710,
+      "zero_offset_verified": true,
+      "nvml_mem_vf_offset_set": [
+        0
+      ],
+      "nvml_gpc_vf_offset_set": [
+        0
+      ],
+      "clocks_mem_max_mhz": 14001,
+      "clocks_mem_active_mean_mhz": 13370.4,
+      "clocks_mem_active_max_mhz": 14001,
+      "clocks_gr_active_mean_mhz": 2735.7,
+      "clocks_gr_active_max_mhz": 2872,
+      "power_limit_w": 600.0,
+      "power_draw_mean_w": 426.79,
+      "power_draw_p95_w": 596.72,
+      "power_draw_max_w": 602.26,
+      "temp_mean_c": 58.8,
+      "temp_max_c": 70,
+      "mem_used_max_mib": 97823,
+      "sw_power_cap_ticks": 0,
+      "hw_slowdown_ticks": 0,
+      "hw_thermal_ticks": 0,
+      "sw_thermal_ticks": 0
+    },
+    "gpu4": {
+      "gpu_sku": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+      "n_samples": 710,
+      "zero_offset_verified": true,
+      "nvml_mem_vf_offset_set": [
+        0
+      ],
+      "nvml_gpc_vf_offset_set": [
+        0
+      ],
+      "clocks_mem_max_mhz": 14001,
+      "clocks_mem_active_mean_mhz": 13371.3,
+      "clocks_mem_active_max_mhz": 14001,
+      "clocks_gr_active_mean_mhz": 2643.2,
+      "clocks_gr_active_max_mhz": 2865,
+      "power_limit_w": 600.0,
+      "power_draw_mean_w": 456.86,
+      "power_draw_p95_w": 600.68,
+      "power_draw_max_w": 609.1,
+      "temp_mean_c": 75.2,
+      "temp_max_c": 90,
+      "mem_used_max_mib": 97823,
+      "sw_power_cap_ticks": 43,
+      "hw_slowdown_ticks": 0,
+      "hw_thermal_ticks": 0,
+      "sw_thermal_ticks": 19
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "timestamp_utc": "2026-12-30T21:10:35Z",
+  "driver": "610.57.04",
+  "cuda": "13.3",
+  "gpu_count": 2,
+  "zero_offset_verified": true,
+  "gpus": [
+    {
+      "slot": "gpu1",
+      "gpu_sku": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+      "nvml_mem_vf_offset": 0,
+      "nvml_gpc_vf_offset": 0,
+      "clocks_mem_max_mhz": 14001,
+      "clocks_mem_active_mhz": 405,
+      "clocks_gr_active_mhz": 330,
+      "power_limit_w": 600.0,
+      "power_default_limit_w": 600.0,
+      "power_draw_w": 19.66,
+      "temp_c": 28,
+      "mem_used_mib": 599,
+      "mem_total_mib": 97887,
+      "throttle_mask": 0,
+      "sw_power_cap": false,
+      "hw_slowdown": false,
+      "hw_thermal": false,
+      "sw_thermal": false
+    },
+    {
+      "slot": "gpu4",
+      "gpu_sku": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+      "nvml_mem_vf_offset": 0,
+      "nvml_gpc_vf_offset": 0,
+      "clocks_mem_max_mhz": 14001,
+      "clocks_mem_active_mhz": 405,
+      "clocks_gr_active_mhz": 330,
+      "power_limit_w": 600.0,
+      "power_default_limit_w": 600.0,
+      "power_draw_w": 24.7,
+      "temp_c": 31,
+      "mem_used_mib": 599,
+      "mem_total_mib": 97887,
+      "throttle_mask": 0,
+      "sw_power_cap": false,
+      "hw_slowdown": false,
+      "hw_thermal": false,
+      "sw_thermal": false
+    }
+  ]
+}

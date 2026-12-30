@@ -1,0 +1,2388 @@
+{
+  "chat two turns": [
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.74,
+      "turns": [
+        "chat:text(106)",
+        "chat:text(123)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.8,
+      "turns": [
+        "chat:text(125)",
+        "chat:text(189)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.8,
+      "turns": [
+        "chat:text(115)",
+        "chat:text(216)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.74,
+      "turns": [
+        "chat:text(109)",
+        "chat:text(183)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.88,
+      "turns": [
+        "chat:text(119)",
+        "chat:text(112)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.08,
+      "turns": [
+        "chat:text(197)",
+        "chat:text(249)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.89,
+      "turns": [
+        "chat:text(200)",
+        "chat:text(258)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.74,
+      "turns": [
+        "chat:text(113)",
+        "chat:text(183)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.85,
+      "turns": [
+        "chat:text(147)",
+        "chat:text(247)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.12,
+      "turns": [
+        "chat:text(149)",
+        "chat:text(297)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.43,
+      "turns": [
+        "chat:text(139)",
+        "chat:text(228)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.74,
+      "turns": [
+        "chat:text(138)",
+        "chat:text(120)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.87,
+      "turns": [
+        "chat:text(120)",
+        "chat:text(131)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.85,
+      "turns": [
+        "chat:text(143)",
+        "chat:text(298)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.87,
+      "turns": [
+        "chat:text(147)",
+        "chat:text(264)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.94,
+      "turns": [
+        "chat:text(132)",
+        "chat:text(161)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.75,
+      "turns": [
+        "chat:text(162)",
+        "chat:text(234)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.66,
+      "turns": [
+        "chat:text(156)",
+        "chat:text(214)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.14,
+      "turns": [
+        "chat:text(147)",
+        "chat:text(177)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.34,
+      "turns": [
+        "chat:text(145)",
+        "chat:text(302)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.07,
+      "turns": [
+        "chat:text(131)",
+        "chat:text(119)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.36,
+      "turns": [
+        "chat:text(117)",
+        "chat:text(166)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.47,
+      "turns": [
+        "chat:text(119)",
+        "chat:text(142)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.43,
+      "turns": [
+        "chat:text(116)",
+        "chat:text(166)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.23,
+      "turns": [
+        "chat:text(120)",
+        "chat:text(123)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.22,
+      "turns": [
+        "chat:text(121)",
+        "chat:text(213)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.47,
+      "turns": [
+        "chat:text(126)",
+        "chat:text(164)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.75,
+      "turns": [
+        "chat:text(114)",
+        "chat:text(204)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.43,
+      "turns": [
+        "chat:text(138)",
+        "chat:text(118)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.73,
+      "turns": [
+        "chat:text(110)",
+        "chat:text(197)"
+      ]
+    }
+  ],
+  "responses two turns": [
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 3.75,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.42,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.21,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.83,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.09,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 3.99,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.83,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.35,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 3.99,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.42,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.34,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.01,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.82,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.58,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.07,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.65,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.82,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.42,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.53,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.08,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.42,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.33,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.82,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.01,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.2,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.54,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.53,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.2,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.64,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.33,
+      "turns": [
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    }
+  ],
+  "chat tool round trip": [
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.08,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(95)",
+        "chat:text(435)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.64,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(82)",
+        "chat:text(360)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.63,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(94)",
+        "chat:text(453)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.37,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(85)",
+        "chat:text(415)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.37,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(94)",
+        "chat:text(524)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.97,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(65)",
+        "chat:text(575)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.45,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(86)",
+        "chat:text(431)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.63,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(86)",
+        "chat:text(523)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.37,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(187)",
+        "chat:text(415)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.08,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(78)",
+        "chat:text(723)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.53,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(77)",
+        "chat:text(545)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.8,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(81)",
+        "chat:text(538)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.27,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(86)",
+        "chat:text(452)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.37,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(65)",
+        "chat:text(326)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.35,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(193)",
+        "chat:text(690)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.39,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(86)",
+        "chat:text(724)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.37,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(65)",
+        "chat:text(441)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.53,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(86)",
+        "chat:text(528)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.27,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(65)",
+        "chat:text(414)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.84,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(61)",
+        "chat:text(359)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.17,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(86)",
+        "chat:text(570)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.91,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(94)",
+        "chat:text(483)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.27,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(61)",
+        "chat:text(457)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.42,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(142)",
+        "chat:text(620)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.45,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(94)",
+        "chat:text(547)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.49,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(200)",
+        "chat:text(765)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.36,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(85)",
+        "chat:text(410)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.45,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(86)",
+        "chat:text(468)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.84,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(81)",
+        "chat:text(399)"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.84,
+      "turns": [
+        "chat:tool_calls=get_weather",
+        "chat:text(81)",
+        "chat:text(377)"
+      ]
+    }
+  ],
+  "responses tool round trip": [
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.88,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.65,
+      "turns": [
+        "responses:message,function_call=get_weather",
+        "responses:message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.71,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.58,
+      "turns": [
+        "responses:message,function_call=get_weather",
+        "responses:message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.99,
+      "turns": [
+        "responses:message,function_call=get_weather",
+        "responses:message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.58,
+      "turns": [
+        "responses:message,function_call=get_weather",
+        "responses:message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.79,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.17,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.07,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.58,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.39,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 3.64,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 3.72,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.71,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.25,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.25,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.65,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.39,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 3.93,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.84,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.46,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.25,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.16,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.16,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.39,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.25,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.07,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.58,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.38,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:message",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.16,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:message",
+        "responses:reasoning,message"
+      ]
+    }
+  ],
+  "responses tool error result": [
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.07,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.73,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.52,
+      "turns": [
+        "responses:message,function_call=get_weather",
+        "responses:reasoning,message,function_call=get_weather",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.88,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.82,
+      "turns": [
+        "responses:message,function_call=get_weather",
+        "responses:reasoning,message,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 8.32,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.85,
+      "turns": [
+        "responses:message,function_call=get_weather",
+        "responses:reasoning,message,function_call=get_weather",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.92,
+      "turns": [
+        "responses:message,function_call=get_weather",
+        "responses:reasoning,message,function_call=get_weather",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.92,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.07,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.1,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.53,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.07,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.88,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.44,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.15,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.72,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.53,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.42,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.72,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.06,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.22,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.15,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 8.18,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.51,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 8.18,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 7.15,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message",
+        "responses:reasoning,function_call=get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 8.66,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 8.42,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 10.19,
+      "turns": [
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,function_call=get_weather",
+        "responses:reasoning,message"
+      ]
+    }
+  ],
+  "responses custom (free-text) tool": [
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.78,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.12,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.77,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.77,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.35,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 3.84,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.35,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 3.84,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 3.84,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.68,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.68,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 6.61,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:reasoning,custom_tool_call=apply_patch"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.12,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 3.84,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 3.84,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.48,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.28,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 3.84,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.73,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.47,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 3.17,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.68,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 3.84,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.28,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 5.28,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.79,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 3.84,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.68,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 4.68,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 3.71,
+      "turns": [
+        "responses:reasoning,custom_tool_call=apply_patch",
+        "responses:message"
+      ]
+    }
+  ],
+  "chat parallel tool calls": [
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.49,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.29,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.1,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.14,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 1.93,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.02,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.29,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.02,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 1.93,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.1,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 1.93,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.28,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 1.83,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.14,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.01,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.14,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.01,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 1.83,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.01,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 1.83,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 1.83,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 1.83,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.1,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 1.83,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 1.83,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.09,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.09,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 1.83,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 1.83,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    },
+    {
+      "ok": true,
+      "errors": [],
+      "seconds": 2.28,
+      "turns": [
+        "chat:tool_calls=get_weather,get_weather"
+      ]
+    }
+  ],
+  "edge cases (DSV4.1)": [
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 20.57,
+      "turns": [
+        "chat:text(177)",
+        "chat:text(579)",
+        "chat:text(219)",
+        "chat:text(53)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 18.03,
+      "turns": [
+        "chat:text(137)",
+        "chat:text(448)",
+        "chat:text(237)",
+        "chat:text(88)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 13.38,
+      "turns": [
+        "chat:text(114)",
+        "chat:text(51)",
+        "chat:text(100)",
+        "chat:text(103)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 14.1,
+      "turns": [
+        "chat:text(142)",
+        "chat:text(55)",
+        "chat:text(90)",
+        "chat:text(114)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 14.73,
+      "turns": [
+        "chat:text(136)",
+        "chat:text(36)",
+        "chat:text(188)",
+        "chat:text(92)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 13.49,
+      "turns": [
+        "chat:text(145)",
+        "chat:text(54)",
+        "chat:text(95)",
+        "chat:text(84)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 17.22,
+      "turns": [
+        "chat:text(126)",
+        "chat:text(285)",
+        "chat:text(195)",
+        "chat:text(105)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 15.9,
+      "turns": [
+        "chat:text(125)",
+        "chat:text(267)",
+        "chat:text(228)",
+        "chat:text(79)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 15.64,
+      "turns": [
+        "chat:text(112)",
+        "chat:text(95)",
+        "chat:text(214)",
+        "chat:text(114)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 13.49,
+      "turns": [
+        "chat:text(158)",
+        "chat:text(44)",
+        "chat:text(148)",
+        "chat:text(114)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 17.56,
+      "turns": [
+        "chat:text(167)",
+        "chat:text(298)",
+        "chat:text(356)",
+        "chat:text(88)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 16.33,
+      "turns": [
+        "chat:text(125)",
+        "chat:text(237)",
+        "chat:text(265)",
+        "chat:text(105)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 16.48,
+      "turns": [
+        "chat:text(171)",
+        "chat:text(25)",
+        "chat:text(275)",
+        "chat:text(110)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 18.32,
+      "turns": [
+        "chat:text(167)",
+        "chat:text(360)",
+        "chat:text(100)",
+        "chat:text(105)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 18.31,
+      "turns": [
+        "chat:text(124)",
+        "chat:text(46)",
+        "chat:text(121)",
+        "chat:text(108)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 14.04,
+      "turns": [
+        "chat:text(172)",
+        "chat:text(96)",
+        "chat:text(95)",
+        "chat:text(95)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 19.52,
+      "turns": [
+        "chat:text(135)",
+        "chat:text(299)",
+        "chat:text(259)",
+        "chat:text(86)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 11.57,
+      "turns": [
+        "chat:text(119)",
+        "chat:text(99)",
+        "chat:text(102)",
+        "chat:text(64)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 19.12,
+      "turns": [
+        "chat:text(142)",
+        "chat:text(392)",
+        "chat:text(258)",
+        "chat:text(95)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 16.28,
+      "turns": [
+        "chat:text(127)",
+        "chat:text(324)",
+        "chat:text(112)",
+        "chat:text(65)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 16.04,
+      "turns": [
+        "chat:text(228)",
+        "chat:text(57)",
+        "chat:text(92)",
+        "chat:text(96)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 18.93,
+      "turns": [
+        "chat:text(200)",
+        "chat:text(377)",
+        "chat:text(75)",
+        "chat:text(79)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 14.44,
+      "turns": [
+        "chat:text(156)",
+        "chat:text(286)",
+        "chat:text(72)",
+        "chat:text(113)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 13.74,
+      "turns": [
+        "chat:text(168)",
+        "chat:text(161)",
+        "chat:text(125)",
+        "chat:text(93)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 18.43,
+      "turns": [
+        "chat:text(172)",
+        "chat:text(352)",
+        "chat:text(110)",
+        "chat:text(95)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 16.48,
+      "turns": [
+        "chat:text(175)",
+        "chat:text(236)",
+        "chat:text(227)",
+        "chat:text(105)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 16.28,
+      "turns": [
+        "chat:text(181)",
+        "chat:text(268)",
+        "chat:text(124)",
+        "chat:text(87)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 13.74,
+      "turns": [
+        "chat:text(112)",
+        "chat:text(47)",
+        "chat:text(104)",
+        "chat:text(99)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 13.74,
+      "turns": [
+        "chat:text(158)",
+        "chat:text(34)",
+        "chat:text(106)",
+        "chat:text(95)",
+        "responses:reasoning,message"
+      ]
+    },
+    {
+      "ok": false,
+      "errors": [
+        "HTTP 400: {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"unsupported DeepSeek prompt option: thinking\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      ],
+      "seconds": 16.33,
+      "turns": [
+        "chat:text(91)",
+        "chat:text(452)",
+        "chat:text(131)",
+        "chat:text(65)",
+        "responses:reasoning,message"
+      ]
+    }
+  ]
+}
