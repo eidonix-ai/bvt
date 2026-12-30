@@ -32,15 +32,21 @@ import tarfile
 import time
 import urllib.parse
 from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
-from datasets import load_dataset
-from huggingface_hub import HfApi, hf_hub_download, hf_hub_url, try_to_load_from_cache
-from huggingface_hub.utils import build_hf_headers
-import requests
+try:
+    from datasets import load_dataset  # type: ignore
+    from huggingface_hub import HfApi, hf_hub_download, hf_hub_url, try_to_load_from_cache  # type: ignore
+    from huggingface_hub.utils import build_hf_headers  # type: ignore
+    import requests  # type: ignore
+except ImportError:  # pragma: no cover - optional for pure-Python unit tests of PantryAccumulator
+    load_dataset = None  # type: ignore
+    HfApi = Any  # type: ignore
+    hf_hub_download = hf_hub_url = try_to_load_from_cache = build_hf_headers = requests = None  # type: ignore
 
 from .build_eidocal_ptq_v12 import (
     IN_FAMILY_SOURCES,
@@ -268,6 +274,55 @@ def _make_row(
     return row
 
 
+def _precompute_sig_chunk(payloads: Sequence[str]) -> List[Tuple[int, ...]]:
+    """Top-level picklable worker: compute 20x6 MinHash signatures for a batch of canonical payloads."""
+    return [compute_minhash_sig(p) for p in payloads]
+
+
+def compute_sigs_parallel(rows: Sequence[Dict[str, Any]], *, workers: int = 12) -> List[Tuple[int, ...]]:
+    """Compute canonical MinHash signatures across `workers` CPU processes in deterministic order."""
+    if not rows:
+        return []
+    payloads = [canonical_decontam_text(r) for r in rows]
+    eff_w = max(1, min(int(workers), os.cpu_count() or 1, len(payloads)))
+    if eff_w <= 1 or len(payloads) < 128:
+        return _precompute_sig_chunk(payloads)
+    chunk_sz = max(64, (len(payloads) + eff_w * 4 - 1) // (eff_w * 4))
+    chunks = [payloads[i : i + chunk_sz] for i in range(0, len(payloads), chunk_sz)]
+    out: List[Tuple[int, ...]] = []
+    with ProcessPoolExecutor(max_workers=eff_w) as ex:
+        for res in ex.map(_precompute_sig_chunk, chunks):
+            out.extend(res)
+    return out
+
+
+def _prefix160_key_for_row(row: Dict[str, Any], norm_text: str) -> Optional[str]:
+    """Compute the template-head dedup key for `prefix160_cap`.
+
+    For `raw_text` documents, uses the normalized document head `norm_text[:160]` to block
+    boilerplate floods. For `chat` / `multiturn` agent corpora, shared harness/system/user
+    preambles (e.g. Nemotron-Terminal-Corpus) legitimately repeat across thousands of distinct
+    tasks, so we key on the first non-empty assistant response content instead (falling back
+    to the normalized tail `norm_text[-160:]`). Exact/normalized SHA, 8-gram, AST-12-gram, and
+    20x6 MinHash dedup still run on the full canonical payload.
+    """
+    if row.get("format") == "raw_text":
+        return norm_text[:160] if len(norm_text) >= 80 else None
+    msgs = row.get("messages")
+    if isinstance(msgs, str):
+        try:
+            msgs = json.loads(msgs)
+        except Exception:
+            msgs = None
+    if isinstance(msgs, list):
+        for m in msgs:
+            if isinstance(m, dict) and m.get("role") == "assistant":
+                cand = re.sub(r"\s+", " ", str(m.get("content") or "")).strip().lower()
+                if len(cand) >= 40:
+                    return cand[:160]
+    return norm_text[-160:] if len(norm_text) >= 80 else None
+
+
 class PantryAccumulator:
     """Streams candidate rows through hygiene, unified decontam, template/lineage caps, and 20x6 LSH dedup."""
 
@@ -288,7 +343,12 @@ class PantryAccumulator:
         self.mh_bands: Dict[int, List[int]] = defaultdict(list)
         self.dropped: Counter[str] = Counter()
 
-    def try_add(self, row: Optional[Dict[str, Any]]) -> bool:
+    def try_add(
+        self,
+        row: Optional[Dict[str, Any]],
+        *,
+        precomputed_sig: Optional[Tuple[int, ...]] = None,
+    ) -> bool:
         if row is None:
             self.dropped["hygiene_or_license"] += 1
             return False
@@ -310,9 +370,10 @@ class PantryAccumulator:
             return False
 
         src = str(row["source_dataset"])
-        # Cap high-frequency template heads & single-site/repo floods
-        if len(norm_text) >= 80:
-            pk = (src, norm_text[:160])
+        # Cap high-frequency template heads & single-site/repo floods without clipping shared agent harnesses
+        p160 = _prefix160_key_for_row(row, norm_text)
+        if p160 is not None:
+            pk = (src, p160)
             if self.prefix160_counts[pk] >= self.MAX_PREFIX160_PER_SOURCE:
                 self.dropped["prefix160_cap"] += 1
                 return False
@@ -330,7 +391,7 @@ class PantryAccumulator:
                     self.dropped[f"decontam:blocked_repo_in_text:{slug}"] += 1
                     return False
 
-        sig = compute_minhash_sig(dec_payload)
+        sig = precomputed_sig if precomputed_sig is not None else compute_minhash_sig(dec_payload)
         is_code_raw = (row["domain"] == "code" and row["format"] == "raw_text" and row.get("sub_domain") != "peps_ood")
         hit = self.decontam.check_candidate(
             text=dec_payload,
@@ -360,8 +421,8 @@ class PantryAccumulator:
         self.seen_ids.add(rid)
         self.seen_shas.add(sha)
         self.seen_norm_shas.add(norm_sha)
-        if len(norm_text) >= 80:
-            self.prefix160_counts[(src, norm_text[:160])] += 1
+        if p160 is not None:
+            self.prefix160_counts[(src, p160)] += 1
         if lin and lin not in _SHARED_HOST_DOMAINS:
             self.lineage_counts[(src, lin)] += 1
         self.rows.append(row)
@@ -418,26 +479,40 @@ def seed_benchmark_decontam(decontam: DecontamIndex) -> Dict[str, int]:
         ("evalplus/humanevalplus", None, "test", "prompt", True, False),
         ("evalplus/mbppplus", None, "test", "prompt", True, False),
     ]
-    for repo, cfg, sp, col, is_code, required in suites:
-        n = 0
+    def _fetch_suite(spec: Tuple[str, Optional[str], str, str, bool, bool]) -> Tuple[str, bool, bool, List[str], Optional[str]]:
+        repo, cfg, sp, col, is_code, required = spec
         key = f"{repo}:{cfg or sp}"
+        texts: List[str] = []
         try:
             ds = load_dataset(repo, cfg, split=sp, streaming=True)
             for r in ds:
                 val = r.get(col)
                 if val and len(str(val).strip()) >= 20:
-                    decontam.add_benchmark_text(str(val), is_code=is_code)
-                    n += 1
-                    if n >= 15000:
+                    texts.append(str(val))
+                    if len(texts) >= 15000:
                         break
-            if required and n == 0:
-                raise RuntimeError(f"Required benchmark {key} yielded 0 rows")
-            counts[key] = n
+            if required and not texts:
+                return key, is_code, required, [], f"Required benchmark {key} yielded 0 rows"
+            return key, is_code, required, texts, None
         except Exception as e:
-            if required:
-                raise RuntimeError(f"Fail-closed benchmark decontam error on required suite {key}: {e}") from e
+            return key, is_code, required, [], str(e)
+
+    fetched: Dict[str, Tuple[bool, bool, List[str], Optional[str]]] = {}
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for key, is_code, required, texts, err in ex.map(_fetch_suite, suites):
+            fetched[key] = (is_code, required, texts, err)
+    for repo, cfg, sp, col, is_code, required in suites:
+        key = f"{repo}:{cfg or sp}"
+        is_code_f, req_f, texts, err = fetched[key]
+        if err is not None:
+            if req_f:
+                raise RuntimeError(f"Fail-closed benchmark decontam error on required suite {key}: {err}")
             counts[key] = -1
-            print(f"  [decontam-warn] {repo}: {str(e).splitlines()[0][:90]}", flush=True)
+            print(f"  [decontam-warn] {repo}: {err.splitlines()[0][:90]}", flush=True)
+            continue
+        for t in texts:
+            decontam.add_benchmark_text(t, is_code=is_code_f)
+        counts[key] = len(texts)
     return counts
 
 
@@ -1240,47 +1315,67 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
         cc_cap_other = max(20, int(180 * mult))
         n_cc_shards = 1 if scale == "smoke" else (4 if scale == "standard" else 10)
         cc_excluded_cols = ("wikipedia", "wikidata", "stackexchange", "gutenberg", "pubmed", "usgpo", "libretexts", "caselaw")
-        for s_idx in range(1, n_cc_shards + 1):
-            shard_fn = f"common_corpus_1/subset_100_{s_idx}.parquet"
+        shard_fns = [f"common_corpus_1/subset_100_{s_idx}.parquet" for s_idx in range(1, n_cc_shards + 1)]
+        target_cc_langs = tuple(sorted(set(cc_lang_map.values())))
+
+        def _dl_cc(fn: str) -> Tuple[str, Optional[str]]:
             try:
-                local_pq = hf_hub_download("PleIAs/common_corpus", shard_fn, repo_type="dataset")
-            except Exception as e:
-                print(f"  [POOL WARN] common_corpus shard {shard_fn}: {e}", flush=True)
+                return fn, hf_hub_download("PleIAs/common_corpus", fn, repo_type="dataset")
+            except Exception as exc:
+                print(f"  [POOL WARN] common_corpus shard {fn}: {exc}", flush=True)
+                return fn, None
+
+        with ThreadPoolExecutor(max_workers=min(6, len(shard_fns))) as ex:
+            cc_paths = list(ex.map(_dl_cc, shard_fns))
+
+        for s_idx, (shard_fn, local_pq) in enumerate(cc_paths, start=1):
+            if not local_pq:
                 continue
-            tbl = pq.read_table(local_pq, columns=["identifier", "collection", "license", "language", "language_type", "text"])
-            cols_d = tbl.to_pydict()
-            for j in range(len(cols_d["text"])):
-                if cols_d["language_type"][j] != "Written":
-                    continue
-                raw_lic = str(cols_d["license"][j] or "").strip()
-                if raw_lic not in ("Public Domain", "CC0"):
-                    continue
-                col_l = str(cols_d["collection"][j] or "").lower()
-                if any(ex in col_l for ex in cc_excluded_cols):
-                    continue
-                raw_lang = str(cols_d["language"][j] or "").strip().lower()
-                lang = cc_lang_map.get(raw_lang)
-                if not lang:
-                    continue
-                cap = cc_cap_en if lang == "english" else cc_cap_other
-                if cc_per_lang[lang] >= cap:
-                    continue
-                txt = str(cols_d["text"][j] or "")
-                if len(txt) < 500:
-                    continue
-                spdx = "Public-Domain" if raw_lic == "Public Domain" else "CC0-1.0"
-                ident = str(cols_d["identifier"][j] or f"cc:{s_idx}:{j}")
-                src_url = ident if ident.startswith(("http://", "https://")) else None
-                row = _make_row(
-                    split="pool", source_tier="in_family", domain="general_prose",
-                    sub_domain=f"common_corpus_{re.sub(r'[^a-z0-9]+', '_', col_l).strip('_')[:32] or 'written'}",
-                    fmt="raw_text", language=lang, programming_language=None, text=txt, messages=None,
-                    tools_json=None, context_files_json=None, source_dataset="PleIAs/common_corpus",
-                    source_revision=sha, source_url=src_url, license_spdx=spdx,
-                    synthetic_origin="human", lineage_group=f"common_corpus:{hashlib.sha256(ident.encode('utf-8')).hexdigest()[:16]}",
-                )
-                if pool_acc.try_add(row):
-                    cc_per_lang[lang] += 1
+            if all(cc_per_lang[l] >= (cc_cap_en if l == "english" else cc_cap_other) for l in target_cc_langs):
+                break
+            pf = pq.ParquetFile(local_pq)
+            row_offset = 0
+            for batch in pf.iter_batches(
+                batch_size=2048,
+                columns=["identifier", "collection", "license", "language", "language_type", "text"],
+            ):
+                if all(cc_per_lang[l] >= (cc_cap_en if l == "english" else cc_cap_other) for l in target_cc_langs):
+                    break
+                cols_d = batch.to_pydict()
+                n_b = len(cols_d["text"])
+                for j in range(n_b):
+                    if cols_d["language_type"][j] != "Written":
+                        continue
+                    raw_lic = str(cols_d["license"][j] or "").strip()
+                    if raw_lic not in ("Public Domain", "CC0"):
+                        continue
+                    col_l = str(cols_d["collection"][j] or "").lower()
+                    if any(ex_c in col_l for ex_c in cc_excluded_cols):
+                        continue
+                    raw_lang = str(cols_d["language"][j] or "").strip().lower()
+                    lang = cc_lang_map.get(raw_lang)
+                    if not lang:
+                        continue
+                    cap = cc_cap_en if lang == "english" else cc_cap_other
+                    if cc_per_lang[lang] >= cap:
+                        continue
+                    txt = str(cols_d["text"][j] or "")
+                    if len(txt) < 500:
+                        continue
+                    spdx = "Public-Domain" if raw_lic == "Public Domain" else "CC0-1.0"
+                    ident = str(cols_d["identifier"][j] or f"cc:{s_idx}:{row_offset + j}")
+                    src_url = ident if ident.startswith(("http://", "https://")) else None
+                    row = _make_row(
+                        split="pool", source_tier="in_family", domain="general_prose",
+                        sub_domain=f"common_corpus_{re.sub(r'[^a-z0-9]+', '_', col_l).strip('_')[:32] or 'written'}",
+                        fmt="raw_text", language=lang, programming_language=None, text=txt, messages=None,
+                        tools_json=None, context_files_json=None, source_dataset="PleIAs/common_corpus",
+                        source_revision=sha, source_url=src_url, license_spdx=spdx,
+                        synthetic_origin="human", lineage_group=f"common_corpus:{hashlib.sha256(ident.encode('utf-8')).hexdigest()[:16]}",
+                    )
+                    if pool_acc.try_add(row):
+                        cc_per_lang[lang] += 1
+                row_offset += n_b
         print(f"  [POOL] PleIAs/common_corpus (PD/CC0 multilingual): {dict(cc_per_lang)}", flush=True)
     except Exception as e:
         print(f"  [POOL WARN] PleIAs/common_corpus: {e}", flush=True)
@@ -1779,12 +1874,176 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
     return manifest
 
 
+def _load_existing_pantry_bundle(src_dir: Path) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Load all existing verified pool Parquet + eval JSONL rows from a completed pantry directory."""
+    import pyarrow.parquet as pq  # type: ignore
+
+    eval_rows: List[Dict[str, Any]] = []
+    for ef in sorted(src_dir.glob("eval_*.jsonl")):
+        with ef.open("r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line:
+                    eval_rows.append(json.loads(line))
+    pool_rows: List[Dict[str, Any]] = []
+    for pf in sorted((src_dir / "pool").rglob("*.parquet")):
+        tbl = pq.read_table(pf)
+        for rec in tbl.to_pylist():
+            if isinstance(rec.get("messages"), str):
+                try:
+                    rec["messages"] = json.loads(rec["messages"])
+                except Exception:
+                    pass
+            pool_rows.append(rec)
+    return pool_rows, eval_rows
+
+
+def _stream_nemotron_terminal_candidates(api: HfApi, shas: Dict[str, str], mult: float) -> List[Dict[str, Any]]:
+    """Freshly stream `nvidia/Nemotron-Terminal-Corpus` (skill_based_mixed) with fixed harness-safe handling."""
+    repo = "nvidia/Nemotron-Terminal-Corpus"
+    sha = _repo_sha(api, repo, shas)
+    n_lim = max(30, int(450 * mult))
+    ds = load_dataset(repo, "skill_based_mixed", split="train", streaming=True)
+    out: List[Dict[str, Any]] = []
+    for i, r in enumerate(ds):
+        if len(out) >= int(n_lim * 1.4) or i >= n_lim * 8:
+            break
+        if _is_forbidden_generator(r.get("model") or r.get("generator")):
+            continue
+        raw_lic = r.get("license")
+        lic = normalize_spdx(raw_lic) if raw_lic else "CC-BY-4.0"
+        if not lic:
+            continue
+        raw_m = r.get("messages") or r.get("conversations")
+        msgs = _norm_messages_list(raw_m)
+        if not msgs or msgs[-1]["role"] != "assistant":
+            continue
+        fmt = "multiturn" if count_logical_turns(msgs) >= 4 else "chat"
+        blob = " ".join(str(m.get("content") or "")[:500] for m in msgs[:3]).lower()
+        pl = "shell"
+        for cand_pl, toks in [
+            ("rust", ("cargo ", ".rs", "rustc")),
+            ("java", ("maven", "gradle", ".java")),
+            ("go", ("go test", ".go", "golang")),
+            ("typescript", (".tsx", ".ts", "tsconfig")),
+            ("cpp", (".cpp", ".cc", ".hpp", "c++", "std::", "cmake", "g++")),
+        ]:
+            if any(t in blob for t in toks):
+                pl = cand_pl
+                break
+        repo_hint = r.get("repo") or r.get("repository")
+        src_url = f"https://github.com/{repo_hint}" if repo_hint else None
+        lg = str(repo_hint) if repo_hint else f"terminal_ops:{r.get('uuid') or r.get('run_id') or i}"
+        row = _make_row(
+            split="pool", source_tier="in_family", domain="code", sub_domain="terminal_ops",
+            fmt=fmt, language="english", programming_language=pl, text=None, messages=msgs,
+            tools_json=None, context_files_json=None, source_dataset=repo,
+            source_revision=sha, source_url=src_url, license_spdx=lic,
+            synthetic_origin=str(r.get("model") or r.get("generator") or "deepseek"), lineage_group=lg,
+        )
+        if row is not None:
+            out.append(row)
+    return out
+
+
+def patch_v12_pantry_sources(
+    src_dir: Path,
+    out_dir: Path,
+    *,
+    scale: str = "large",
+    refresh: Sequence[str] = ("nvidia/Nemotron-Terminal-Corpus",),
+    workers: int = 12,
+) -> Dict[str, Any]:
+    """Resume/patch a completed pantry without reprocessing healthy upstreams, using parallel MinHash across CPU cores."""
+    t0 = time.perf_counter()
+    assert_roster_disjointness()
+    mult = {"smoke": 0.12, "standard": 1.0, "large": 7.0}[scale]
+    refresh_set = {s.strip() for s in refresh if s.strip()}
+
+    print(f"=== [PATCH 1/4] Loading existing verified rows from {src_dir} (workers={workers}) ===", flush=True)
+    pool_existing, eval_existing = _load_existing_pantry_bundle(src_dir)
+    kept_pool = [r for r in pool_existing if str(r.get("source_dataset")) not in refresh_set]
+    print(f"  Loaded eval={len(eval_existing)}, kept_pool={len(kept_pool)} (dropped {len(pool_existing) - len(kept_pool)} for refresh={sorted(refresh_set)})", flush=True)
+
+    decontam = DecontamIndex()
+    print("=== [PATCH 2/4] Seeding benchmark decontam_index in parallel (8 threads) ===", flush=True)
+    bench_counts = seed_benchmark_decontam(decontam)
+    print(f"  Benchmark hashes seeded: {bench_counts}", flush=True)
+
+    print(f"=== [PATCH 3/4] Parallel MinHash ({workers} workers) + fresh ingestion for {sorted(refresh_set)} ===", flush=True)
+    eval_sigs = compute_sigs_parallel(eval_existing, workers=workers)
+    eval_acc = PantryAccumulator(decontam, is_eval=True)
+    for row, sig in zip(eval_existing, eval_sigs):
+        eval_acc.try_add(row, precomputed_sig=sig)
+    eval_acc.register_all_into_decontam()
+    print(f"  Re-verified eval rows: {len(eval_acc.rows)} (registered into decontam_index)", flush=True)
+
+    fresh_rows: List[Dict[str, Any]] = []
+    api = HfApi()
+    shas: Dict[str, str] = {}
+    if "nvidia/Nemotron-Terminal-Corpus" in refresh_set:
+        t_rows = _stream_nemotron_terminal_candidates(api, shas, mult)
+        print(f"  Freshly streamed nvidia/Nemotron-Terminal-Corpus candidates: {len(t_rows)}", flush=True)
+        fresh_rows.extend(t_rows)
+
+    all_pool_cands = kept_pool + fresh_rows
+    pool_sigs = compute_sigs_parallel(all_pool_cands, workers=workers)
+    pool_acc = PantryAccumulator(decontam, is_eval=False)
+    n_term_lim = max(30, int(450 * mult))
+    n_term_added = 0
+    for row, sig in zip(all_pool_cands, pool_sigs):
+        if str(row.get("source_dataset")) == "nvidia/Nemotron-Terminal-Corpus":
+            if n_term_added >= n_term_lim:
+                continue
+            if pool_acc.try_add(row, precomputed_sig=sig):
+                n_term_added += 1
+        else:
+            pool_acc.try_add(row, precomputed_sig=sig)
+    print(f"  Final verified pool={len(pool_acc.rows)} (Nemotron-Terminal-Corpus=+{n_term_added}), dropped={dict(pool_acc.dropped)}", flush=True)
+
+    print(f"=== [PATCH 4/4] Packaging clean pantry -> {out_dir} ===", flush=True)
+    pool_acc.clear_lsh_index()
+    eval_acc.clear_lsh_index()
+    manifest = write_pantry_bundle(
+        out_dir,
+        pool_acc.rows,
+        eval_acc.rows,
+        decontam,
+        default_calib_tokens="4M" if scale in ("standard", "large") else "500K",
+        on_shortfall="cap_and_redistribute",
+        extra_manifest={
+            "scale": scale,
+            "build_s": round(time.perf_counter() - t0, 1),
+            "patched_from": str(src_dir),
+            "refreshed_sources": sorted(refresh_set),
+            "pool_dropped_counts": dict(pool_acc.dropped),
+            "eval_dropped_counts": dict(eval_acc.dropped),
+        },
+        pool_sigs=pool_acc.sigs,
+        eval_sigs=eval_acc.sigs,
+    )
+    print(
+        f"=== PATCH COMPLETE in {manifest['build_s']}s: pool={manifest['pool_rows']} rows "
+        f"({manifest['pool_est_tokens']:,} tok), eval={manifest['eval_rows']} rows, "
+        f"shards={len(manifest['shards'])} -> {out_dir} ===",
+        flush=True,
+    )
+    return manifest
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Live HF multi-source pantry builder for EidoCal-PTQ v1.2.0")
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--scale", choices=["smoke", "standard", "large"], default="standard")
+    ap.add_argument("--workers", type=int, default=min(12, os.cpu_count() or 4))
+    ap.add_argument("--patch-from-dir", type=Path, default=None, help="Reuse verified rows from an existing pantry dir and only refresh broken sources")
+    ap.add_argument("--refresh", default="nvidia/Nemotron-Terminal-Corpus", help="Comma-separated source_dataset names to refresh when --patch-from-dir is set")
     args = ap.parse_args(argv)
-    build_live_v12_pantry(args.out_dir, scale=args.scale)
+    if args.patch_from_dir is not None:
+        refresh_list = [x.strip() for x in args.refresh.split(",") if x.strip()]
+        patch_v12_pantry_sources(args.patch_from_dir, args.out_dir, scale=args.scale, refresh=refresh_list, workers=args.workers)
+    else:
+        build_live_v12_pantry(args.out_dir, scale=args.scale)
     return 0
 
 

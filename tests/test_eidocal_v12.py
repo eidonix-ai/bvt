@@ -633,6 +633,54 @@ def test_clean_room_qa_hardening_regressions() -> None:
     assert "Secret scratchpad" in canon and "Final answer" in canon
 
 
+def test_prefix160_harness_safe_and_parallel_sigs() -> None:
+    from eidocal_v12.ingest_hf_pantry import PantryAccumulator, _prefix160_key_for_row, compute_sigs_parallel
+
+    # Shared 200-char terminal harness preamble across 12 distinct tasks must NOT trip prefix160_cap!
+    harness = (
+        "You are an autonomous Linux terminal engineering agent. You have access to a sandboxed bash shell "
+        "in /workspace. Inspect files carefully, execute tests, and fix the issue cleanly. Task description:\n"
+    )
+    acc = PantryAccumulator(DecontamIndex())
+    term_rows = []
+    for i in range(12):
+        row = _make_sample_row(
+            domain="code", fmt="multiturn", lang="english", plang="shell", est_tokens=300,
+            messages=[
+                {"role": "user", "content": f"{harness}Fix unique daemon bug #{i} in service_{i}.conf by updating port {8000+i}."},
+                {"role": "assistant", "content": f"Checked /etc/service_{i}.conf and patched listen_port={8000+i}; verified systemctl status service_{i} active."},
+                {"role": "user", "content": f"Now confirm healthcheck endpoint on port {8000+i}."},
+                {"role": "assistant", "content": f"Ran curl -sf http://127.0.0.1:{8000+i}/healthz and received HTTP 200 OK for daemon {i}."},
+            ],
+            source_dataset="nvidia/Nemotron-Terminal-Corpus",
+            lineage_group=f"term:{i}",
+        )
+        term_rows.append(row)
+    sigs = compute_sigs_parallel(term_rows, workers=2)
+    assert len(sigs) == 12
+    added = sum(1 for r, s in zip(term_rows, sigs) if acc.try_add(r, precomputed_sig=s))
+    assert added == 12, f"Expected all 12 terminal tasks accepted, got {added} (dropped={dict(acc.dropped)})"
+
+    # Meanwhile, repeated raw_text boilerplate heads (>=160 chars identical) MUST still be capped at MAX_PREFIX160_PER_SOURCE (6)!
+    bp_head = (
+        "Copyright 2026 Generic Automated Directory Export Tool. All records below were dumped automatically "
+        "from mirror archive node alpha-7 with standard boilerplate header metadata block version 1.0: "
+    )
+    acc_raw = PantryAccumulator(DecontamIndex())
+    raw_added = 0
+    for i in range(10):
+        r = _make_sample_row(
+            domain="general_prose", fmt="raw_text", lang="english", plang=None, est_tokens=300,
+            text=f"{bp_head}Record {i}: unique mountain valley expedition chronicle number {i*97} covering glacier geology and alpine flora.",
+            source_dataset="common-pile/pressbooks_filtered",
+            lineage_group=f"bp:{i}",
+        )
+        if acc_raw.try_add(r):
+            raw_added += 1
+    assert raw_added == PantryAccumulator.MAX_PREFIX160_PER_SOURCE, (raw_added, dict(acc_raw.dropped))
+    assert acc_raw.dropped["prefix160_cap"] == 4
+
+
 if __name__ == "__main__":
     for fn in [
         test_default_recipe_exact_arithmetic,
@@ -646,7 +694,8 @@ if __name__ == "__main__":
         test_audit_regressions_c1_through_m2,
         test_thinking_adapter_and_clean_start_stop_tokens,
         test_clean_room_qa_hardening_regressions,
+        test_prefix160_harness_safe_and_parallel_sigs,
     ]:
         fn()
         print(f"PASS: {fn.__name__}")
-    print("ALL EIDOCAL v1.2.0 UNIT TESTS PASSED (11/11)")
+    print("ALL EIDOCAL v1.2.0 UNIT TESTS PASSED (12/12)")
