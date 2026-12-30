@@ -1,0 +1,28 @@
+{
+  "schema": "muse_glimmer.bit_exact_identity_proof.v1",
+  "timestamp_utc": "2026-12-30T15:42:40Z",
+  "arm_label": "meta_qad_nvfp4_64k",
+  "n_items": 1,
+  "n_exact_raw_output_match": 0,
+  "n_exact_token_count_match": 0,
+  "all_100pct_bit_exact": false,
+  "items": [
+    {
+      "id": "aime25_18",
+      "benchmark": "aime2425",
+      "exact_raw_output_match": false,
+      "exact_token_count_match": false,
+      "raw_output_sha256_16k": "cfe81e87ad77f4d10c8882d4e189ca1b65fe98022ba37d167e6558838b0d160c",
+      "raw_output_sha256_64k": "0c4eb19bfd3d25cd019083498abecd91395f2eb04bf12938ef8c5b2fa564df66",
+      "first_diff_char": 493,
+      "total_gen_tokens_16k": 1042,
+      "total_gen_tokens_64k": 1505,
+      "extracted_16k": 106,
+      "extracted_64k": 106,
+      "correct_16k": true,
+      "correct_64k": true,
+      "finish_reason_16k": "stop",
+      "finish_reason_64k": "stop"
+    }
+  ]
+}

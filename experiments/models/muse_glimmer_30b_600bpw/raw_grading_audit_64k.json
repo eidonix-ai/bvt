@@ -1,0 +1,666 @@
+{
+  "schema": "bvt.reasoning_64k.grading_and_paired_audit.v1",
+  "timestamp_utc": "2026-12-30T18:22:14Z",
+  "arm_label": "bvt_v4_hyb_e4m3_600bpw_hw",
+  "canonical_grader_sha256": "8ef59a6468cda9b964c673bcdc49ae91b80c30da6a1140bb83c778436b7e5388",
+  "uniform_symbolic_v1_script_sha256": "90f5f65c0006cbb82450be915cf0b5966da36cb5c9153a677cdf3c84255f8510",
+  "sympy_version": "1.14.0",
+  "source_raw_jsonl_sha256": {
+    "aime2425": "d49310c93855344f895ca8e357b1a3c9d056b8d48d75dd813fe8dbb5202a4fe8",
+    "gpqa_diamond": "d1a9e79f6060f00c7beddebee624b730011265240913681dd188fbbe18a10144",
+    "math500": "28362230781fe5f981d39cdfacb8dda00a25cc32f31e92e4c04a8ab95c2c7576"
+  },
+  "math500_dual_grading": {
+    "canonical_8ef59a64": {
+      "correct": 476,
+      "total": 500,
+      "acc_pct": 95.2,
+      "wilson_ci95_pct": [
+        92.96,
+        96.75
+      ]
+    },
+    "uniform_symbolic_v1": {
+      "correct": 497,
+      "total": 500,
+      "acc_pct": 99.4,
+      "wilson_ci95_pct": [
+        98.25,
+        99.8
+      ],
+      "flips_from_8ef59a64": [
+        21,
+        0
+      ],
+      "flips_by_rule": {
+        "base_subscript_strip": 5,
+        "equation_sympy_equiv": 1,
+        "general_frac_canon": 3,
+        "inequality_interval_equiv": 1,
+        "matrix_elementwise_sympy": 3,
+        "pm_and_set_equiv": 2,
+        "trailing_unit_strip": 4,
+        "var_prefix_strip": 2
+      },
+      "by_subset": {
+        "Algebra": {
+          "correct": 124,
+          "total": 124,
+          "acc_pct": 100.0,
+          "ci95_pct": [
+            97.0,
+            100.0
+          ]
+        },
+        "Counting & Probability": {
+          "correct": 37,
+          "total": 38,
+          "acc_pct": 97.37,
+          "ci95_pct": [
+            86.51,
+            99.53
+          ]
+        },
+        "Geometry": {
+          "correct": 41,
+          "total": 41,
+          "acc_pct": 100.0,
+          "ci95_pct": [
+            91.43,
+            100.0
+          ]
+        },
+        "Intermediate Algebra": {
+          "correct": 96,
+          "total": 97,
+          "acc_pct": 98.97,
+          "ci95_pct": [
+            94.39,
+            99.82
+          ]
+        },
+        "Number Theory": {
+          "correct": 62,
+          "total": 62,
+          "acc_pct": 100.0,
+          "ci95_pct": [
+            94.17,
+            100.0
+          ]
+        },
+        "Prealgebra": {
+          "correct": 82,
+          "total": 82,
+          "acc_pct": 100.0,
+          "ci95_pct": [
+            95.52,
+            100.0
+          ]
+        },
+        "Precalculus": {
+          "correct": 55,
+          "total": 56,
+          "acc_pct": 98.21,
+          "ci95_pct": [
+            90.55,
+            99.68
+          ]
+        }
+      },
+      "flips": [
+        {
+          "id": "math500_023",
+          "subset": "Algebra",
+          "pred": "5",
+          "gold": "x=5",
+          "rule": "var_prefix_strip"
+        },
+        {
+          "id": "math500_030",
+          "subset": "Number Theory",
+          "pred": "52",
+          "gold": "52_8",
+          "rule": "base_subscript_strip"
+        },
+        {
+          "id": "math500_070",
+          "subset": "Number Theory",
+          "pred": "40",
+          "gold": "40_9",
+          "rule": "base_subscript_strip"
+        },
+        {
+          "id": "math500_071",
+          "subset": "Number Theory",
+          "pred": "2516",
+          "gold": "2516_8",
+          "rule": "base_subscript_strip"
+        },
+        {
+          "id": "math500_096",
+          "subset": "Intermediate Algebra",
+          "pred": "1-\\sqrt{19},1+\\sqrt{19}",
+          "gold": "1 \\pm \\sqrt{19}",
+          "rule": "pm_and_set_equiv"
+        },
+        {
+          "id": "math500_099",
+          "subset": "Precalculus",
+          "pred": "\\begin{pmatrix} -\\frac{1}{3} \\\\ \\frac{2}{3} \\\\ \\frac{5}{3} \\end{pmatrix}",
+          "gold": "\\begin{pmatrix} -1/3 \\\\ 2/3 \\\\ 5/3 \\end{pmatrix}",
+          "rule": "matrix_elementwise_sympy"
+        },
+        {
+          "id": "math500_103",
+          "subset": "Intermediate Algebra",
+          "pred": "3<\\lambda\\le 4",
+          "gold": "(3,4]",
+          "rule": "inequality_interval_equiv"
+        },
+        {
+          "id": "math500_127",
+          "subset": "Number Theory",
+          "pred": "4210_5",
+          "gold": "4210_{5}",
+          "rule": "base_subscript_strip"
+        },
+        {
+          "id": "math500_166",
+          "subset": "Prealgebra",
+          "pred": "\\frac{270}{7}",
+          "gold": "\\frac{270}7\\text{ degrees}",
+          "rule": "trailing_unit_strip"
+        },
+        {
+          "id": "math500_235",
+          "subset": "Prealgebra",
+          "pred": "\\frac{5}{9}",
+          "gold": "\\frac 59",
+          "rule": "general_frac_canon"
+        },
+        {
+          "id": "math500_257",
+          "subset": "Geometry",
+          "pred": "864",
+          "gold": "864 \\mbox{ inches}^2",
+          "rule": "trailing_unit_strip"
+        },
+        {
+          "id": "math500_301",
+          "subset": "Prealgebra",
+          "pred": "5.4",
+          "gold": "5.4 \\text{ cents}",
+          "rule": "trailing_unit_strip"
+        },
+        {
+          "id": "math500_305",
+          "subset": "Algebra",
+          "pred": "\\frac{9}{19}",
+          "gold": "\\frac9{19}",
+          "rule": "general_frac_canon"
+        },
+        {
+          "id": "math500_338",
+          "subset": "Number Theory",
+          "pred": "4343",
+          "gold": "4343_6",
+          "rule": "base_subscript_strip"
+        },
+        {
+          "id": "math500_383",
+          "subset": "Algebra",
+          "pred": "[-2,7]",
+          "gold": "x \\in [-2,7]",
+          "rule": "var_prefix_strip"
+        },
+        {
+          "id": "math500_393",
+          "subset": "Algebra",
+          "pred": "\\frac{3}{4}",
+          "gold": "\\frac 34",
+          "rule": "general_frac_canon"
+        },
+        {
+          "id": "math500_408",
+          "subset": "Precalculus",
+          "pred": "\\begin{pmatrix} \\frac{1}{5} \\\\ -\\frac{18}{5} \\end{pmatrix}",
+          "gold": "\\begin{pmatrix} 1/5 \\\\ -18/5 \\end{pmatrix}",
+          "rule": "matrix_elementwise_sympy"
+        },
+        {
+          "id": "math500_420",
+          "subset": "Precalculus",
+          "pred": "\\begin{pmatrix} \\frac{16}{49} \\\\ \\frac{48}{49} \\\\ \\frac{24}{49} \\end{pmatrix}",
+          "gold": "\\begin{pmatrix} 16/49 \\\\ 48/49 \\\\ 24/49 \\end{pmatrix}",
+          "rule": "matrix_elementwise_sympy"
+        },
+        {
+          "id": "math500_422",
+          "subset": "Intermediate Algebra",
+          "pred": "\\{-2, 1-\\sqrt{5}, 1+\\sqrt{5}\\}",
+          "gold": "\\{1\\pm\\sqrt{5},-2\\}",
+          "rule": "pm_and_set_equiv"
+        },
+        {
+          "id": "math500_467",
+          "subset": "Prealgebra",
+          "pred": "15",
+          "gold": "15\\mbox{ cm}^2",
+          "rule": "trailing_unit_strip"
+        },
+        {
+          "id": "math500_492",
+          "subset": "Precalculus",
+          "pred": "y = -2x + 0",
+          "gold": "y = -2x",
+          "rule": "equation_sympy_equiv"
+        }
+      ],
+      "remaining_misses": [
+        {
+          "id": "math500_168",
+          "subset": "Counting & Probability",
+          "pred": "",
+          "gold": "19",
+          "truncated": true,
+          "loop_detected": true,
+          "total_gen_tokens": 65536
+        },
+        {
+          "id": "math500_193",
+          "subset": "Intermediate Algebra",
+          "pred": "3",
+          "gold": "4",
+          "truncated": false,
+          "loop_detected": false,
+          "total_gen_tokens": 7654
+        },
+        {
+          "id": "math500_284",
+          "subset": "Precalculus",
+          "pred": "-3-2\\sqrt{2}, -3+2\\sqrt{2}, 3-2\\sqrt{2}, 3+2\\sqrt{2}",
+          "gold": "3 \\pm 2 \\sqrt{2}",
+          "truncated": false,
+          "loop_detected": false,
+          "total_gen_tokens": 2303
+        }
+      ]
+    }
+  },
+  "uniform_64k_arm_leaderboard": {
+    "bvt_v4_hyb_e4m3_600bpw_hw": {
+      "label": "BVT v4 HYB-E4M3 6.00bpw (Vernier, 0 QAD)",
+      "bpw": 6.002048,
+      "aime2425": {
+        "correct": 59,
+        "total": 60,
+        "acc_pct": 98.33
+      },
+      "gpqa_diamond": {
+        "correct": 179,
+        "total": 198,
+        "acc_pct": 90.4
+      },
+      "pooled_258": {
+        "correct": 238,
+        "total": 258,
+        "acc_pct": 92.25
+      },
+      "math500_8ef59a64": {
+        "correct": 476,
+        "total": 500,
+        "acc_pct": 95.2
+      },
+      "math500_uniform_v1": {
+        "correct": 497,
+        "total": 500,
+        "acc_pct": 99.4
+      },
+      "pooled_758_8ef59a64": {
+        "correct": 714,
+        "total": 758,
+        "acc_pct": 94.2
+      },
+      "pooled_758_uniform_v1": {
+        "correct": 735,
+        "total": 758,
+        "acc_pct": 96.97
+      }
+    },
+    "bf16": {
+      "label": "BF16 (16.0 bpw)",
+      "bpw": 16.0,
+      "aime2425": {
+        "correct": 59,
+        "total": 60,
+        "acc_pct": 98.33
+      },
+      "gpqa_diamond": {
+        "correct": 178,
+        "total": 198,
+        "acc_pct": 89.9
+      },
+      "pooled_258": {
+        "correct": 237,
+        "total": 258,
+        "acc_pct": 91.86
+      },
+      "math500_8ef59a64": {
+        "correct": 478,
+        "total": 500,
+        "acc_pct": 95.6
+      },
+      "math500_uniform_v1": {
+        "correct": 497,
+        "total": 500,
+        "acc_pct": 99.4
+      },
+      "pooled_758_8ef59a64": {
+        "correct": 715,
+        "total": 758,
+        "acc_pct": 94.33
+      },
+      "pooled_758_uniform_v1": {
+        "correct": 734,
+        "total": 758,
+        "acc_pct": 96.83
+      }
+    },
+    "hw_mxfp8": {
+      "label": "HW b12x MXFP8 (8.25 bpw)",
+      "bpw": 8.25,
+      "aime2425": {
+        "correct": 58,
+        "total": 60,
+        "acc_pct": 96.67
+      },
+      "gpqa_diamond": {
+        "correct": 177,
+        "total": 198,
+        "acc_pct": 89.39
+      },
+      "pooled_258": {
+        "correct": 235,
+        "total": 258,
+        "acc_pct": 91.09
+      },
+      "math500_8ef59a64": {
+        "correct": 481,
+        "total": 500,
+        "acc_pct": 96.2
+      },
+      "math500_uniform_v1": {
+        "correct": 499,
+        "total": 500,
+        "acc_pct": 99.8
+      },
+      "pooled_758_8ef59a64": {
+        "correct": 716,
+        "total": 758,
+        "acc_pct": 94.46
+      },
+      "pooled_758_uniform_v1": {
+        "correct": 734,
+        "total": 758,
+        "acc_pct": 96.83
+      }
+    },
+    "meta_qad_nvfp4": {
+      "label": "Meta QAD NVFP4 (4.50 bpw)",
+      "bpw": 4.5,
+      "aime2425": {
+        "correct": 58,
+        "total": 60,
+        "acc_pct": 96.67
+      },
+      "gpqa_diamond": {
+        "correct": 174,
+        "total": 198,
+        "acc_pct": 87.88
+      },
+      "pooled_258": {
+        "correct": 232,
+        "total": 258,
+        "acc_pct": 89.92
+      },
+      "math500_8ef59a64": {
+        "correct": 479,
+        "total": 500,
+        "acc_pct": 95.8
+      },
+      "math500_uniform_v1": {
+        "correct": 498,
+        "total": 500,
+        "acc_pct": 99.6
+      },
+      "pooled_758_8ef59a64": {
+        "correct": 711,
+        "total": 758,
+        "acc_pct": 93.8
+      },
+      "pooled_758_uniform_v1": {
+        "correct": 730,
+        "total": 758,
+        "acc_pct": 96.31
+      }
+    }
+  },
+  "paired_mcnemar_vs_64k_comparison_arms": {
+    "bf16": {
+      "aime2425": {
+        "n": 60,
+        "delta_correct": 0,
+        "delta_pp": 0.0,
+        "both_ok": 59,
+        "bvt600_only": 0,
+        "baseline_only": 0,
+        "both_wrong": 1,
+        "exact_mcnemar_p": 1.0
+      },
+      "gpqa_diamond": {
+        "n": 198,
+        "delta_correct": 1,
+        "delta_pp": 0.505,
+        "both_ok": 173,
+        "bvt600_only": 6,
+        "baseline_only": 5,
+        "both_wrong": 14,
+        "exact_mcnemar_p": 1.0
+      },
+      "pooled_258": {
+        "n": 258,
+        "delta_correct": 1,
+        "delta_pp": 0.388,
+        "both_ok": 232,
+        "bvt600_only": 6,
+        "baseline_only": 5,
+        "both_wrong": 15,
+        "exact_mcnemar_p": 1.0
+      },
+      "math500_8ef59a64": {
+        "n": 500,
+        "delta_correct": -2,
+        "delta_pp": -0.4,
+        "both_ok": 474,
+        "bvt600_only": 2,
+        "baseline_only": 4,
+        "both_wrong": 20,
+        "exact_mcnemar_p": 0.6875
+      },
+      "math500_uniform_v1": {
+        "n": 500,
+        "delta_correct": 0,
+        "delta_pp": 0.0,
+        "both_ok": 495,
+        "bvt600_only": 2,
+        "baseline_only": 2,
+        "both_wrong": 1,
+        "exact_mcnemar_p": 1.0
+      },
+      "pooled_758_8ef59a64": {
+        "n": 758,
+        "delta_correct": -1,
+        "delta_pp": -0.132,
+        "both_ok": 706,
+        "bvt600_only": 8,
+        "baseline_only": 9,
+        "both_wrong": 35,
+        "exact_mcnemar_p": 1.0
+      },
+      "pooled_758_uniform_v1": {
+        "n": 758,
+        "delta_correct": 1,
+        "delta_pp": 0.132,
+        "both_ok": 727,
+        "bvt600_only": 8,
+        "baseline_only": 7,
+        "both_wrong": 16,
+        "exact_mcnemar_p": 1.0
+      }
+    },
+    "hw_mxfp8": {
+      "aime2425": {
+        "n": 60,
+        "delta_correct": 1,
+        "delta_pp": 1.667,
+        "both_ok": 58,
+        "bvt600_only": 1,
+        "baseline_only": 0,
+        "both_wrong": 1,
+        "exact_mcnemar_p": 1.0
+      },
+      "gpqa_diamond": {
+        "n": 198,
+        "delta_correct": 2,
+        "delta_pp": 1.01,
+        "both_ok": 174,
+        "bvt600_only": 5,
+        "baseline_only": 3,
+        "both_wrong": 16,
+        "exact_mcnemar_p": 0.7266
+      },
+      "pooled_258": {
+        "n": 258,
+        "delta_correct": 3,
+        "delta_pp": 1.163,
+        "both_ok": 232,
+        "bvt600_only": 6,
+        "baseline_only": 3,
+        "both_wrong": 17,
+        "exact_mcnemar_p": 0.5078
+      },
+      "math500_8ef59a64": {
+        "n": 500,
+        "delta_correct": -5,
+        "delta_pp": -1.0,
+        "both_ok": 476,
+        "bvt600_only": 0,
+        "baseline_only": 5,
+        "both_wrong": 19,
+        "exact_mcnemar_p": 0.0625
+      },
+      "math500_uniform_v1": {
+        "n": 500,
+        "delta_correct": -2,
+        "delta_pp": -0.4,
+        "both_ok": 497,
+        "bvt600_only": 0,
+        "baseline_only": 2,
+        "both_wrong": 1,
+        "exact_mcnemar_p": 0.5
+      },
+      "pooled_758_8ef59a64": {
+        "n": 758,
+        "delta_correct": -2,
+        "delta_pp": -0.264,
+        "both_ok": 708,
+        "bvt600_only": 6,
+        "baseline_only": 8,
+        "both_wrong": 36,
+        "exact_mcnemar_p": 0.7905
+      },
+      "pooled_758_uniform_v1": {
+        "n": 758,
+        "delta_correct": 1,
+        "delta_pp": 0.132,
+        "both_ok": 729,
+        "bvt600_only": 6,
+        "baseline_only": 5,
+        "both_wrong": 18,
+        "exact_mcnemar_p": 1.0
+      }
+    },
+    "meta_qad_nvfp4": {
+      "aime2425": {
+        "n": 60,
+        "delta_correct": 1,
+        "delta_pp": 1.667,
+        "both_ok": 58,
+        "bvt600_only": 1,
+        "baseline_only": 0,
+        "both_wrong": 1,
+        "exact_mcnemar_p": 1.0
+      },
+      "gpqa_diamond": {
+        "n": 198,
+        "delta_correct": 5,
+        "delta_pp": 2.525,
+        "both_ok": 172,
+        "bvt600_only": 7,
+        "baseline_only": 2,
+        "both_wrong": 17,
+        "exact_mcnemar_p": 0.1797
+      },
+      "pooled_258": {
+        "n": 258,
+        "delta_correct": 6,
+        "delta_pp": 2.326,
+        "both_ok": 230,
+        "bvt600_only": 8,
+        "baseline_only": 2,
+        "both_wrong": 18,
+        "exact_mcnemar_p": 0.1094
+      },
+      "math500_8ef59a64": {
+        "n": 500,
+        "delta_correct": -3,
+        "delta_pp": -0.6,
+        "both_ok": 475,
+        "bvt600_only": 1,
+        "baseline_only": 4,
+        "both_wrong": 20,
+        "exact_mcnemar_p": 0.375
+      },
+      "math500_uniform_v1": {
+        "n": 500,
+        "delta_correct": -1,
+        "delta_pp": -0.2,
+        "both_ok": 496,
+        "bvt600_only": 1,
+        "baseline_only": 2,
+        "both_wrong": 1,
+        "exact_mcnemar_p": 1.0
+      },
+      "pooled_758_8ef59a64": {
+        "n": 758,
+        "delta_correct": 3,
+        "delta_pp": 0.396,
+        "both_ok": 705,
+        "bvt600_only": 9,
+        "baseline_only": 6,
+        "both_wrong": 38,
+        "exact_mcnemar_p": 0.6072
+      },
+      "pooled_758_uniform_v1": {
+        "n": 758,
+        "delta_correct": 5,
+        "delta_pp": 0.66,
+        "both_ok": 726,
+        "bvt600_only": 9,
+        "baseline_only": 4,
+        "both_wrong": 19,
+        "exact_mcnemar_p": 0.2668
+      }
+    }
+  }
+}

@@ -1,0 +1,173 @@
+{
+  "schema": "muse_glimmer.reasoning_eval_64k_merged.v1",
+  "timestamp_utc": "2026-12-30T12:00:25Z",
+  "arm": "mxfp8",
+  "arm_label": "hw_mxfp8_64k",
+  "model_dir": "<local_model_archive>/Muse-Glimmer-1.5-30B",
+  "hw_act_h128_e4m3": false,
+  "benchmark": "math500",
+  "input_jsonl": "<local_workdir>",
+  "input_sha256": "3497066c7fbc8d10ba11337d80290c390680e5b6493d8bd724926ff55791fcf5",
+  "max_new_tokens": 65536,
+  "temperature": 0.0,
+  "reasoning_effort": "xhigh",
+  "batch_size": 32,
+  "n_16k_reused": 499,
+  "n_64k_circleback": 1,
+  "full_64k_run": false,
+  "n_total": 500,
+  "correct": 481,
+  "acc_pct": 96.2,
+  "wilson_ci95_pct": [
+    94.14,
+    97.55
+  ],
+  "parse_fail_count": 0,
+  "parse_fail_rate_pct": 0.0,
+  "truncated_count": 0,
+  "truncation_rate_pct": 0.0,
+  "loop_detected_count": 0,
+  "hit_to_user_count": 500,
+  "parse_sources": {
+    "final_boxed": 500
+  },
+  "total_gen_tokens": {
+    "mean": 1189.6,
+    "median": 662.0,
+    "p95": 3662.0,
+    "max": 20398,
+    "sum": 594801
+  },
+  "reasoning_tokens": {
+    "mean": 1169.6,
+    "median": 643.0,
+    "p95": 3574.0,
+    "max": 20380,
+    "sum": 584802
+  },
+  "final_tokens": {
+    "mean": 10.0,
+    "median": 5.0,
+    "p95": 13.0,
+    "max": 345,
+    "sum": 4999
+  },
+  "by_subset": {
+    "Algebra": {
+      "correct": 120,
+      "total": 124,
+      "acc_pct": 96.77,
+      "ci95_pct": [
+        92.0,
+        98.74
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    },
+    "Counting & Probability": {
+      "correct": 38,
+      "total": 38,
+      "acc_pct": 100.0,
+      "ci95_pct": [
+        90.82,
+        100.0
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    },
+    "Geometry": {
+      "correct": 40,
+      "total": 41,
+      "acc_pct": 97.56,
+      "ci95_pct": [
+        87.4,
+        99.57
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    },
+    "Intermediate Algebra": {
+      "correct": 95,
+      "total": 97,
+      "acc_pct": 97.94,
+      "ci95_pct": [
+        92.79,
+        99.43
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    },
+    "Number Theory": {
+      "correct": 58,
+      "total": 62,
+      "acc_pct": 93.55,
+      "ci95_pct": [
+        84.55,
+        97.46
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    },
+    "Prealgebra": {
+      "correct": 78,
+      "total": 82,
+      "acc_pct": 95.12,
+      "ci95_pct": [
+        88.12,
+        98.09
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    },
+    "Precalculus": {
+      "correct": 52,
+      "total": 56,
+      "acc_pct": 92.86,
+      "ci95_pct": [
+        83.02,
+        97.19
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    }
+  },
+  "grader_primary": "cn8_grading_8ef59a64_sympy_1_14_0",
+  "grader_secondary": "uniform_symbolic_v1_unmodified",
+  "uniform_symbolic_v1": {
+    "correct": 499,
+    "n_total": 500,
+    "acc_pct": 99.8,
+    "wilson_ci95_pct": [
+      98.88,
+      99.96
+    ],
+    "delta_vs_8ef59a64": 18
+  },
+  "vs_16k_mcnemar_8ef59a64": {
+    "n": 500,
+    "both_correct": 480,
+    "both_wrong": 19,
+    "a_only": 1,
+    "b_only": 0,
+    "delta_correct": 1,
+    "delta_pp": 0.2,
+    "exact_mcnemar_p": 1.0
+  },
+  "vs_16k_mcnemar_uniform_sym": {
+    "n": 500,
+    "both_correct": 498,
+    "both_wrong": 1,
+    "a_only": 1,
+    "b_only": 0,
+    "delta_correct": 1,
+    "delta_pp": 0.2,
+    "exact_mcnemar_p": 1.0
+  }
+}
