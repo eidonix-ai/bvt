@@ -22,6 +22,7 @@ import argparse
 import ast
 import gzip
 import hashlib
+import io
 import json
 import os
 import re
@@ -36,7 +37,9 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Set,
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
 from datasets import load_dataset
-from huggingface_hub import HfApi, hf_hub_download
+from huggingface_hub import HfApi, hf_hub_download, hf_hub_url, try_to_load_from_cache
+from huggingface_hub.utils import build_hf_headers
+import requests
 
 from .build_eidocal_ptq_v12 import (
     HPLT2_CONFIG_BY_LANG,
@@ -351,28 +354,78 @@ def seed_benchmark_decontam(decontam: DecontamIndex) -> Dict[str, int]:
 
 
 def _stream_gz_jsonl(repo: str, filename: str, max_lines: int = 20000) -> Iterator[Dict[str, Any]]:
-    """Stream .json.gz line-by-line via Python gzip (bypasses PyArrow JSON chunk capacity error!)."""
-    local_p = hf_hub_download(repo_id=repo, filename=filename, repo_type="dataset")
-    with gzip.open(local_p, "rt", encoding="utf-8", errors="ignore") as f:
-        for i, line in enumerate(f):
-            if i >= max_lines:
-                break
-            line = line.strip()
-            if not line:
-                continue
+    """True HTTP-streaming .json.gz JSONL reader (reads only up to max_lines without downloading 300MB+ shards!).
+
+    Checks local HF cache first; if already cached, reads from disk. Otherwise streams over HTTP
+    with `gzip.GzipFile(fileobj=resp.raw)` and closes the socket immediately once `max_lines`
+    are yielded (or the caller breaks early).
+    """
+    cached = try_to_load_from_cache(repo_id=repo, filename=filename, repo_type="dataset")
+    if isinstance(cached, str) and os.path.isfile(cached):
+        with gzip.open(cached, "rt", encoding="utf-8", errors="ignore") as f:
+            for i, line in enumerate(f):
+                if i >= max_lines:
+                    break
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    yield json.loads(line)
+                except Exception:
+                    continue
+        return
+
+    url = hf_hub_url(repo_id=repo, filename=filename, repo_type="dataset")
+    headers = build_hf_headers()
+    with requests.get(url, headers=headers, stream=True, timeout=60) as resp:
+        resp.raise_for_status()
+        resp.raw.decode_content = False
+        with gzip.GzipFile(fileobj=resp.raw) as gz:
+            text_stream = io.TextIOWrapper(gz, encoding="utf-8", errors="ignore")
             try:
-                yield json.loads(line)
-            except Exception:
-                continue
+                for i, line in enumerate(text_stream):
+                    if i >= max_lines:
+                        break
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        yield json.loads(line)
+                    except Exception:
+                        continue
+            finally:
+                try:
+                    text_stream.detach()
+                except Exception:
+                    pass
 
 
 def _stream_plain_jsonl(repo: str, filename: str, max_lines: int = 10000) -> Iterator[Dict[str, Any]]:
-    local_p = hf_hub_download(repo_id=repo, filename=filename, repo_type="dataset")
-    with open(local_p, "r", encoding="utf-8", errors="ignore") as f:
-        for i, line in enumerate(f):
+    cached = try_to_load_from_cache(repo_id=repo, filename=filename, repo_type="dataset")
+    if isinstance(cached, str) and os.path.isfile(cached):
+        with open(cached, "r", encoding="utf-8", errors="ignore") as f:
+            for i, line in enumerate(f):
+                if i >= max_lines:
+                    break
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    yield json.loads(line)
+                except Exception:
+                    continue
+        return
+
+    url = hf_hub_url(repo_id=repo, filename=filename, repo_type="dataset")
+    headers = build_hf_headers()
+    with requests.get(url, headers=headers, stream=True, timeout=60) as resp:
+        resp.raise_for_status()
+        for i, raw in enumerate(resp.iter_lines(decode_unicode=True)):
             if i >= max_lines:
                 break
-            line = line.strip()
+            if not raw:
+                continue
+            line = raw.strip()
             if not line:
                 continue
             try:
