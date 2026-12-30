@@ -1,6 +1,6 @@
 # BVT HYB-INT8 (PoC) on DeepSeek-V4.1-Flash-1214 (2.5200 bpw) — Full Experimental & Silicon Report
 
-*Published: 2026-12-30 14:03 UTC · Hardware: 32× NVIDIA RTX PRO 6000 Blackwell (SM120, 96 GB) · Base: `deepseek-ai/DeepSeek-V4.1-Flash-1214`*
+*Published: 2026-12-30 15:29 UTC · Hardware: 32× NVIDIA RTX PRO 6000 Blackwell (SM120, 96 GB) · Base: `deepseek-ai/DeepSeek-V4.1-Flash-1214`*
 
 ## Public Links
 - **Interactive HTML Report:** https://www.voipmonitor.org/ds41-1214-bvt-hyb-int8-poc-report.html

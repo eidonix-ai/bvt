@@ -1,0 +1,77 @@
+{
+  "kv_gib": 8.0,
+  "kv_tokens": 9378816,
+  "snapshots": 1109,
+  "loaded_gib_per_gpu": 90.44,
+  "kv_budget_gib_per_gpu": 3.99,
+  "kv_pages": 36636,
+  "concurrency": 32,
+  "graphs_uploaded": 230,
+  "tetris": {
+    "R1": {
+      "avg": 420.14,
+      "max": 582.76,
+      "tokens": 54945,
+      "elapsed_s": 130.8
+    },
+    "R2": {
+      "avg": 406.56,
+      "max": 573.07,
+      "tokens": 44308,
+      "elapsed_s": 109.0
+    }
+  },
+  "prefill": {
+    "8k": {
+      "client_tps": 27421.0,
+      "server_tps": 27954.0,
+      "ttft_s": 0.299
+    },
+    "16k": {
+      "client_tps": 30782.0,
+      "server_tps": 31231.0,
+      "ttft_s": 0.532
+    },
+    "32k": {
+      "client_tps": 32488.0,
+      "server_tps": 32812.0,
+      "ttft_s": 1.009
+    },
+    "64k": {
+      "client_tps": 33121.0,
+      "server_tps": 33335.0,
+      "ttft_s": 1.979
+    },
+    "128k": {
+      "client_tps": 32936.0,
+      "server_tps": 33085.0,
+      "ttft_s": 3.98
+    }
+  },
+  "decode": {
+    "0": {
+      "1": 285.7,
+      "4": 624.8,
+      "8": 1010.5,
+      "16": 1443.9,
+      "32": 2094.2
+    },
+    "32k": {
+      "1": 266.2,
+      "4": 657.3,
+      "8": 1016.0,
+      "16": 1457.6,
+      "32": 2084.9
+    }
+  },
+  "kld_ood15": {
+    "kl": 0.03065,
+    "top1_pct": 93.96
+  },
+  "kld_ref1214": {
+    "2k_prefill_s16": 0.09451,
+    "8k_prefill_s64": 0.11807,
+    "2k_decode1_exact": 0.088,
+    "8k_decode1_exact": 0.0924
+  }
+}
