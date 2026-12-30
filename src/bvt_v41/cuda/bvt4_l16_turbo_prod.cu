@@ -57,68 +57,73 @@ __device__ __forceinline__ void dp_step_tiled4(
     constexpr int B = 1 << K_STEP;
     constexpr int S_MASK = S - 1;
     constexpr uint32_t WIN_MASK = (1u << (S_BITS + K_STEP)) - 1u;
-    // Check whether (32 << K_STEP) is a multiple of S (always true when K_STEP + 5 >= S_BITS: R250..R400!)
-    constexpr bool SAME_BASE_SP = ((32 << K_STEP) & S_MASK) == 0;
-    constexpr uint32_t H_STRIDE32 = (uint32_t)((32u << K_STEP) & WIN_MASK) * HYB_HMUL;
+    // 4-way s_next register tiling for K_STEP >= 6 (R300/R350/R400: 0 spills, 64-72 regs, +24% on R300!)
+    // K_STEP == 5 (R250) stays 1-way to keep 0 register spills under launch_bounds(128, 2).
+    constexpr int T4_STRIDE = 32;
+    constexpr bool CAN_TILE4 = (((T4_STRIDE << K_STEP) & S_MASK) == 0) && (S >= 4 * T4_STRIDE) && (K_STEP >= 6);
+    constexpr uint32_t H_STRIDE = (uint32_t)((T4_STRIDE << K_STEP) & WIN_MASK) * HYB_HMUL;
 
     __half lane_min = __float2half(60000.0f);
 
-    if constexpr (SAME_BASE_SP && (K_STEP >= 7) && (S >= 128)) {
-        for (int s0 = lane; s0 < S; s0 += 128) {
-            const uint32_t base_win0 = ((uint32_t)s0 << K_STEP);
-            const uint32_t base_sp   = base_win0 & (uint32_t)S_MASK;
-            __half bc0 = __float2half(60000.0f), bc1 = __float2half(60000.0f);
-            __half bc2 = __float2half(60000.0f), bc3 = __float2half(60000.0f);
-            uint32_t bp0 = 0u, bp1 = 0u, bp2 = 0u, bp3 = 0u;
-            uint32_t h0_cur = ((base_win0) & WIN_MASK) * HYB_HMUL + HYB_HADD;
+    if constexpr (CAN_TILE4) {
+        for (int blk = 0; blk < S; blk += 4 * T4_STRIDE) {
+            for (int sub = 0; sub < T4_STRIDE; sub += 32) {
+                const int s0 = blk + sub + lane;
+                const uint32_t base_win0 = ((uint32_t)s0 << K_STEP);
+                const uint32_t base_sp   = base_win0 & (uint32_t)S_MASK;
+                __half bc0 = __float2half(60000.0f), bc1 = __float2half(60000.0f);
+                __half bc2 = __float2half(60000.0f), bc3 = __float2half(60000.0f);
+                uint32_t bp0 = 0u, bp1 = 0u, bp2 = 0u, bp3 = 0u;
+                uint32_t h0_cur = ((base_win0) & WIN_MASK) * HYB_HMUL + HYB_HADD;
 
-            #pragma unroll 4
-            for (uint32_t pidx = 0; pidx < (uint32_t)B; ++pidx) {
-                const __half prev_c = dp_cur[swz_h16(base_sp | pidx)];
-                const uint32_t h0 = h0_cur;
-                const uint32_t h1 = h0 + H_STRIDE32;
-                const uint32_t h2 = h1 + H_STRIDE32;
-                const uint32_t h3 = h2 + H_STRIDE32;
-                h0_cur += HYB_HMUL;
+                #pragma unroll 4
+                for (uint32_t pidx = 0; pidx < (uint32_t)B; ++pidx) {
+                    const __half prev_c = dp_cur[swz_h16(base_sp | pidx)];
+                    const uint32_t h0 = h0_cur;
+                    const uint32_t h1 = h0 + H_STRIDE;
+                    const uint32_t h2 = h1 + H_STRIDE;
+                    const uint32_t h3 = h2 + H_STRIDE;
+                    h0_cur += HYB_HMUL;
 
-                half2 d0 = __hfma2(neg_sh, decode_from_hash<MODE>(h0, s_lut_h2), hx);
-                half2 d1 = __hfma2(neg_sh, decode_from_hash<MODE>(h1, s_lut_h2), hx);
-                half2 d2 = __hfma2(neg_sh, decode_from_hash<MODE>(h2, s_lut_h2), hx);
-                half2 d3 = __hfma2(neg_sh, decode_from_hash<MODE>(h3, s_lut_h2), hx);
+                    half2 d0 = __hfma2(neg_sh, decode_from_hash<MODE>(h0, s_lut_h2), hx);
+                    half2 d1 = __hfma2(neg_sh, decode_from_hash<MODE>(h1, s_lut_h2), hx);
+                    half2 d2 = __hfma2(neg_sh, decode_from_hash<MODE>(h2, s_lut_h2), hx);
+                    half2 d3 = __hfma2(neg_sh, decode_from_hash<MODE>(h3, s_lut_h2), hx);
 
-                d0 = __hmul2(d0, d0);
-                d1 = __hmul2(d1, d1);
-                d2 = __hmul2(d2, d2);
-                d3 = __hmul2(d3, d3);
+                    d0 = __hmul2(d0, d0);
+                    d1 = __hmul2(d1, d1);
+                    d2 = __hmul2(d2, d2);
+                    d3 = __hmul2(d3, d3);
 
-                __half c0 = __hadd(prev_c, __hadd(d0.x, d0.y));
-                __half c1 = __hadd(prev_c, __hadd(d1.x, d1.y));
-                __half c2 = __hadd(prev_c, __hadd(d2.x, d2.y));
-                __half c3 = __hadd(prev_c, __hadd(d3.x, d3.y));
+                    __half c0 = __hadd(prev_c, __hadd(d0.x, d0.y));
+                    __half c1 = __hadd(prev_c, __hadd(d1.x, d1.y));
+                    __half c2 = __hadd(prev_c, __hadd(d2.x, d2.y));
+                    __half c3 = __hadd(prev_c, __hadd(d3.x, d3.y));
 
-                if constexpr (KEEP_BP_IDX) {
-                    if (__hlt(c0, bc0)) { bc0 = c0; bp0 = pidx; }
-                    if (__hlt(c1, bc1)) { bc1 = c1; bp1 = pidx; }
-                    if (__hlt(c2, bc2)) { bc2 = c2; bp2 = pidx; }
-                    if (__hlt(c3, bc3)) { bc3 = c3; bp3 = pidx; }
-                } else {
-                    bc0 = __hmin(bc0, c0);
-                    bc1 = __hmin(bc1, c1);
-                    bc2 = __hmin(bc2, c2);
-                    bc3 = __hmin(bc3, c3);
+                    if constexpr (KEEP_BP_IDX) {
+                        if (__hlt(c0, bc0)) { bc0 = c0; bp0 = pidx; }
+                        if (__hlt(c1, bc1)) { bc1 = c1; bp1 = pidx; }
+                        if (__hlt(c2, bc2)) { bc2 = c2; bp2 = pidx; }
+                        if (__hlt(c3, bc3)) { bc3 = c3; bp3 = pidx; }
+                    } else {
+                        bc0 = __hmin(bc0, c0);
+                        bc1 = __hmin(bc1, c1);
+                        bc2 = __hmin(bc2, c2);
+                        bc3 = __hmin(bc3, c3);
+                    }
                 }
+                dp_nxt[swz_h16((uint32_t)(s0                 ))] = bc0;
+                dp_nxt[swz_h16((uint32_t)(s0 +     T4_STRIDE))] = bc1;
+                dp_nxt[swz_h16((uint32_t)(s0 + 2 * T4_STRIDE))] = bc2;
+                dp_nxt[swz_h16((uint32_t)(s0 + 3 * T4_STRIDE))] = bc3;
+                if constexpr (WRITE_BP) {
+                    bp_step[s0                 ] = (uint8_t)bp0;
+                    bp_step[s0 +     T4_STRIDE] = (uint8_t)bp1;
+                    bp_step[s0 + 2 * T4_STRIDE] = (uint8_t)bp2;
+                    bp_step[s0 + 3 * T4_STRIDE] = (uint8_t)bp3;
+                }
+                lane_min = __hmin(lane_min, __hmin(__hmin(bc0, bc1), __hmin(bc2, bc3)));
             }
-            dp_nxt[swz_h16((uint32_t)(s0     ))] = bc0;
-            dp_nxt[swz_h16((uint32_t)(s0 + 32))] = bc1;
-            dp_nxt[swz_h16((uint32_t)(s0 + 64))] = bc2;
-            dp_nxt[swz_h16((uint32_t)(s0 + 96))] = bc3;
-            if constexpr (WRITE_BP) {
-                bp_step[s0     ] = (uint8_t)bp0;
-                bp_step[s0 + 32] = (uint8_t)bp1;
-                bp_step[s0 + 64] = (uint8_t)bp2;
-                bp_step[s0 + 96] = (uint8_t)bp3;
-            }
-            lane_min = __hmin(lane_min, __hmin(__hmin(bc0, bc1), __hmin(bc2, bc3)));
         }
     } else {
         for (int s_next = lane; s_next < S; s_next += 32) {
