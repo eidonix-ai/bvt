@@ -1,7 +1,7 @@
 # Audit Verification — `ds41_245bpw_runA` (Frozen `dev/v4` `HYB-E4M3` `2.4500 bpw`)
 
-- **HF Post-QAD (s1024):** `https://huggingface.co/voipmonitor/DeepSeek-V4.1-Flash-1214-BVT-HYB-E4M3-2.45bpw` (rev `2080c24ede476b1d0ddb20dc3452535009225dee`)
-- **HF Step-0 PTQ:** `https://huggingface.co/voipmonitor/DeepSeek-V4.1-Flash-1214-BVT-HYB-E4M3-2.45bpw-Step0-PTQ` (rev `3284f1b0731d164388c038fe1127030d03f19cb2`)
+- **HF Post-QAD (s1024):** `https://huggingface.co/voipmonitor/DeepSeek-V4.1-Flash-1214-BVT-HYB-E4M3-2.45bpw` (rev `72e1dbcac5a9c68976410389f805433939f2395f`)
+- **HF Step-0 PTQ:** `https://huggingface.co/voipmonitor/DeepSeek-V4.1-Flash-1214-BVT-HYB-E4M3-2.45bpw-Step0-PTQ` (rev `a3b653400b6bd131d9a4ac80f8ab70dfda530e40`)
 - **ABI & Stack:** `bvt_pair_e4m3_v1`, `hyb_n32k64`, `hash_msb_d2`, `P1_8K_D2` (`40a285275c549993...`), `R200` floor (`0% R150`), `EidoCal-PTQ v1.1.1+` (`44214fd`), `detect_bvt_checkpoint` PASS on `flare-recipes@fcb26b4` + `flashinfer@6472259b` (`77.520 GiB/GPU` TP=2).
 - **Explicit QAD Disclosure:** `compress_kv_grad: false` (`compress_kv` detached under `torch.no_grad()` during QAD).
 - **Primitive IEEE-754 FP64 Metrics (129,280 vocab, FP32 `lm_head`, self-KL `0.000000`):**

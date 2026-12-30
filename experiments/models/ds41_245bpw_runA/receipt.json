@@ -5,9 +5,9 @@
   "git_commit": "eidonix-ai/bvt@7d91a51; eidonix-ai/flashinfer@6472259b; eidonix-ai/flare-recipes@fcb26b4",
   "model": {
     "name": "voipmonitor/DeepSeek-V4.1-Flash-1214-BVT-HYB-E4M3-2.45bpw",
-    "revision": "2080c24ede476b1d0ddb20dc3452535009225dee",
+    "revision": "72e1dbcac5a9c68976410389f805433939f2395f",
     "step0_ptq_repo": "voipmonitor/DeepSeek-V4.1-Flash-1214-BVT-HYB-E4M3-2.45bpw-Step0-PTQ",
-    "step0_ptq_revision": "3284f1b0731d164388c038fe1127030d03f19cb2",
+    "step0_ptq_revision": "a3b653400b6bd131d9a4ac80f8ab70dfda530e40",
     "bpw_resident": 2.449994,
     "calibration_dataset": "eidonix/eidocal-ptq",
     "calibration_commit": "44214fd6f54c9a26a5fdd6b5699aa92894e78cc3",
