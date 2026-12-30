@@ -9,12 +9,18 @@ from src.bvt_v41 import (
     DYADIC_MAX_MAG,
     EBMoEPriorConfig,
     apply_swiglu_bilinear_gauge,
+    apply_within_tp_swiglu_perm,
     build_dyadic_lut_u16,
+    build_within_tp_free_swiglu_perm,
+    clamp_frozen_lut_dyadic_int8,
     compute_swiglu_bilinear_scales,
+    compute_swiglu_output_fisher,
     compute_wiener_transfer_gain,
     eb_moe_shrink_hessian,
+    encode_e4m3fn_unsigned,
     inverse_stride_perm_blocks,
     monotone_tail_guard,
+    normalize_fisher_row_weights,
     solve_direct_rd_v41_allocation,
     solve_jackson_kkt_waterfill,
     stride_perm_before_h128,
@@ -23,8 +29,15 @@ from src.bvt_v41 import (
 
 
 def test_dyadic_int8_luts_all_profiles():
+    # ABI safeguard: P1_8K_D2 refuses Acklam regeneration by default so frozen 40a28527... is never broken
+    try:
+        build_dyadic_lut_u16("P1_8K_D2")
+        raise AssertionError("Expected ValueError for P1_8K_D2 without allow_non_v4_abi=True")
+    except ValueError:
+        pass
+
     for profile, expected_n in (("P1_8K_D2", 4096), ("P1_4K_D4", 2048), ("P1_2K_D4", 1024)):
-        lut = build_dyadic_lut_u16(profile)
+        lut = build_dyadic_lut_u16(profile, allow_non_v4_abi=(profile == "P1_8K_D2"))
         assert len(lut) == expected_n
         rep = verify_dyadic_int8_alignment(lut, profile)
         assert rep.clipped_ge_64 == 0, f"{profile} had clipped >=64 entries"
@@ -36,6 +49,15 @@ def test_dyadic_int8_luts_all_profiles():
         if profile.endswith("_D4"):
             for entry in lut:
                 assert (entry & 0x7F) <= ((entry >> 8) & 0x7F)
+
+    # Single-entry clamp preserves untouched entries verbatim and clamps >=64.0 cleanly
+    c64 = encode_e4m3fn_unsigned(64.0, max_mag=448.0)
+    c16 = encode_e4m3fn_unsigned(16.0, max_mag=448.0)
+    sample = [(c16 | (c16 << 8)), (c64 | (c16 << 8))]
+    clamped_lut, n_clamped = clamp_frozen_lut_dyadic_int8(sample)
+    assert n_clamped == 1
+    assert clamped_lut[0] == sample[0]
+    assert verify_dyadic_int8_alignment(clamped_lut).clipped_ge_64 == 0
 
 
 def test_stride_perm_before_h128_invertible_and_equalizes_outlier_block():
@@ -158,6 +180,73 @@ def test_swiglu_bilinear_gauge_exact_identity():
         return max(norms) / min(norms)
     assert col_spread(w_dn2) < 0.5 * col_spread(w_dn)
 
+    # Safety guard: capped SwiGLU (DS-4.1 swiglu_limit=10.0) and SiTU must fail closed
+    for kwargs in ({"swiglu_limit": 10.0}, {"activation": "situ"}):
+        try:
+            compute_swiglu_bilinear_scales(w_up, w_dn, **kwargs)
+            raise AssertionError(f"Expected ValueError for D^+ gauge with {kwargs}")
+        except ValueError:
+            pass
+        try:
+            apply_swiglu_bilinear_gauge(w_up, w_dn, scales, **kwargs)
+            raise AssertionError(f"Expected ValueError for apply D^+ with {kwargs}")
+        except ValueError:
+            pass
+
+
+def test_within_tp_free_swiglu_perm_and_output_fisher():
+    rng = random.Random(2026)
+    d_in, d_ff, d_out, m = 8, 576, 6, 12  # d_ff=576 tests hybrid TP=4 DS-4.1 (9 x 64)
+    w_gate = [[rng.gauss(0.0, 1.0) for _ in range(d_in)] for _ in range(d_ff)]
+    w_up = [[rng.gauss(0.0, 1.0) for _ in range(d_in)] for _ in range(d_ff)]
+    # Concentrate heavy energy into first 64 channels to verify cross-block equalization
+    w_dn = [
+        [rng.gauss(0.0, 5.0 if j < 64 else 0.5) for j in range(d_ff)]
+        for _ in range(d_out)
+    ]
+    xs = [[rng.gauss(0.0, 2.0) for _ in range(d_in)] for _ in range(m)]
+
+    z_g = [[sum(w_gate[j][k] * x[k] for k in range(d_in)) for j in range(d_ff)] for x in xs]
+    z_u = [[sum(w_up[j][k] * x[k] for k in range(d_in)) for j in range(d_ff)] for x in xs]
+    col_norm_sq = [sum(w_dn[i][j] ** 2 for i in range(d_out)) for j in range(d_ff)]
+
+    fish = compute_swiglu_output_fisher(z_g, z_u, col_norm_sq, swiglu_limit=10.0)
+    rw = normalize_fisher_row_weights(fish.imp_gate + fish.imp_up)
+    assert len(rw) == 2 * d_ff
+    assert min(rw) >= 0.30 - 1e-12 and max(rw) <= 3.50 + 1e-12
+
+    perm = build_within_tp_free_swiglu_perm(fish.imp_mid)  # auto block_size=64 for 576
+    assert sorted(perm) == list(range(d_ff))
+    wg_p, wu_p, wd_p = apply_within_tp_swiglu_perm(w_gate, w_up, w_dn, perm)
+
+    # Exact bit-accurate algebraic invariance EVEN WITH swiglu_limit=10.0!
+    def capped_swiglu(x, wg, wu, wd, limit=10.0):
+        h = []
+        for j in range(d_ff):
+            g = min(sum(wg[j][k] * x[k] for k in range(d_in)), limit)
+            u = max(-limit, min(limit, sum(wu[j][k] * x[k] for k in range(d_in))))
+            silu_g = g / (1.0 + math.exp(-g)) if g >= 0 else (g * math.exp(g)) / (1.0 + math.exp(g))
+            h.append(silu_g * u)
+        return [sum(wd[i][j] * h[j] for j in range(d_ff)) for i in range(d_out)]
+
+    y_ref = capped_swiglu(xs[0], w_gate, w_up, w_dn)
+    y_perm = capped_swiglu(xs[0], wg_p, wu_p, wd_p)
+    assert all(abs(a - b) < 1e-10 for a, b in zip(y_ref, y_perm))
+
+    # Cross-block Fisher energy spread drops dramatically across the 9 x 64 blocks
+    raw_blk = [sum(fish.imp_mid[b * 64 : (b + 1) * 64]) for b in range(9)]
+    perm_imp = [fish.imp_mid[idx] for idx in perm]
+    perm_blk = [sum(perm_imp[b * 64 : (b + 1) * 64]) for b in range(9)]
+    assert (max(raw_blk) / min(raw_blk)) > 50.0
+    assert (max(perm_blk) / min(perm_blk)) < 1.25
+
+    # Plain (non-snake) RR also reduces spread massively while staying a valid bijection
+    perm_rr = build_within_tp_free_swiglu_perm(fish.imp_mid, snake=False)
+    assert sorted(perm_rr) == list(range(d_ff))
+    rr_imp = [fish.imp_mid[idx] for idx in perm_rr]
+    rr_blk = [sum(rr_imp[b * 64 : (b + 1) * 64]) for b in range(9)]
+    assert (max(rr_blk) / min(rr_blk)) < 1.60
+
 
 def test_monotone_tail_guard():
     v_ok = monotone_tail_guard(
@@ -217,9 +306,10 @@ if __name__ == "__main__":
         test_jackson_kkt_waterfill_zero_floor_beats_uniform,
         test_eb_moe_shrink_hessian,
         test_swiglu_bilinear_gauge_exact_identity,
+        test_within_tp_free_swiglu_perm_and_output_fisher,
         test_monotone_tail_guard,
         test_direct_rd_v41_locked_allocator,
     ]:
         fn()
         print(f"PASS: {fn.__name__}")
-    print("ALL BVT v4.1 UNIT TESTS PASSED (8/8)")
+    print("ALL BVT v4.1 UNIT TESTS PASSED (9/9)")

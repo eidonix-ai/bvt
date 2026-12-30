@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Dict, List, Mapping, Sequence, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 
 @dataclass(frozen=True)
@@ -79,14 +79,32 @@ def compute_swiglu_bilinear_scales(
     alpha: float = 0.5,
     min_scale: float = 0.25,
     max_scale: float = 4.0,
+    swiglu_limit: Optional[float] = None,
+    activation: str = "swiglu",
 ) -> List[float]:
     """Compute diagonal D^+ gauge scales `s_j > 0` equalizing `W_up` row norms and `W_down` col norms.
 
-    In SwiGLU `y = W_down (SiLU(W_gate x) * (W_up x))`, scaling row `j` of `W_up` by `s_j` and
-    dividing column `j` of `W_down` by `s_j` is an exact algebraic identity (`0` extra FLOPs,
-    `0` extra bytes, `P_res = I`). Choosing `s_j = (||W_down[:, j]||_2 / ||W_up[j, :]||_2)^alpha`
-    balances quantization dynamic range across both projections.
+    In uncapped SwiGLU `y = W_down (SiLU(W_gate x) * (W_up x))`, scaling row `j` of `W_up` by `s_j`
+    and dividing column `j` of `W_down` by `s_j` is an exact algebraic identity (`0` extra FLOPs,
+    `0` extra bytes, `P_res = I`).
+
+    SAFETY GUARD (pre-flight audit catch by Martin Vit on DeepSeek-V4.1):
+    Capped SwiGLU (`swiglu_limit is not None`, e.g., `10.0` on DS-4.1) and non-homogeneous
+    activations (`SiTU` on Kimi-K3.1-Pro) BREAK scaling invariance (`clamp(s_j * u, ±L) / s_j`
+    distorts the effective clip threshold to `±L / s_j`, introducing up to 2.89% unquantized L2
+    error before quantization). This function refuses non-invariant configurations fail-closed;
+    use `build_within_tp_free_swiglu_perm` instead for capped-SwiGLU / SiTU models.
     """
+    if swiglu_limit is not None:
+        raise ValueError(
+            f"SwiGLU D^+ bilinear gauge is invalid when swiglu_limit={swiglu_limit} is set "
+            "(breaks scaling invariance via clamp(s_j * u, ±L)/s_j). Use Free SwiGLU Perm instead."
+        )
+    if activation.lower() != "swiglu":
+        raise ValueError(
+            f"SwiGLU D^+ bilinear gauge requires uncapped 'swiglu', got activation={activation!r}. "
+            "Use Free SwiGLU Perm for capped SwiGLU / SiTU models."
+        )
     d_ff = len(w_up)
     if d_ff == 0 or len(w_down) == 0 or len(w_down[0]) != d_ff:
         raise ValueError("Expected W_up [d_ff, d_in] and W_down [d_out, d_ff] with matching d_ff")
@@ -106,8 +124,16 @@ def apply_swiglu_bilinear_gauge(
     w_up: Sequence[Sequence[float]],
     w_down: Sequence[Sequence[float]],
     scales: Sequence[float],
+    *,
+    swiglu_limit: Optional[float] = None,
+    activation: str = "swiglu",
 ) -> Tuple[List[List[float]], List[List[float]]]:
     """Apply exact `D^+` gauge: `W_up'[j, :] = s_j * W_up[j, :]`, `W_down'[:, j] = W_down[:, j] / s_j`."""
+    if swiglu_limit is not None or activation.lower() != "swiglu":
+        raise ValueError(
+            f"Refusing D^+ bilinear gauge on non-invariant activation={activation!r}, "
+            f"swiglu_limit={swiglu_limit!r}."
+        )
     d_ff = len(w_up)
     if len(scales) != d_ff or len(w_down[0]) != d_ff:
         raise ValueError("Dimension mismatch between scales, W_up, and W_down")

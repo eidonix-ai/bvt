@@ -21,6 +21,7 @@ from typing import Dict, List, Sequence, Tuple
 CANONICAL_HASH_MUL = 0xCB622CEC
 DYADIC_SIGMA = 16.0
 DYADIC_MAX_MAG = 63.5  # Caps E4M3 magnitude below 64.0 -> exact 0.5-dyadic INT8 [-127, +127]
+FROZEN_V4_P1_8K_D2_SHA256 = "40a28527112bfcc1f47de4eb9739c25ec26e531dd87b7bf6f52c77d0b81031e5"
 
 PROFILE_NUM_ENTRIES: Dict[str, int] = {
     "P1_8K_D2": 4096,
@@ -131,20 +132,32 @@ class DyadicAlignmentReport:
 
 
 def build_dyadic_lut_u16(
-    profile: str = "P1_8K_D2",
+    profile: str = "P1_4K_D4",
     *,
     sigma: float = DYADIC_SIGMA,
     max_mag: float = DYADIC_MAX_MAG,
     hash_mul: int = CANONICAL_HASH_MUL,
+    allow_non_v4_abi: bool = False,
 ) -> List[int]:
-    """Generate a deterministic, resonance-free unsigned E4M3 pair LUT (`uint16` packed).
+    """Generate an experimental dyadic INT8-aligned unsigned E4M3 pair LUT (`uint16` packed).
 
-    Each entry packs `(lo_e4m3_u7 | (hi_e4m3_u7 << 8))` with zero sign bits (`bit 7 == bit 15 == 0`),
-    zero NaNs, and every element strictly bounded by `max_mag <= 63.5` for lossless INT8 mapping.
-    For D4 profiles (`P1_4K_D4`, `P1_2K_D4`), pairs are canonically ordered `lo <= hi` (octant folded).
+    IMPORTANT ABI SAFEGUARD (pre-flight audit catch by Martin Vit):
+    Frozen BVT v4 / v4.1 `HYB-E4M3` uses the canonical R2-polar `P1_8K_D2` LUT (SHA-256
+    `40a28527...`). Regenerating `P1_8K_D2` via Acklam inverse-normal CDF produces a distinct
+    table that would break frozen wire ABI SHA-256 for `0.000 dB` gain on Blackwell E4M3.
+    Therefore `profile="P1_8K_D2"` is refused unless `allow_non_v4_abi=True` is passed
+    explicitly for non-v4 / v5 experimental research. To clamp an existing frozen LUT to
+    `<= 63.5` for experimental INT8/Apple10 testing without regenerating entries, use
+    `clamp_frozen_lut_dyadic_int8()`.
     """
     if profile not in PROFILE_NUM_ENTRIES:
         raise ValueError(f"Unsupported profile {profile!r}; expected one of {sorted(PROFILE_NUM_ENTRIES)}")
+    if profile == "P1_8K_D2" and not allow_non_v4_abi:
+        raise ValueError(
+            "Refusing to regenerate frozen BVT v4/v4.1 P1_8K_D2 via Acklam CDF (would break "
+            "frozen R2-polar ABI SHA 40a28527...). Keep the canonical frozen P1_8K_D2 LUT for "
+            "v4/v4.1, or pass allow_non_v4_abi=True explicitly for experimental v5 studies."
+        )
     n = PROFILE_NUM_ENTRIES[profile]
     is_d4 = profile.endswith("_D4")
     lut: List[int] = []
@@ -162,6 +175,34 @@ def build_dyadic_lut_u16(
             c0, c1 = c1, c0
         lut.append((c0 & 0x7F) | ((c1 & 0x7F) << 8))
     return lut
+
+
+def clamp_frozen_lut_dyadic_int8(
+    frozen_lut_u16: Sequence[int],
+    *,
+    max_mag: float = DYADIC_MAX_MAG,
+) -> Tuple[List[int], int]:
+    """Clamp ONLY entries exceeding `max_mag` (e.g., 64.0 -> 60.0) in a frozen E4M3 LUT.
+
+    Preserves 100% of entries already <= `max_mag` verbatim (zero Acklam regeneration drift).
+    Returns `(clamped_lut_u16, num_clamped_scalars)`.
+    """
+    max_code = encode_e4m3fn_unsigned(max_mag, max_mag=max_mag)
+    out: List[int] = []
+    clamped = 0
+    for entry in frozen_lut_u16:
+        if entry & 0x8080:
+            raise ValueError(f"Non-zero sign bit in unsigned LUT entry: 0x{entry:04x}")
+        c0 = entry & 0x7F
+        c1 = (entry >> 8) & 0x7F
+        if decode_e4m3fn_unsigned(c0) > max_mag + 1e-12:
+            c0 = max_code
+            clamped += 1
+        if decode_e4m3fn_unsigned(c1) > max_mag + 1e-12:
+            c1 = max_code
+            clamped += 1
+        out.append((c0 & 0x7F) | ((c1 & 0x7F) << 8))
+    return out, clamped
 
 
 def verify_dyadic_int8_alignment(lut_u16: Sequence[int], profile: str = "P1_8K_D2") -> DyadicAlignmentReport:
