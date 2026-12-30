@@ -224,6 +224,7 @@ class PantryAccumulator:
         self.is_eval = is_eval
         self.rows: List[Dict[str, Any]] = []
         self.sigs: List[Tuple[int, ...]] = []
+        self.dedup_sigs: List[Tuple[int, ...]] = []
         self.seen_ids: Set[str] = set()
         self.seen_shas: Set[str] = set()
         self.mh_bands: Dict[int, List[int]] = defaultdict(list)
@@ -242,31 +243,40 @@ class PantryAccumulator:
             self.dropped["dup_sha256"] += 1
             return False
 
-        # Compute ONE MinHash signature per candidate row and reuse across decontam + LSH + verifier!
+        # Check decontam & intra-split LSH on non-system payload for chat/multiturn so shared
+        # agent system prompts (smoltalk2/Toucan/Nemotron) never self-collide on 8-grams or MinHash,
+        # while still checking full payload for raw_text and keeping sig aligned with verifier!
         full_payload = "\n".join(_extract_payload_strings(row))
         sig = compute_minhash_sig(full_payload)
+        if row["format"] == "raw_text":
+            dedup_payload = full_payload
+            dedup_sig = sig
+        else:
+            non_sys = [str(m.get("content") or "") for m in (row["messages"] or []) if m.get("role") != "system"]
+            dedup_payload = "\n".join(non_sys) if non_sys else full_payload
+            dedup_sig = compute_minhash_sig(dedup_payload) if non_sys else sig
         is_code_raw = (row["domain"] == "code" and row["format"] == "raw_text" and row.get("sub_domain") != "peps_ood")
         hit = self.decontam.check_candidate(
-            text=full_payload,
+            text=dedup_payload,
             is_code=is_code_raw,
             repo_or_url=row.get("source_url"),
             lineage_group=row.get("lineage_group"),
             content_sha256=sha,
-            precomputed_sig=sig,
+            precomputed_sig=dedup_sig,
         )
         if hit is not None:
             self.dropped[f"decontam:{hit}"] += 1
             return False
 
-        # O(1) capped LSH bucket scan with per-query seen_idx dedup
-        bks = minhash_band_keys(sig)
+        # O(1) capped LSH bucket scan with per-query seen_idx dedup (on non-system dedup_sig)
+        bks = minhash_band_keys(dedup_sig)
         seen_idx: Set[int] = set()
         for bk in bks:
             for prev_i in self.mh_bands.get(bk, ()):
                 if prev_i in seen_idx:
                     continue
                 seen_idx.add(prev_i)
-                if minhash_jaccard(sig, self.sigs[prev_i]) >= 0.70:
+                if minhash_jaccard(dedup_sig, self.dedup_sigs[prev_i]) >= 0.70:
                     self.dropped["minhash_near_dup"] += 1
                     return False
 
@@ -275,23 +285,25 @@ class PantryAccumulator:
         self.seen_shas.add(sha)
         self.rows.append(row)
         self.sigs.append(sig)
+        self.dedup_sigs.append(dedup_sig)
         for bk in bks:
             bkt = self.mh_bands[bk]
             if len(bkt) < self.MAX_LSH_BUCKET:
                 bkt.append(row_idx)
         if self.is_eval:
             self.decontam.add_eval_row(
-                text=full_payload,
+                text=dedup_payload,
                 lineage_group=str(row["lineage_group"]),
                 content_sha256=sha,
                 is_code=is_code_raw,
                 source_url=row.get("source_url"),
-                precomputed_sig=sig,
+                precomputed_sig=dedup_sig,
             )
         return True
 
     def clear_lsh_index(self) -> None:
         self.mh_bands.clear()
+        self.dedup_sigs.clear()
         self.seen_ids.clear()
         self.seen_shas.clear()
 

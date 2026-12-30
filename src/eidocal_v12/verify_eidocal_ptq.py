@@ -309,9 +309,15 @@ def verify_cross_split_and_ood_invariants(
                 if jac >= minhash_threshold:
                     _fail(f"MinHash LSH near-duplicate ({jac:.2f}) between pool {r['row_id']} and eval {erid}")
         if decontam_index is not None:
+            if r["format"] == "raw_text":
+                dec_txt = full_txt
+            else:
+                p_msgs = parse_messages_field(r.get("messages")) or []
+                non_sys = [str(m.get("content") or "") for m in p_msgs if isinstance(m, dict) and m.get("role") != "system"]
+                dec_txt = "\n".join(non_sys) if non_sys else full_txt
             is_code_raw = (r["domain"] == "code" and r["format"] == "raw_text")
             hit = decontam_index.check_candidate(
-                text=full_txt,
+                text=dec_txt,
                 is_code=is_code_raw,
                 repo_or_url=r.get("source_url"),
                 lineage_group=r.get("lineage_group"),
