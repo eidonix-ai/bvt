@@ -7,9 +7,13 @@ import random
 
 from src.bvt_v41 import (
     DYADIC_MAX_MAG,
+    apply_swiglu_bilinear_gauge,
     build_dyadic_lut_u16,
+    compute_swiglu_bilinear_scales,
     compute_wiener_transfer_gain,
+    eb_moe_shrink_hessian,
     inverse_stride_perm_blocks,
+    monotone_tail_guard,
     solve_jackson_kkt_waterfill,
     stride_perm_before_h128,
     verify_dyadic_int8_alignment,
@@ -106,3 +110,68 @@ def test_jackson_kkt_waterfill_zero_floor_beats_uniform():
     assert res.layer_mean_bpw[-1] > res.layer_mean_bpw[3] + 0.3
     # Significant output-referred noise reduction vs uniform 3.0 bpw
     assert res.noise_reduction_pct > 25.0
+
+
+def test_eb_moe_shrink_hessian():
+    h_layer = [[2.0, 0.2], [0.2, 4.0]]
+    h_exp = [[10.0, 0.0], [0.0, 0.0]]
+    # Zero-token cold expert cleanly falls back to full-rank H_layer
+    h0 = eb_moe_shrink_hessian(h_exp, h_layer, n_expert_tokens=0, prior_tokens_n0=512.0)
+    assert h0 == h_layer
+    # Equal weight at n_e == N0
+    h512 = eb_moe_shrink_hessian(h_exp, h_layer, n_expert_tokens=512, prior_tokens_n0=512.0)
+    assert abs(h512[0][0] - 6.0) < 1e-12 and abs(h512[1][1] - 2.0) < 1e-12
+    # Ledoit-Wolf shrinkage preserves trace and shrinks off-diagonals
+    h_lw = eb_moe_shrink_hessian(h_exp, h_layer, n_expert_tokens=512, prior_tokens_n0=512.0, ledoit_wolf_eta=0.25)
+    assert abs((h_lw[0][0] + h_lw[1][1]) - (h512[0][0] + h512[1][1])) < 1e-12
+    assert abs(h_lw[0][1] - 0.75 * h512[0][1]) < 1e-12
+
+
+def test_swiglu_bilinear_gauge_exact_identity():
+    rng = random.Random(123)
+    d_in, d_ff, d_out = 6, 8, 5
+    w_gate = [[rng.gauss(0.0, 1.0) for _ in range(d_in)] for _ in range(d_ff)]
+    # Deliberately skew W_up vs W_down norms by 4x on half the channels
+    w_up = [[rng.gauss(0.0, 0.25 if j < 4 else 2.0) for _ in range(d_in)] for j in range(d_ff)]
+    w_dn = [[rng.gauss(0.0, 2.0 if j < 4 else 0.25) for j in range(d_ff)] for _ in range(d_out)]
+    scales = compute_swiglu_bilinear_scales(w_up, w_dn)
+    w_up2, w_dn2 = apply_swiglu_bilinear_gauge(w_up, w_dn, scales)
+
+    def swiglu_forward(x, wg, wu, wd):
+        h = []
+        for j in range(d_ff):
+            g = sum(wg[j][k] * x[k] for k in range(d_in))
+            u = sum(wu[j][k] * x[k] for k in range(d_in))
+            silu_g = g / (1.0 + math.exp(-g))
+            h.append(silu_g * u)
+        return [sum(wd[i][j] * h[j] for j in range(d_ff)) for i in range(d_out)]
+
+    x = [rng.gauss(0.0, 1.0) for _ in range(d_in)]
+    y1 = swiglu_forward(x, w_gate, w_up, w_dn)
+    y2 = swiglu_forward(x, w_gate, w_up2, w_dn2)
+    assert all(abs(a - b) < 1e-11 for a, b in zip(y1, y2)), "SwiGLU gauge must be exact identity"
+    # Verify dynamic-range equalization improved W_down column spread
+    def col_spread(mat):
+        norms = [math.sqrt(sum(row[j] ** 2 for row in mat)) for j in range(d_ff)]
+        return max(norms) / min(norms)
+    assert col_spread(w_dn2) < 0.5 * col_spread(w_dn)
+
+
+def test_monotone_tail_guard():
+    v_ok = monotone_tail_guard(
+        1.0, 0.92,
+        {"rust": 1.0, "java": 1.0, "prose": 1.0},
+        {"rust": 0.90, "java": 0.91, "prose": 1.01},
+        baseline_p999=2.0, candidate_p999=2.05,
+        baseline_lmax=10.0, candidate_lmax=10.5,
+    )
+    assert v_ok.accepted and not v_ok.reasons
+    # Rejects candidate that lowers mean MSE yet spikes p99.9 or regresses one domain
+    v_bad = monotone_tail_guard(
+        1.0, 0.85,
+        {"rust": 1.0, "prose": 1.0},
+        {"rust": 0.80, "prose": 1.08},
+        baseline_p999=2.0, candidate_p999=2.20,
+        baseline_lmax=10.0, candidate_lmax=10.0,
+    )
+    assert not v_bad.accepted and len(v_bad.reasons) == 2

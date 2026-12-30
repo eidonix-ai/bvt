@@ -27,19 +27,31 @@ from .jackson_allocator import (
     hann_smooth_log,
     solve_jackson_kkt_waterfill,
 )
+from .eb_moe_gauge import (
+    TailGuardVerdict,
+    apply_swiglu_bilinear_gauge,
+    compute_swiglu_bilinear_scales,
+    eb_moe_shrink_hessian,
+    monotone_tail_guard,
+)
 
 __all__ = [
     "CANONICAL_HASH_MUL",
     "DYADIC_MAX_MAG",
     "DYADIC_SIGMA",
     "JacksonAllocationResult",
+    "TailGuardVerdict",
     "WienerGainResult",
+    "apply_swiglu_bilinear_gauge",
     "build_dyadic_lut_u16",
+    "compute_swiglu_bilinear_scales",
     "compute_wiener_transfer_gain",
     "decode_e4m3fn_unsigned",
+    "eb_moe_shrink_hessian",
     "encode_e4m3fn_unsigned",
     "hann_smooth_log",
     "inverse_stride_perm_blocks",
+    "monotone_tail_guard",
     "solve_jackson_kkt_waterfill",
     "stride_perm_before_h128",
     "verify_dyadic_int8_alignment",
