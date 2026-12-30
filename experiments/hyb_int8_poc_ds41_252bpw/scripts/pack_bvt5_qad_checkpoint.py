@@ -235,6 +235,9 @@ def write_patched_config_json(src_cfg_path: Path, dst_cfg_path: Path) -> None:
         "tp_degree": 2,
         "bvt_manifest": "bvt_manifest.json",
         "codebook_lut_sha256": CANON_INT8_LUT_SHA256,
+        "activation_scheme": "dynamic",
+        "weight_block_size": [32, 32],
+        "scale_fmt": "ue8m0",
     }
     dst_cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
 

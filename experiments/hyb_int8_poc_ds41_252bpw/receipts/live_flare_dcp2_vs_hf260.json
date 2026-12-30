@@ -1,0 +1,120 @@
+{
+  "deployment": "gb202-tp2-dcp2",
+  "hardware": "2x RTX PRO 6000 Blackwell 96 GB (SM120)",
+  "hyb_int8_poc_252": {
+    "bpw": 2.52,
+    "gpu_mem_gib": 180.1,
+    "loaded_per_gpu_gib": 90.3,
+    "kv_budget_per_gpu_gib": 4.13,
+    "kv_total_gib": 8.2,
+    "kv_tokens": 9815808,
+    "kv_pages": 38343,
+    "snapshots": 1161,
+    "tetris": {
+      "R1_avg": 409.64,
+      "R1_max": 586.85,
+      "R2_avg": 417.73,
+      "R2_max": 595.54,
+      "mean_avg": 413.69,
+      "best_max": 595.54
+    },
+    "prefill_client_toks": {
+      "8k": 27414,
+      "16k": 30848,
+      "32k": 32582,
+      "64k": 33195,
+      "128k": 33072
+    },
+    "prefill_server_toks": {
+      "8k": 27954,
+      "16k": 31237,
+      "32k": 32855,
+      "64k": 33391,
+      "128k": 33219
+    },
+    "prefill_ttft_s": {
+      "8k": 0.3,
+      "16k": 0.53,
+      "32k": 1.01,
+      "64k": 1.97,
+      "128k": 3.96
+    },
+    "decode_0k": {
+      "1": 275.3,
+      "4": 624.5,
+      "8": 1011.6,
+      "16": 1440.5
+    },
+    "decode_32k": {
+      "1": 259.5,
+      "4": 638.8,
+      "8": 1154.0,
+      "16": 1457.1
+    },
+    "ood15_kl": 0.02851,
+    "ood15_top1": 93.65,
+    "ref1214_2k_prefill": 0.09188,
+    "ref1214_8k_prefill": 0.12464,
+    "ref1214_2k_decode1": 0.09062,
+    "ref1214_8k_decode1": 0.09293,
+    "server_critical_errors": 0
+  },
+  "hf_bvt33_260": {
+    "bpw": 2.6,
+    "gpu_mem_gib": 184.7,
+    "loaded_per_gpu_gib": 92.58,
+    "kv_budget_per_gpu_gib": 1.85,
+    "kv_total_gib": 3.7,
+    "kv_tokens": 4310784,
+    "kv_pages": 16839,
+    "snapshots": 510,
+    "tetris": {
+      "R1_avg": 408.13,
+      "R1_max": 603.11,
+      "R2_avg": 403.87,
+      "R2_max": 580.44,
+      "mean_avg": 406.0,
+      "best_max": 603.11
+    },
+    "prefill_client_toks": {
+      "8k": 26273,
+      "16k": 29390,
+      "32k": 31110,
+      "64k": 31770,
+      "128k": 31676
+    },
+    "prefill_server_toks": {
+      "8k": 26750,
+      "16k": 29724,
+      "32k": 31356,
+      "64k": 31944,
+      "128k": 31805
+    },
+    "prefill_ttft_s": {
+      "8k": 0.31,
+      "16k": 0.56,
+      "32k": 1.05,
+      "64k": 2.06,
+      "128k": 4.14
+    },
+    "decode_0k": {
+      "1": 269.8,
+      "4": 600.6,
+      "8": 975.5,
+      "16": 1428.5
+    },
+    "decode_32k": {
+      "1": 252.5,
+      "4": 822.1,
+      "8": 992.2,
+      "16": 1439.7
+    },
+    "ood15_kl": 0.02582,
+    "ood15_top1": 93.12,
+    "ref1214_2k_prefill": 0.09229,
+    "ref1214_8k_prefill": 0.09578,
+    "ref1214_2k_decode1": 0.08522,
+    "ref1214_8k_decode1": 0.1036,
+    "server_critical_errors": 0
+  }
+}

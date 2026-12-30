@@ -1,20 +1,19 @@
-From 82c0dfb9492504d0cda884c0b333c3eeb815884c Mon Sep 17 00:00:00 2001
-From: Martin Vit <martin@voipmonitor.org>
-Date: Wed, 30 Dec 2026 02:15:59 +0000
-Subject: [PATCH 1/2] bvt(v5): support bvt_pair_int8_v1 (HYB-INT8) contract and
- metadata propagation
-
----
- hyperflare_recipes/components/bvt_moe.py      |  53 +++++-
- .../recipes/deepseek41/config.py              |   2 +-
- tests/components/test_bvt_moe.py              | 160 ++++++++++++++++++
- 3 files changed, 205 insertions(+), 10 deletions(-)
-
 diff --git a/hyperflare_recipes/components/bvt_moe.py b/hyperflare_recipes/components/bvt_moe.py
-index c4793b1..63a4cd1 100644
+index c4793b1..752e173 100644
 --- a/hyperflare_recipes/components/bvt_moe.py
 +++ b/hyperflare_recipes/components/bvt_moe.py
-@@ -34,9 +34,11 @@ __all__ = [
+@@ -23,8 +23,9 @@ from typing import Any
+ import torch
+ from safetensors import safe_open
+ 
+-from ignition.preparation.persistent import persistent_copy
++from ignition.preparation.persistent import persistent_copy, persistent_empty
+ from ignition.preparation.tensor_metadata import record_numeric_tensor
++from hyperflare_recipes.components.tiered_moe.packer import layer_transient_scope
+ 
+ __all__ = [
+     "BvtCheckpointSource",
+@@ -34,9 +35,11 @@ __all__ = [
      "load_bvt_pair8k_layer",
  ]
  
@@ -29,7 +28,7 @@ index c4793b1..63a4cd1 100644
  _REQUIRED_SHARD_TENSORS = (
      "w1_codes",
      "w1_expert_offsets",
-@@ -51,11 +53,18 @@ _REQUIRED_SHARD_TENSORS = (
+@@ -51,11 +54,18 @@ _REQUIRED_SHARD_TENSORS = (
  
  _TOP_LEVEL_META_KEYS = (
      "activation",
@@ -48,7 +47,17 @@ index c4793b1..63a4cd1 100644
      "sign_xor_mode",
      "tile_layout",
      "rate_ids",
-@@ -182,7 +191,19 @@ def detect_bvt_checkpoint(
+@@ -158,6 +168,9 @@ def detect_bvt_checkpoint(
+         return None
+     raw_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+     qcfg = raw_cfg.get("quantization_config")
++    if not isinstance(qcfg, dict):
++        text_cfg = raw_cfg.get("text_config")
++        qcfg = text_cfg.get("quantization_config") if isinstance(text_cfg, dict) else None
+     if not isinstance(qcfg, dict) or qcfg.get("quant_method") != "bvt":
+         return None
+ 
+@@ -182,7 +195,19 @@ def detect_bvt_checkpoint(
              f"codebook={codebook!r} in {manifest_path}; expected codec_contract in "
              f"{sorted(_SUPPORTED_CODEC_CONTRACTS)} or format in {sorted(_SUPPORTED_PAIR8K_FORMATS)}"
          )
@@ -69,7 +78,7 @@ index c4793b1..63a4cd1 100644
  
      tp_degree = int(manifest.get("tp_degree") or qcfg.get("tp_degree") or 0)
      if tp_degree <= 0:
-@@ -242,7 +263,11 @@ def detect_bvt_checkpoint(
+@@ -242,7 +267,11 @@ def detect_bvt_checkpoint(
              manifest_defaults[key] = qcfg[key]
      lut_sha256 = str(
          manifest_lut.get("sha256")
@@ -81,7 +90,7 @@ index c4793b1..63a4cd1 100644
          or manifest.get("codebook_lut_sha256")
          or qcfg.get("codebook_lut_sha256")
          or manifest.get("pair8k_lut_sha256")
-@@ -289,7 +314,9 @@ def estimate_bvt_rank_bytes(source: BvtCheckpointSource, *, rank: int = 0) -> in
+@@ -289,7 +318,9 @@ def estimate_bvt_rank_bytes(source: BvtCheckpointSource, *, rank: int = 0) -> in
                  lut_bytes = int(ledger["lut_bytes"])
              else:
                  lut_cfg = meta.get("lut") if isinstance(meta.get("lut"), dict) else {}
@@ -92,7 +101,7 @@ index c4793b1..63a4cd1 100644
                  num_luts = int(lut_cfg.get("num_luts", 1))
                  lut_bytes = lut_entries * 2 * num_luts
              total += int(ledger["total_resident_bytes"]) + lut_bytes
-@@ -354,10 +381,18 @@ def load_bvt_pair8k_layer(
+@@ -354,68 +385,104 @@ def load_bvt_pair8k_layer(
      }
      if isinstance(raw_meta.get("lut"), dict):
          meta_str["lut"] = json.dumps(raw_meta["lut"], sort_keys=True)
@@ -106,6 +115,7 @@ index c4793b1..63a4cd1 100644
 +        "lut_plane1_rms",
 +        "lut_plane1_sha256",
 +        "row_scale_domain",
++        "activation_quant",
 +        "sign_xor_mode",
 +        "tile_layout",
 +    ):
@@ -115,6 +125,218 @@ index c4793b1..63a4cd1 100644
      for rate_key in ("rate_ids", "rate_k_step", "rate_s_bits"):
          if raw_meta.get(rate_key) is not None:
              val = raw_meta[rate_key]
+             meta_str[rate_key] = val if isinstance(val, str) else json.dumps(val)
+     clamp_val = float(raw_meta.get("clamp_scale", default_swiglu_limit))
+ 
+-    runtime = Bvt33Pair8kNativeTPMoE(
+-        cpu_tensors,
+-        meta_str,
+-        layer=int(layer),
+-        tp_rank=int(tp_rank),
+-        world_size=int(world_size),
+-        device=device,
+-        topk=int(top_k),
+-        hidden=int(hidden_size),
+-        intermediate=int(local_intermediate_size),
+-        gated=gated,
+-        activation=activation,
+-        swiglu_limit=clamp_val,
+-    )
+-    runtime.sidecar_manifest_sha256 = source.manifest_sha256
+-    del cpu_tensors
+-
+-    # Persist all runtime tensors into CoreStorage immediately and release transient allocations.
+-    for attr in runtime.persistent_tensors:
+-        old_t = getattr(runtime, attr, None)
+-        if isinstance(old_t, torch.Tensor) and old_t.is_cuda:
+-            pt = persistent_copy(old_t)
+-            record_numeric_tensor(pt)
+-            setattr(runtime, attr, pt)
+-            del old_t
+-    torch.cuda.empty_cache()
+-
+-    prepared = prepare_trellismx_bvt32_experts(
+-        runtime,
+-        meta_str,
+-        top_k=int(top_k),
+-        global_intermediate_size=int(global_intermediate_size),
+-    )
+-
+-    impl = prepared._impl
+-    rep = getattr(impl, "representation", None)
+-    if rep is not None:
+-        val = rep.value
+-        unit_p = persistent_copy(val.w13_global_scale)
+-        record_numeric_tensor(unit_p)
+-        val = dataclasses.replace(val, w13_global_scale=unit_p, w2_global_scale=unit_p)
+-        rep = dataclasses.replace(rep, value=val)
+-        impl = dataclasses.replace(
+-            impl,
+-            a1_gscale=unit_p,
+-            a2_gscale=unit_p,
+-            w1_alphas=unit_p,
+-            w2_alphas=unit_p,
+-            representation=rep,
++    _DIRECT_PERSIST_DTYPES = {
++        "w1_codes": torch.uint8,
++        "w1_expert_offsets": torch.int64,
++        "w1_expert_rates": torch.uint8,
++        "w1_row_scales": torch.float16,
++        "w2_codes": torch.uint8,
++        "w2_expert_offsets": torch.int64,
++        "w2_expert_rates": torch.uint8,
++        "w2_row_scales": torch.float16,
++    }
++    persisted_ptrs: set[int] = set()
++    with layer_transient_scope():
++        for k, want_dtype in _DIRECT_PERSIST_DTYPES.items():
++            if k in cpu_tensors:
++                src_t = cpu_tensors.pop(k)
++                if src_t.dtype != want_dtype:
++                    src_t = src_t.to(dtype=want_dtype)
++                if not src_t.is_contiguous():
++                    src_t = src_t.contiguous()
++                pt = persistent_empty(src_t.shape, want_dtype, device)
++                pt.copy_(src_t, non_blocking=False)
++                del src_t
++                record_numeric_tensor(pt)
++                cpu_tensors[k] = pt
++                persisted_ptrs.add(int(pt.data_ptr()))
++
++        runtime = Bvt33Pair8kNativeTPMoE(
++            cpu_tensors,
++            meta_str,
++            layer=int(layer),
++            tp_rank=int(tp_rank),
++            world_size=int(world_size),
++            device=device,
++            topk=int(top_k),
++            hidden=int(hidden_size),
++            intermediate=int(local_intermediate_size),
++            gated=gated,
++            activation=activation,
++            swiglu_limit=clamp_val,
++        )
++        runtime.sidecar_manifest_sha256 = source.manifest_sha256
++        del cpu_tensors
++
++        # Persist remaining derived tiny tensors (LUT, gate_up_suh, down_svh) into CoreStorage.
++        for attr in runtime.persistent_tensors:
++            old_t = getattr(runtime, attr, None)
++            if isinstance(old_t, torch.Tensor) and old_t.is_cuda:
++                if int(old_t.data_ptr()) in persisted_ptrs:
++                    continue
++                pt = persistent_copy(old_t)
++                record_numeric_tensor(pt)
++                setattr(runtime, attr, pt)
++                del old_t
++
++        prepared = prepare_trellismx_bvt32_experts(
++            runtime,
++            meta_str,
++            top_k=int(top_k),
++            global_intermediate_size=int(global_intermediate_size),
+         )
+-        prepared = dataclasses.replace(prepared, _impl=impl)
+ 
+-    _drop_page_cache(shard_path)
+-    gc.collect()
++        impl = prepared._impl
++        rep = getattr(impl, "representation", None)
++        if rep is not None:
++            val = rep.value
++            unit_p = persistent_copy(val.w13_global_scale)
++            record_numeric_tensor(unit_p)
++            val = dataclasses.replace(val, w13_global_scale=unit_p, w2_global_scale=unit_p)
++            rep = dataclasses.replace(rep, value=val)
++            impl = dataclasses.replace(
++                impl,
++                a1_gscale=unit_p,
++                a2_gscale=unit_p,
++                w1_alphas=unit_p,
++                w2_alphas=unit_p,
++                representation=rep,
++            )
++            prepared = dataclasses.replace(prepared, _impl=impl)
++
++        _drop_page_cache(shard_path)
++        gc.collect()
+     return prepared
+diff --git a/hyperflare_recipes/components/persistent_decode.py b/hyperflare_recipes/components/persistent_decode.py
+index 22bffd8..06fe72f 100644
+--- a/hyperflare_recipes/components/persistent_decode.py
++++ b/hyperflare_recipes/components/persistent_decode.py
+@@ -523,8 +523,6 @@ def _inspect_trellismx_p8(
+     except Exception:
+         return None
+     p8_moe = attachment.runtime
+-    if not (bool(getattr(p8_moe, "full_coupled", False)) and bool(getattr(p8_moe, "deterministic_output", False))):
+-        return None
+     if hidden_size % 512 != 0:
+         return None
+     contract = attachment.contract
+@@ -536,6 +534,22 @@ def _inspect_trellismx_p8(
+         return None
+ 
+     spec = attachment.program_spec()
++    # Native Pure-CuTeDSL BVT v3.2 / v3.3 / HYB-INT8 (bvt_pair_e4m3_v1, bvt_pair_int8_v1) path:
++    # PreFfn emits H128+K32_PERM directly (bvt5_int8_h128 or bvt32_h128) and PostFfn runs v9_direct_fp16.
++    if bool(getattr(spec, "is_bvt33_pair8k", False)) or bool(getattr(spec, "is_bvt32", False)):
++        if not bool(getattr(p8_moe, "apply_h128_in", True)):
++            return None
++        if bool(getattr(p8_moe, "w2_output_h512_fused", False)):
++            return None
++        if int(tokens) > int(getattr(p8_moe, "regime1_max_m", 1024)):
++            return None
++        alpha = str(getattr(p8_moe, "alphabet", getattr(spec, "alphabet", "e4m3")))
++        p8_input_mode = "bvt5_int8_h128" if alpha == "int8" else "bvt32_h128"
++        return (p8_input_mode, 0, True, None, attachment)
++
++    if not (bool(getattr(p8_moe, "full_coupled", False)) and bool(getattr(p8_moe, "deterministic_output", False))):
++        return None
++
+     direct_tokens = _direct_tokens(spec)
+     p8_query = TrellisMxP8Query(
+         backend=attachment.backend.identity,
+@@ -1747,6 +1761,7 @@ class PreparedPersistentDecodeLayer:
+             "rank": self.rank,
+             "max_tokens": self.compile_max_tokens,
+             "fp16_route_output": self.fp16_route_output,
++            "v9_direct_fp16": self.p8_input_mode in ("bvt32_h128", "bvt5_int8_h128"),
+             "transport": mlp_transport,
+             "wire_mode": mlp_wire,
+             "epilogue_mode": self.epilogue_mode,
+@@ -1967,7 +1982,16 @@ class PreparedPersistentDecodeLayer:
+                     from b12x.moe._shared.p8.plan import launch_spec
+ 
+                     factory = p8_att.programs[0]
+-                    p8_spec = launch_spec(p8_att.program_spec(), eff_p8)
++                    raw_spec = p8_att.program_spec()
++                    p8_spec = (
++                        raw_spec
++                        if (
++                            getattr(raw_spec, "is_v9_e2m1", False)
++                            or getattr(raw_spec, "is_bvt33_pair8k", False)
++                            or getattr(raw_spec, "is_bvt32", False)
++                        )
++                        else launch_spec(raw_spec, eff_p8)
++                    )
+                     programs = CompileJob.create(
+                         factory, p8_spec, int(self.max_tokens), int(ordinal)
+                     ).invoke()
+diff --git a/hyperflare_recipes/recipes/deepseek41/bootstrap.py b/hyperflare_recipes/recipes/deepseek41/bootstrap.py
+index c6ab073..7f528ef 100644
+--- a/hyperflare_recipes/recipes/deepseek41/bootstrap.py
++++ b/hyperflare_recipes/recipes/deepseek41/bootstrap.py
+@@ -743,7 +743,7 @@ class PreparationConfig(BasePreparationConfig):
+                     roce_chain=self.roce_chain,
+                 ),
+                 tiered_offload=self.tiered_moe_offload.enabled,
+-                trellismx=self.trellismx_sidecar_sha256 is not None,
++                trellismx=(self.trellismx_sidecar_sha256 is not None or self.bvt_tp_degree is not None),
+                 dcp=self.dcp,
+                 dcp_degree=self.dcp_degree if self.dcp else None,
+                 speculative_graph_budget=int(
 diff --git a/hyperflare_recipes/recipes/deepseek41/config.py b/hyperflare_recipes/recipes/deepseek41/config.py
 index a8a1414..7e74eca 100644
 --- a/hyperflare_recipes/recipes/deepseek41/config.py
@@ -128,215 +350,32 @@ index a8a1414..7e74eca 100644
                  raise ValueError(f"Unsupported DeepSeek V4.1 BVT codec_contract: {quant.get('codec_contract')!r}")
          else:
              if method == "mxfp4_csf" and (type(quant.get("format_version")) is not int
-diff --git a/tests/components/test_bvt_moe.py b/tests/components/test_bvt_moe.py
-index 99a8c28..9b350a6 100644
---- a/tests/components/test_bvt_moe.py
-+++ b/tests/components/test_bvt_moe.py
-@@ -337,3 +337,163 @@ def test_top_level_manifest_defaults_propagate_to_shards(tmp_path: Path) -> None
-     assert m1["lut"]["sha256"] == lut_sha
-     # lut_bytes omitted in byte_ledger -> computed as 4096 * 2 * 8 = 65536 per layer.
-     assert estimate_bvt_rank_bytes(src, rank=0) == (1000 + 65536) + (2000 + 65536)
-+
-+
-+def test_hyb_int8_contract_and_metadata_propagation(tmp_path: Path) -> None:
-+    root = tmp_path / "hyb_int8_ckpt"
-+    root.mkdir(parents=True, exist_ok=True)
-+    lut_sha = "ec42bc5c6c6898350a8e83744d0d9cb9bb51ca7fd7b904ea600035bdc7c9ba4a"
-+    cfg = {
-+        "model_type": "deepseek_v41",
-+        "quantization_config": {
-+            "quant_method": "bvt",
-+            "codec_contract": "bvt_pair_int8_v1",
-+            "format": "bvt_v5_n32k64",
-+            "codebook": "hyb_int8",
-+            "codec_token": "HYB-INT8",
-+            "alphabet": "int8",
-+            "row_scale_domain": "unit_rms_fp16",
-+            "tile_layout": "hyb_n32k64",
-+            "sign_xor_mode": "hash_msb_d2",
-+            "lut_plane1_rms": "33.41075522",
-+            "lut_plane1_sha256": lut_sha,
-+            "tp_degree": 2,
-+            "bvt_manifest": "bvt_manifest.json",
-+        },
-+    }
-+    (root / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
-+    shards = []
-+    for rk in range(2):
-+        fname = f"bvt_layer_03_r{rk}.safetensors"
-+        (root / fname).write_bytes(b"0" * 64)
-+        shards.append(
-+            {
-+                "layer": 3,
-+                "rank": rk,
-+                "file": fname,
-+                "key_mapping": {
-+                    k: f"l3_r{rk}.{k}"
-+                    for k in (
-+                        "w1_codes",
-+                        "w1_expert_offsets",
-+                        "w1_expert_rates",
-+                        "w1_row_scales",
-+                        "w2_codes",
-+                        "w2_expert_offsets",
-+                        "w2_expert_rates",
-+                        "w2_row_scales",
-+                        "codebook_lut_u16",
-+                    )
-+                },
-+                "meta": {
-+                    "byte_ledger": {"total_resident_bytes": 4096},
-+                },
-+            }
+diff --git a/hyperflare_recipes/recipes/deepseek41/recipe.py b/hyperflare_recipes/recipes/deepseek41/recipe.py
+index 0eac8c0..fc26111 100644
+--- a/hyperflare_recipes/recipes/deepseek41/recipe.py
++++ b/hyperflare_recipes/recipes/deepseek41/recipe.py
+@@ -1002,7 +1002,7 @@ def prepare(snapshot, plan, *, compile_forwards, kernel_cache, progress, retain_
+     policy = plan.parameters.resolve_policy(
+         param_ctx,
+         world_size=plan.world_size,
+-        trellismx=(tmx_source is not None),
++        trellismx=(tmx_source is not None or getattr(plan.checkpoint, "bvt_tp_degree", None) is not None),
+         is_sm121=is_sm121,
+         is_roce=(
+             is_dcp_roce_topology(
+@@ -1092,7 +1092,11 @@ def _inspect_trellismx_replacement(metadata: Path, replacement: Checkpoint) -> C
+             ranks=_rank_costs_table(3_043_840, low_overhead_worlds=(1, 2)),
+             plain_ranks=_rank_costs_table(2_841_088, low_overhead_worlds=(1, 2)),
+         )
+-        return DeepSeek41Checkpoint(**base_fields, bvt_tp_degree=int(bvt_src.tp_degree))
++        return DeepSeek41Checkpoint(
++            **base_fields,
++            bvt_tp_degree=int(bvt_src.tp_degree),
++            trellismx_sidecar_bytes=int(bvt_total_bytes),
 +        )
-+    manifest = {
-+        "schema": "bvt_hf_standalone_v1",
-+        "codec_contract": "bvt_pair_int8_v1",
-+        "format": "bvt_v5_n32k64",
-+        "codebook": "hyb_int8",
-+        "codec_token": "HYB-INT8",
-+        "alphabet": "int8",
-+        "row_scale_domain": "unit_rms_fp16",
-+        "tile_layout": "hyb_n32k64",
-+        "sign_xor_mode": "hash_msb_d2",
-+        "rate_ids": [0, 1, 3, 5, 6, 7],
-+        "rate_k_step": [3, 4, 5, 6, 7, 8],
-+        "rate_s_bits": [11, 11, 11, 10, 9, 8],
-+        "lut_plane1_rms": "33.41075522",
-+        "lut_plane1_sha256": lut_sha,
-+        "lut": {
-+            "name": "P1_INT8_8K_D2",
-+            "alphabet": "int8",
-+            "n_entries": 4096,
-+            "rms": 33.41075522,
-+            "raw_u16_sha256": lut_sha,
-+        },
-+        "tp_degree": 2,
-+        "layers": [3],
-+        "ranks": [0, 1],
-+        "shards": shards,
-+    }
-+    (root / "bvt_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-+    src = detect_bvt_checkpoint(root, expected_layers=(3,), world_size=2)
-+    assert src is not None
-+    assert src.codec_contract == "bvt_pair_int8_v1"
-+    assert src.lut_sha256 == lut_sha
-+    resolved = src.resolve_shard_meta(src.require_shard(3, 0))
-+    assert resolved["codec_token"] == "HYB-INT8"
-+    assert resolved["alphabet"] == "int8"
-+    assert resolved["row_scale_domain"] == "unit_rms_fp16"
-+    assert resolved["lut_plane1_rms"] == "33.41075522"
-+    assert resolved["tile_layout"] == "hyb_n32k64"
-+    assert resolved["sign_xor_mode"] == "hash_msb_d2"
-+    assert estimate_bvt_rank_bytes(src, rank=0) == 4096 + 8192
-+
-+    # DeepSeek V4.1 ModelConfig.from_dict accepts both bvt_pair_e4m3_v1 and bvt_pair_int8_v1.
-+    from hyperflare_recipes.recipes.deepseek41.config import ModelConfig
-+
-+    ds41_text = dict(
-+        hidden_size=5120,
-+        num_hidden_layers=40,
-+        num_attention_heads=64,
-+        num_key_value_heads=1,
-+        head_dim=512,
-+        qk_rope_head_dim=64,
-+        q_lora_rank=1280,
-+        o_lora_rank=1024,
-+        o_groups=8,
-+        vocab_size=129280,
-+        moe_intermediate_size=2304,
-+        n_routed_experts=384,
-+        n_shared_experts=1,
-+        num_experts_per_tok=6,
-+        scoring_func="sqrtsoftplus",
-+        index_n_heads=32,
-+        index_head_dim=128,
-+        index_topk=512,
-+        candidate_topk_blocks=2048,
-+        candidate_block_size=8,
-+        hc_mult=4,
-+        sliding_window=128,
-+        engram_max_ngram_size=4,
-+        engram_n_heads=8,
-+        engram_head_dim=256,
-+        compress_ratios=[0] * 2 + [2] * 18 + [1] * 20 + [0] * 3,
-+        kv_source_layer_ids=[2, 8, 14, 20],
-+        index_source_layer_ids=[2, 8, 14, 20, 24, 28, 32, 36],
-+        candidate_source_layer_id=20,
-+        num_nextn_predict_layers=3,
-+        dspark_block_size=5,
-+        dspark_noise_token_id=128799,
-+        dspark_target_layer_ids=[37, 38, 39],
-+        dspark_markov_rank=256,
-+        dspark_n_routed_experts=128,
-+        dspark_num_experts_per_tok=3,
-+    )
-+    for contract in ("bvt_pair_e4m3_v1", "bvt_pair_int8_v1"):
-+        mc = ModelConfig.from_dict(
-+            {
-+                "model_type": "deepseek_v41",
-+                "architectures": ["DeepseekV41ForCausalLM"],
-+                "text_config": ds41_text,
-+                "quantization_config": {
-+                    "quant_method": "bvt",
-+                    "codec_contract": contract,
-+                },
-+            }
-+        )
-+        assert mc.quantization["codec_contract"] == contract
-+    with pytest.raises(ValueError, match="Unsupported DeepSeek V4.1 BVT codec_contract"):
-+        ModelConfig.from_dict(
-+            {
-+                "model_type": "deepseek_v41",
-+                "architectures": ["DeepseekV41ForCausalLM"],
-+                "text_config": ds41_text,
-+                "quantization_config": {
-+                    "quant_method": "bvt",
-+                    "codec_contract": "bvt_bad_v9",
-+                },
-+            }
-+        )
--- 
-2.43.0
-
-
-From 2f0fef33445f3fbdeb92fddd0cfbff09b17d3be6 Mon Sep 17 00:00:00 2001
-From: Martin Vit <martin@voipmonitor.org>
-Date: Wed, 30 Dec 2026 06:15:36 +0000
-Subject: [PATCH 2/2] feat(kimi3): support BVT v4/v5 HYB-INT8 (SiTU, E<=1024)
- routed experts
-
----
- hyperflare_recipes/components/bvt_moe.py      |   4 +
- hyperflare_recipes/recipes/kimi3/bootstrap.py |   2 +-
- hyperflare_recipes/recipes/kimi3/config.py    |   8 +
- hyperflare_recipes/recipes/kimi3/recipe.py    |  54 ++++-
- hyperflare_recipes/recipes/kimi3/weights.py   |  35 +++-
- tests/components/test_bvt_moe.py              | 197 ++++++++++++++++++
- 6 files changed, 294 insertions(+), 6 deletions(-)
-
-diff --git a/hyperflare_recipes/components/bvt_moe.py b/hyperflare_recipes/components/bvt_moe.py
-index 63a4cd1..4f5c2a2 100644
---- a/hyperflare_recipes/components/bvt_moe.py
-+++ b/hyperflare_recipes/components/bvt_moe.py
-@@ -167,6 +167,9 @@ def detect_bvt_checkpoint(
-         return None
-     raw_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-     qcfg = raw_cfg.get("quantization_config")
-+    if not isinstance(qcfg, dict):
-+        text_cfg = raw_cfg.get("text_config")
-+        qcfg = text_cfg.get("quantization_config") if isinstance(text_cfg, dict) else None
-     if not isinstance(qcfg, dict) or qcfg.get("quant_method") != "bvt":
-         return None
+     from .trellismx import resolve_trellismx_source
  
-@@ -387,6 +390,7 @@ def load_bvt_pair8k_layer(
-         "lut_plane1_rms",
-         "lut_plane1_sha256",
-         "row_scale_domain",
-+        "activation_quant",
-         "sign_xor_mode",
-         "tile_layout",
-     ):
+     source = resolve_trellismx_source(metadata)
 diff --git a/hyperflare_recipes/recipes/kimi3/bootstrap.py b/hyperflare_recipes/recipes/kimi3/bootstrap.py
 index a66249b..4e8a559 100644
 --- a/hyperflare_recipes/recipes/kimi3/bootstrap.py
@@ -541,13 +580,173 @@ index 056470d..81b9392 100644
              raise ValueError(f"{m}: expert storage disagrees with quantization configuration")
          hidden, intermediate = c["routed_expert_hidden_size"], c["moe_intermediate_size"] // shard.world_size
 diff --git a/tests/components/test_bvt_moe.py b/tests/components/test_bvt_moe.py
-index 9b350a6..42ef83e 100644
+index 99a8c28..42ef83e 100644
 --- a/tests/components/test_bvt_moe.py
 +++ b/tests/components/test_bvt_moe.py
-@@ -497,3 +497,200 @@ def test_hyb_int8_contract_and_metadata_propagation(tmp_path: Path) -> None:
-                 },
-             }
-         )
+@@ -337,3 +337,360 @@ def test_top_level_manifest_defaults_propagate_to_shards(tmp_path: Path) -> None
+     assert m1["lut"]["sha256"] == lut_sha
+     # lut_bytes omitted in byte_ledger -> computed as 4096 * 2 * 8 = 65536 per layer.
+     assert estimate_bvt_rank_bytes(src, rank=0) == (1000 + 65536) + (2000 + 65536)
++
++
++def test_hyb_int8_contract_and_metadata_propagation(tmp_path: Path) -> None:
++    root = tmp_path / "hyb_int8_ckpt"
++    root.mkdir(parents=True, exist_ok=True)
++    lut_sha = "ec42bc5c6c6898350a8e83744d0d9cb9bb51ca7fd7b904ea600035bdc7c9ba4a"
++    cfg = {
++        "model_type": "deepseek_v41",
++        "quantization_config": {
++            "quant_method": "bvt",
++            "codec_contract": "bvt_pair_int8_v1",
++            "format": "bvt_v5_n32k64",
++            "codebook": "hyb_int8",
++            "codec_token": "HYB-INT8",
++            "alphabet": "int8",
++            "row_scale_domain": "unit_rms_fp16",
++            "tile_layout": "hyb_n32k64",
++            "sign_xor_mode": "hash_msb_d2",
++            "lut_plane1_rms": "33.41075522",
++            "lut_plane1_sha256": lut_sha,
++            "tp_degree": 2,
++            "bvt_manifest": "bvt_manifest.json",
++        },
++    }
++    (root / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
++    shards = []
++    for rk in range(2):
++        fname = f"bvt_layer_03_r{rk}.safetensors"
++        (root / fname).write_bytes(b"0" * 64)
++        shards.append(
++            {
++                "layer": 3,
++                "rank": rk,
++                "file": fname,
++                "key_mapping": {
++                    k: f"l3_r{rk}.{k}"
++                    for k in (
++                        "w1_codes",
++                        "w1_expert_offsets",
++                        "w1_expert_rates",
++                        "w1_row_scales",
++                        "w2_codes",
++                        "w2_expert_offsets",
++                        "w2_expert_rates",
++                        "w2_row_scales",
++                        "codebook_lut_u16",
++                    )
++                },
++                "meta": {
++                    "byte_ledger": {"total_resident_bytes": 4096},
++                },
++            }
++        )
++    manifest = {
++        "schema": "bvt_hf_standalone_v1",
++        "codec_contract": "bvt_pair_int8_v1",
++        "format": "bvt_v5_n32k64",
++        "codebook": "hyb_int8",
++        "codec_token": "HYB-INT8",
++        "alphabet": "int8",
++        "row_scale_domain": "unit_rms_fp16",
++        "tile_layout": "hyb_n32k64",
++        "sign_xor_mode": "hash_msb_d2",
++        "rate_ids": [0, 1, 3, 5, 6, 7],
++        "rate_k_step": [3, 4, 5, 6, 7, 8],
++        "rate_s_bits": [11, 11, 11, 10, 9, 8],
++        "lut_plane1_rms": "33.41075522",
++        "lut_plane1_sha256": lut_sha,
++        "lut": {
++            "name": "P1_INT8_8K_D2",
++            "alphabet": "int8",
++            "n_entries": 4096,
++            "rms": 33.41075522,
++            "raw_u16_sha256": lut_sha,
++        },
++        "tp_degree": 2,
++        "layers": [3],
++        "ranks": [0, 1],
++        "shards": shards,
++    }
++    (root / "bvt_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
++    src = detect_bvt_checkpoint(root, expected_layers=(3,), world_size=2)
++    assert src is not None
++    assert src.codec_contract == "bvt_pair_int8_v1"
++    assert src.lut_sha256 == lut_sha
++    resolved = src.resolve_shard_meta(src.require_shard(3, 0))
++    assert resolved["codec_token"] == "HYB-INT8"
++    assert resolved["alphabet"] == "int8"
++    assert resolved["row_scale_domain"] == "unit_rms_fp16"
++    assert resolved["lut_plane1_rms"] == "33.41075522"
++    assert resolved["tile_layout"] == "hyb_n32k64"
++    assert resolved["sign_xor_mode"] == "hash_msb_d2"
++    assert estimate_bvt_rank_bytes(src, rank=0) == 4096 + 8192
++
++    # DeepSeek V4.1 ModelConfig.from_dict accepts both bvt_pair_e4m3_v1 and bvt_pair_int8_v1.
++    from hyperflare_recipes.recipes.deepseek41.config import ModelConfig
++
++    ds41_text = dict(
++        hidden_size=5120,
++        num_hidden_layers=40,
++        num_attention_heads=64,
++        num_key_value_heads=1,
++        head_dim=512,
++        qk_rope_head_dim=64,
++        q_lora_rank=1280,
++        o_lora_rank=1024,
++        o_groups=8,
++        vocab_size=129280,
++        moe_intermediate_size=2304,
++        n_routed_experts=384,
++        n_shared_experts=1,
++        num_experts_per_tok=6,
++        scoring_func="sqrtsoftplus",
++        index_n_heads=32,
++        index_head_dim=128,
++        index_topk=512,
++        candidate_topk_blocks=2048,
++        candidate_block_size=8,
++        hc_mult=4,
++        sliding_window=128,
++        engram_max_ngram_size=4,
++        engram_n_heads=8,
++        engram_head_dim=256,
++        compress_ratios=[0] * 2 + [2] * 18 + [1] * 20 + [0] * 3,
++        kv_source_layer_ids=[2, 8, 14, 20],
++        index_source_layer_ids=[2, 8, 14, 20, 24, 28, 32, 36],
++        candidate_source_layer_id=20,
++        num_nextn_predict_layers=3,
++        dspark_block_size=5,
++        dspark_noise_token_id=128799,
++        dspark_target_layer_ids=[37, 38, 39],
++        dspark_markov_rank=256,
++        dspark_n_routed_experts=128,
++        dspark_num_experts_per_tok=3,
++    )
++    for contract in ("bvt_pair_e4m3_v1", "bvt_pair_int8_v1"):
++        mc = ModelConfig.from_dict(
++            {
++                "model_type": "deepseek_v41",
++                "architectures": ["DeepseekV41ForCausalLM"],
++                "text_config": ds41_text,
++                "quantization_config": {
++                    "quant_method": "bvt",
++                    "codec_contract": contract,
++                },
++            }
++        )
++        assert mc.quantization["codec_contract"] == contract
++    with pytest.raises(ValueError, match="Unsupported DeepSeek V4.1 BVT codec_contract"):
++        ModelConfig.from_dict(
++            {
++                "model_type": "deepseek_v41",
++                "architectures": ["DeepseekV41ForCausalLM"],
++                "text_config": ds41_text,
++                "quantization_config": {
++                    "quant_method": "bvt",
++                    "codec_contract": "bvt_bad_v9",
++                },
++            }
++        )
 +
 +
 +def test_kimi31_bvt_pair_int8_config_and_detection(tmp_path: Path) -> None:
@@ -745,6 +944,34 @@ index 9b350a6..42ef83e 100644
 +    params = Kimi3Parameters()
 +    ctx = ParameterContext(checkpoint=inspected, gpus=(), root=params)
 +    assert params.filter_world_sizes((4, 8, 16), ctx) == (8,)
--- 
-2.43.0
-
+diff --git a/tests/recipes/test_deepseek41_persistent_decode.py b/tests/recipes/test_deepseek41_persistent_decode.py
+index 0a345b5..1dbdc49 100644
+--- a/tests/recipes/test_deepseek41_persistent_decode.py
++++ b/tests/recipes/test_deepseek41_persistent_decode.py
+@@ -618,6 +618,26 @@ def test_inspect_persistent_decode_layer_fail_closed_guards(monkeypatch):
+     )
+     assert real_inspect_tmx(object(), tokens=4, hidden_size=5120, top_k=6, device=torch.device("cuda:0")) is None
+ 
++    # BVT v3.3 HYB-INT8 (bvt_pair_int8_v1) and HYB-E4M3 (bvt_pair_e4m3_v1) native persistent decode routing.
++    for alpha, exp_mode in (("int8", "bvt5_int8_h128"), ("e4m3", "bvt32_h128")):
++        fake_bvt33_att = SimpleNamespace(
++            runtime=SimpleNamespace(
++                apply_h128_in=True,
++                w2_output_h512_fused=False,
++                regime1_max_m=1024,
++                alphabet=alpha,
++            ),
++            contract=SimpleNamespace(
++                top_k=6, hidden_size=5120, intermediate_size=1152, num_experts=32, device=torch.device("cuda:0")
++            ),
++            program_spec=lambda _a=alpha: SimpleNamespace(is_bvt33_pair8k=True, is_bvt32=True, alphabet=_a),
++        )
++        monkeypatch.setattr(
++            _tmx_p8_mod, "trellismx_p8_attachment", lambda _e, _att=fake_bvt33_att: SimpleNamespace(require_live=lambda: _att)
++        )
++        got = real_inspect_tmx(object(), tokens=16, hidden_size=5120, top_k=6, device=torch.device("cuda:0"))
++        assert got is not None and got[:4] == (exp_mode, 0, True, None) and got[4] is fake_bvt33_att
++
+     # Below-floor rejection on TrellisMX P8 -> fails closed.
+     monkeypatch.setattr(
+         pd_mod, "_inspect_trellismx_p8", lambda *_a, **_kw: ("rp2", 64, True, object(), fake_tmx_att)
