@@ -9,7 +9,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from eidocal_v12.build_eidocal_ptq_v12 import assert_roster_disjointness, write_pantry_bundle
 from eidocal_v12.decontam import DecontamIndex
+from eidocal_v12.eval_eidocal_kld import (
+    aggregate_v12_kld_metrics,
+    compute_protocol_hash,
+    normalize_eval_row_meta,
+    sample_span_exact_positions,
+)
 from eidocal_v12.eidocal_mix import (
     default_ptq_recipe,
     parse_effort_cli,
@@ -305,6 +312,53 @@ def test_opd_loop_detector_and_verbatim_mock_tool_loop() -> None:
             assert "Sidecar resume mismatch" in str(e)
 
 
+def test_eval_kld_v12_span_exact_and_builder_e2e() -> None:
+    assert_roster_disjointness()
+    # Dual v1.1 + v1.2 schema normalization
+    m11 = normalize_eval_row_meta({"row_id": "r1", "domain": "code", "style": "agentic_reasoning", "eval_tier": "ood_only"})
+    assert m11["format"] == "multiturn" and m11["source_tier"] == "ood_only"
+
+    # Span-exact position sampling NEVER scores prompt (0..9) or interleaved tool obs (20..34)!
+    pos = sample_span_exact_positions(50, [(10, 20), (35, 48)], positions_per_row=10)
+    assert len(pos) == 10
+    assert all((10 <= p < 20) or (35 <= p < 48) for p in pos), pos
+
+    # Protocol hash changes when effort map changes
+    h1 = compute_protocol_hash(
+        eval_file_sha256="a", sidecar_manifest_sha256="b", effort_map={"chat": "none", "multiturn": "high"},
+        teacher_model_id="m", teacher_revision="r", tokenizer_digest="t", ordered_row_ids=["x"],
+        top_k=64, positions_per_row=17, max_seq_len=8192,
+    )
+    h2 = compute_protocol_hash(
+        eval_file_sha256="a", sidecar_manifest_sha256="b", effort_map={"chat": "high", "multiturn": "high"},
+        teacher_model_id="m", teacher_revision="r", tokenizer_digest="t", ordered_row_ids=["x"],
+        top_k=64, positions_per_row=17, max_seq_len=8192,
+    )
+    assert h1 != h2
+
+    agg = aggregate_v12_kld_metrics([
+        {"row_id": "1", "domain": "code", "format": "raw_text", "source_tier": "in_family", "programming_language": "rust", "mean_kl": 0.12, "seq_len": 4096},
+        {"row_id": "2", "domain": "general_prose", "format": "raw_text", "source_tier": "ood_only", "language": "korean", "mean_kl": 0.18, "seq_len": 8192},
+    ])
+    assert agg["by_programming_language"]["rust"]["mean_kl"] == 0.12
+    assert agg["by_language"]["korean"]["mean_kl"] == 0.18
+    assert agg["by_context_regime"]["ctx_4k_8k"]["n_rows"] == 2
+
+    # End-to-end partitioned pantry bundle write + SHA256SUMS + manifest
+    p1 = _make_sample_row(domain="code", fmt="raw_text", lang=None, plang="rust", est_tokens=500, text="fn main() { let x = 1; }", lineage_group="org/rust1")
+    e1 = _make_sample_row(
+        domain="grounded_chat", fmt="chat", lang="korean", plang=None, est_tokens=300,
+        messages=[{"role": "user", "content": "안녕하세요"}, {"role": "assistant", "content": "반갑습니다"}],
+        split="eval_dev_384", source_tier="ood_only", source_dataset="OpenAssistant/oasst2", lineage_group="oasst/ko1",
+    )
+    idx = DecontamIndex()
+    with tempfile.TemporaryDirectory() as td:
+        man = write_pantry_bundle(Path(td), [p1], [e1], idx, default_calib_tokens="500")
+        assert any("pool/code/rust." in k for k in man["shards"]), man["shards"]
+        assert (Path(td) / "decontam_index.bin").exists()
+        assert (Path(td) / "SHA256SUMS.txt").exists()
+
+
 if __name__ == "__main__":
     for fn in [
         test_default_recipe_exact_arithmetic,
@@ -314,7 +368,8 @@ if __name__ == "__main__":
         test_multichannel_decontam_cjk_code_repo_and_minhash,
         test_verifier_runtime_error_guards,
         test_opd_loop_detector_and_verbatim_mock_tool_loop,
+        test_eval_kld_v12_span_exact_and_builder_e2e,
     ]:
         fn()
         print(f"PASS: {fn.__name__}")
-    print("ALL EIDOCAL v1.2.0 UNIT TESTS PASSED (7/7)")
+    print("ALL EIDOCAL v1.2.0 UNIT TESTS PASSED (8/8)")
