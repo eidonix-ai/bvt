@@ -1,0 +1,14 @@
+{
+  "samples": 50344,
+  "gfx_mhz_mean": 2156.4,
+  "gfx_mhz_median": 2167.0,
+  "gfx_mhz_p95": 2190.0,
+  "gfx_mhz_max": 2362.0,
+  "mem_mhz_active_median": 13365.0,
+  "mem_mhz_max": 14001.0,
+  "power_w_mean": 271.4,
+  "power_w_max": 306.7,
+  "power_limit_w": 300.0,
+  "temp_c_max": 90.0,
+  "non_idle_throttle_samples": 0
+}

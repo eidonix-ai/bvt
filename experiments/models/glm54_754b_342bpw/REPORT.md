@@ -23,10 +23,10 @@
 - **Cold Prefill:** `2,764.9 tok/s (2K)` · **`2,859.2 tok/s (8K)`** · `2,738.1 tok/s (32K)` · `2,313.4 tok/s (128K e2e)`
 - **MTP-5 Decode (`384`-tok chat):** **`91.1 tok/s (C=1)`** · `172.7 (C=4)` · `221.2 (C=8)` · `288.2 (C=16)` · **`420.5 tok/s (C=32)`**
 
-## 3. Tier-2 Reasoning (`T=1.0, top_p=0.95, top_k=-1, max_new_tokens=16384, seed=42`, `0` errors)
+## 3. Tier-2 Reasoning — Authoritative Clean `64K` (`max_new_tokens=65536`, `T=1.0, top_p=0.95, top_k=-1, seed=42`, `0` errors)
 
-| Benchmark | Correct / N | Accuracy | Notes |
+| Benchmark | `64K` Authoritative | Prior `16K` Capped (disclosed) | Notes (`64K` run) |
 |---|---:|---:|---|
-| **AIME 24+25** | **55 / 60** | **91.67%** | AIME 2024: `28/30` (`93.33%`), AIME 2025: `27/30` (`90.00%`); `0` errors, `4` length-capped |
-| **GPQA Diamond** | **163 / 198** | **82.32%** | `0` errors, `27` length-capped |
-| **MATH-500** (`math_verify` main-thread) | **493 / 500** | **98.60%** | `0` errors, `1` length-capped. Note: inline threaded runner hit `SIGALRM` `ValueError` in `math_verify` and fell back to exact string match (`405/500 = 81.0%`); both figures archived in `raw_math500_regrade_math_verify.json`. |
+| **AIME 24+25** | **57 / 60 (95.00%)** | 55 / 60 (91.67%) | **`+3.33 pp`** recovery; AIME 2024: `28/30` (`93.33%`), AIME 2025: `29/30` (`96.67%`); `0` errors, `3` length-capped (`57/57 = 100%` on finished items) |
+| **GPQA Diamond** | **176 / 198 (88.89%)** | 163 / 198 (82.32%) | **`+6.57 pp`** recovery (`16K` had clipped `27` items mid-thought); `0` errors, `9` length-capped |
+| **MATH-500** (`math_verify`) | **495 / 500 (99.00%)** | 493 / 500 (98.60%) | **`+0.40 pp`** recovery; `0` errors, `0` length-capped, SIGALRM-free `math_verify(parsing_timeout=None, timeout_seconds=None)` |

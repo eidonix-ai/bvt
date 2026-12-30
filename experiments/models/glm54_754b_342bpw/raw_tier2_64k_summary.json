@@ -1,0 +1,43 @@
+{
+  "model": "GLM-5.4-BVT-HYB-E4M3-3.42bpw",
+  "protocol": "tier2_reasoning_64k_clean",
+  "max_new_tokens": 65536,
+  "sampling": {
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": -1,
+    "seed": 42
+  },
+  "concurrency": 12,
+  "tasks": {
+    "aime": {
+      "n": 60,
+      "correct": 57,
+      "accuracy_pct": 95.0,
+      "errors": 0,
+      "length_caps": 3,
+      "avg_completion_tokens": 10460.9,
+      "max_completion_tokens": 65536,
+      "aime_2024": "28/30",
+      "aime_2025": "29/30"
+    },
+    "gpqa_diamond": {
+      "n": 198,
+      "correct": 176,
+      "accuracy_pct": 88.89,
+      "errors": 0,
+      "length_caps": 9,
+      "avg_completion_tokens": 9946.9,
+      "max_completion_tokens": 65536
+    },
+    "math500": {
+      "n": 500,
+      "correct": 495,
+      "accuracy_pct": 99.0,
+      "errors": 0,
+      "length_caps": 0,
+      "avg_completion_tokens": 1203.0,
+      "max_completion_tokens": 28329
+    }
+  }
+}
