@@ -610,6 +610,17 @@ def _wave_worker(
             f"{rec['t_total_s']:5.1f}s | w1={rec['mean_w1_nse']:.5f} w2={rec['mean_w2_nse']:.5f} beta={rec['mean_beta']:.4f}",
             flush=True,
         )
+        # Hard fail-fast sanity gate: abort immediately if any layer produces anomalous NSE/beta
+        if not (
+            0.0 < rec["mean_w1_nse"] < 0.04
+            and 0.0 < rec["mean_w2_nse"] < 0.04
+            and 0.94 <= rec["mean_beta"] <= 1.06
+        ):
+            raise RuntimeError(
+                f"FAIL-FAST GATE TRIGGERED on L{layer:02d}: "
+                f"w1_nse={rec['mean_w1_nse']:.6f}, w2_nse={rec['mean_w2_nse']:.6f}, "
+                f"beta={rec['mean_beta']:.4f}"
+            )
         result_q.put(rec)
     except Exception as exc:
         result_q.put({"layer": layer, "error": f"{exc}\n{traceback.format_exc()}"})

@@ -28,6 +28,11 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
 from .schema import EFFORT_TIERS, derive_row_seed
+from .thinking_adapter import (
+    THINKING_ADAPTERS,
+    isolate_thinking_and_answer_spans,
+    verify_clean_start_stop_tokens,
+)
 
 _THINK_OPEN = "<think>"
 _THINK_CLOSE = "</think>"
@@ -252,18 +257,62 @@ def run_verbatim_mock_tool_loop(
     delta_tool_obs_fn: Callable[[List[Tuple[ParsedToolCall, Dict[str, Any]]]], List[int]],
     tool_parser: str = "auto",
     max_agent_turns: int = 6,
+    bos_token_id: Optional[int] = None,
+    eos_token_ids: Sequence[int] = (),
+    expect_bos: bool = True,
+    think_open_ids: Optional[Sequence[int]] = None,
+    think_close_ids: Optional[Sequence[int]] = None,
 ) -> Dict[str, Any]:
     """Run deterministic verbatim token-ID multi-turn agentic loop (zero BPE/JSON re-serialization drift!).
 
-    `generate_fn(running_ids)` -> `(completion_token_ids, completion_text, finish_reason)`
-    `delta_tool_obs_fn([(call, obs), ...])` -> exact token IDs appending parallel tool observations +
-    next assistant generation prompt (verified at startup with an interleaved-<think> 2-turn probe!).
+    Validates clean BOS/EOS start/stop boundaries and (when `think_open_ids`/`think_close_ids`
+    are provided) isolates exact token-level `thinking_spans` and `answer_spans` inside every
+    `assistant_span` so OPD/QAD/KLD can weight or audit reasoning and visible answers cleanly.
     """
+    if bos_token_id is not None:
+        verify_clean_start_stop_tokens(
+            prompt_ids, bos_token_id=bos_token_id, expect_bos=expect_bos, expect_terminal_eos=False
+        )
     sandbox = MockToolSandbox(context_files)
     running_ids = list(prompt_ids)
     assistant_spans: List[Tuple[int, int]] = []
     turns_log: List[Dict[str, Any]] = []
     parse_retries = 0
+
+    def _finalize_ok() -> Dict[str, Any]:
+        if bos_token_id is not None or eos_token_ids:
+            verify_clean_start_stop_tokens(
+                running_ids,
+                bos_token_id=bos_token_id,
+                eos_token_ids=eos_token_ids,
+                expect_bos=expect_bos,
+                expect_terminal_eos=bool(eos_token_ids),
+            )
+        thinking_spans: List[Tuple[int, int]] = []
+        answer_spans: List[Tuple[int, int]] = list(assistant_spans)
+        if think_open_ids and think_close_ids:
+            part = isolate_thinking_and_answer_spans(
+                running_ids,
+                assistant_spans,
+                think_open_ids=think_open_ids,
+                think_close_ids=think_close_ids,
+            )
+            thinking_spans = part["thinking_spans"]
+            answer_spans = part["answer_spans"]
+        return {
+            "status": "ok",
+            "input_ids": running_ids,
+            "assistant_spans": assistant_spans,
+            "thinking_spans": thinking_spans,
+            "answer_spans": answer_spans,
+            "non_pad_tokens": len(running_ids),
+            "loss_tokens": sum(e - s for s, e in assistant_spans),
+            "thinking_tokens": sum(e - s for s, e in thinking_spans),
+            "answer_tokens": sum(e - s for s, e in answer_spans),
+            "agent_turns": len(assistant_spans),
+            "proposed_patch": sandbox.proposed_patch,
+            "turns": turns_log,
+        }
 
     for turn in range(max_agent_turns):
         comp_ids, comp_text, finish_reason = generate_fn(running_ids)
@@ -292,16 +341,7 @@ def run_verbatim_mock_tool_loop(
 
         if not calls:
             turns_log.append({"turn": turn, "tool_calls": 0, "terminal": True})
-            return {
-                "status": "ok",
-                "input_ids": running_ids,
-                "assistant_spans": assistant_spans,
-                "non_pad_tokens": len(running_ids),
-                "loss_tokens": sum(e - s for s, e in assistant_spans),
-                "agent_turns": len(assistant_spans),
-                "proposed_patch": sandbox.proposed_patch,
-                "turns": turns_log,
-            }
+            return _finalize_ok()
 
         obs_pairs: List[Tuple[ParsedToolCall, Dict[str, Any]]] = []
         terminal = False
@@ -311,16 +351,7 @@ def run_verbatim_mock_tool_loop(
             terminal = terminal or is_term
         turns_log.append({"turn": turn, "tool_calls": len(calls), "terminal": terminal})
         if terminal:
-            return {
-                "status": "ok",
-                "input_ids": running_ids,
-                "assistant_spans": assistant_spans,
-                "non_pad_tokens": len(running_ids),
-                "loss_tokens": sum(e - s for s, e in assistant_spans),
-                "agent_turns": len(assistant_spans),
-                "proposed_patch": sandbox.proposed_patch,
-                "turns": turns_log,
-            }
+            return _finalize_ok()
 
         obs_ids = delta_tool_obs_fn(obs_pairs)
         running_ids.extend(obs_ids)

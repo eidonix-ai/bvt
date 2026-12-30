@@ -496,8 +496,19 @@ def _row_token_counts(
     msgs = row.get("messages") or []
     if isinstance(msgs, str):
         msgs = json.loads(msgs)
-    total_chars = sum(len(str(m.get("content") or "")) for m in msgs if isinstance(m, dict))
-    asst_chars = sum(len(str(m.get("content") or "")) for m in msgs if isinstance(m, dict) and m.get("role") == "assistant")
+    total_chars = 0
+    asst_chars = 0
+    for m in msgs:
+        if not isinstance(m, dict):
+            continue
+        c_len = len(str(m.get("content") or ""))
+        rc_len = len(str(m.get("reasoning_content") or ""))
+        tc_raw = m.get("tool_calls")
+        tc_len = len(tc_raw if isinstance(tc_raw, str) else json.dumps(tc_raw, ensure_ascii=False)) if tc_raw else 0
+        m_len = c_len + rc_len + tc_len
+        total_chars += m_len
+        if m.get("role") == "assistant":
+            asst_chars += m_len
     frac = (asst_chars / total_chars) if total_chars > 0 else 0.5
     return est, max(1, int(round(est * frac)))
 

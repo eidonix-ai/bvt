@@ -39,7 +39,15 @@ from eidocal_v12.schema import (
     count_logical_turns,
     make_row_id,
 )
+from eidocal_v12.thinking_adapter import (
+    extract_reasoning_content,
+    isolate_thinking_and_answer_spans,
+    normalize_assistant_message_thinking,
+    verify_clean_start_stop_tokens,
+)
 from eidocal_v12.verify_eidocal_ptq import (
+    canonical_decontam_text,
+    redact_personal_emails,
     verify_bos_and_mask_hygiene,
     verify_cross_split_and_ood_invariants,
     verify_row_hygiene,
@@ -352,7 +360,7 @@ def test_eval_kld_v12_span_exact_and_builder_e2e() -> None:
     p2 = _make_sample_row(
         domain="general_prose", fmt="raw_text", lang="english", plang=None, est_tokens=500,
         text="The quick brown fox jumps over the lazy dog in a crisp prose paragraph.",
-        source_dataset="HPLT/HPLT2.0_cleaned", license_spdx="CC0-1.0", lineage_group="hplt/en1",
+        source_dataset="common-pile/pressbooks_filtered", license_spdx="CC-BY-4.0", lineage_group="pressbooks/en1",
     )
     e1 = _make_sample_row(
         domain="grounded_chat", fmt="chat", lang="korean", plang=None, est_tokens=300,
@@ -373,6 +381,13 @@ def test_eval_kld_v12_span_exact_and_builder_e2e() -> None:
         assert (td_path / "CREDITS_AND_LICENSES.md").exists()
         assert (td_path / "NOTICE").exists()
         assert (td_path / "LICENSE").exists()
+        assert len((td_path / "LICENSE").read_text(encoding="utf-8")) > 8000
+        assert "Apache License" in (td_path / "LICENSE").read_text(encoding="utf-8")
+        assert "Modifications" in (td_path / "NOTICE").read_text(encoding="utf-8")
+        assert set(man["in_family_upstream_sources"]) == {
+            "common-pile/stackv2_edu_filtered",
+            "common-pile/pressbooks_filtered",
+        }
         # Verify EVERY hash in SHA256SUMS.txt matches exact bytes on disk (including manifest.json & LICENSE!)
         import hashlib as _hl
         for line in (td_path / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
@@ -471,6 +486,153 @@ def test_audit_regressions_c1_through_m2() -> None:
         assert "unexpected BOS" in str(e)
 
 
+def test_thinking_adapter_and_clean_start_stop_tokens() -> None:
+    rc, clean = extract_reasoning_content("<think>step 1\nstep 2</think>\nFinal answer: 42.")
+    assert rc == "step 1\nstep 2" and clean == "Final answer: 42."
+
+    # Harmony format extraction
+    h_rc, h_clean = extract_reasoning_content(
+        "<|channel|>analysis<|message|>check derivative<|end|><|start|>assistant<|channel|>final<|message|>2x<|return|>",
+        family="auto",
+    )
+    assert h_rc == "check derivative" and h_clean == "2x"
+
+    # Unbalanced <think> fails closed
+    try:
+        extract_reasoning_content("<think>truncated reasoning without close")
+        raise AssertionError("Unclosed <think> must fail closed")
+    except ValueError:
+        pass
+
+    norm_msg = normalize_assistant_message_thinking({"role": "assistant", "content": "<think>plan</think>done"})
+    assert norm_msg["reasoning_content"] == "plan" and norm_msg["content"] == "done"
+
+    # Verbatim token-level thinking_spans vs answer_spans isolation
+    # tokens: [BOS=1, u=2, u=3, <think>=100, t1=101, t2=102, </think>=103, a1=200, a2=201, EOS=2]
+    ids = [1, 2, 3, 100, 101, 102, 103, 200, 201, 2]
+    spans = isolate_thinking_and_answer_spans(ids, [(3, 10)], think_open_ids=[100], think_close_ids=[103])
+    assert spans["thinking_spans"] == [(3, 7)]
+    assert spans["answer_spans"] == [(7, 10)]
+
+    verify_clean_start_stop_tokens(ids, bos_token_id=1, eos_token_ids=[2], expect_bos=True, expect_terminal_eos=True)
+    try:
+        verify_clean_start_stop_tokens([1, 1, 5, 2], bos_token_id=1, eos_token_ids=[2], expect_bos=True, expect_terminal_eos=True)
+        raise AssertionError("Double BOS must fail closed")
+    except ValueError as e:
+        assert "Double-BOS" in str(e)
+    try:
+        verify_clean_start_stop_tokens([1, 5, 6], bos_token_id=1, eos_token_ids=[2], expect_bos=True, expect_terminal_eos=True)
+        raise AssertionError("Missing EOS must fail closed")
+    except ValueError as e:
+        assert "Missing terminal EOS" in str(e)
+
+    # OPD mock loop with thinking_spans + answer_spans + BOS/EOS verification
+    def _gen(_ids):
+        return ([100, 101, 103, 200, 201, 2], "<think>ok</think>Final patched response.", "stop")
+
+    res = run_verbatim_mock_tool_loop(
+        [1, 10, 11],
+        {},
+        generate_fn=_gen,
+        delta_tool_obs_fn=lambda _p: [],
+        think_open_ids=[100],
+        think_close_ids=[103],
+        bos_token_id=1,
+        eos_token_ids=[2],
+        expect_bos=True,
+    )
+    assert res["status"] == "ok"
+    assert res["thinking_spans"] == [(3, 6)]
+    assert res["answer_spans"] == [(6, 9)]
+    assert res["thinking_tokens"] == 3 and res["answer_tokens"] == 3
+
+    # Mixer counts reasoning_content in loss_tokens!
+    r_think = _make_sample_row(
+        domain="math", fmt="chat", lang="english", plang=None, est_tokens=1000,
+        messages=[
+            {"role": "user", "content": "Solve x+1=2"},
+            {"role": "assistant", "reasoning_content": "x " * 400, "content": "1"},
+        ],
+        lineage_group="math/think1",
+    )
+    mix_out = run_mix([r_think], {"schema": "eidocal.mix.v2", "tokens": 1000, "domains": {"math": {"pct": 100, "format": {"chat": 100}}}})
+    assert mix_out["receipt"]["realized_loss_tokens"] > 800, mix_out["receipt"]
+
+
+def test_clean_room_qa_hardening_regressions() -> None:
+    # Hindi Devanagari matras (combining marks) preserved in spaced 8-gram decontam!
+    idx = DecontamIndex()
+    hi_q = "समीकरण का सही मान ज्ञात कीजिए और चरणबद्ध समाधान स्पष्ट रूप से लिखिए"
+    idx.add_benchmark_text(hi_q, is_code=False)
+    assert idx.check_candidate(text=f"प्रश्न: {hi_q}।") == "spaced_8gram_hit"
+
+    # Personal email redaction preserves safe placeholders and strips real emails
+    red = redact_personal_emails("Contact alice.smith@realcorp.io or dev@example.com or yatesdr@users.noreply.github.com")
+    assert "[REDACTED_EMAIL]" in red and "alice.smith@realcorp.io" not in red
+    assert "dev@example.com" in red and "yatesdr@users.noreply.github.com" in red
+
+    # Unredacted email fails closed under default strict_email=True
+    bad_email = _make_sample_row(
+        domain="general_prose", fmt="raw_text", lang="english", plang=None, est_tokens=100,
+        text="Please send all correspondence to john.doe@privatebank.org regarding the quarterly report.",
+        source_dataset="common-pile/pressbooks_filtered", license_spdx="CC-BY-4.0", lineage_group="pb/e1",
+    )
+    try:
+        verify_row_hygiene(bad_email)
+        raise AssertionError("Personal email must fail closed")
+    except RuntimeError as e:
+        assert "personal email" in str(e)
+
+    # Unbalanced <think> fails closed in verify_row_hygiene
+    bad_think = _make_sample_row(
+        domain="math", fmt="chat", lang="english", plang=None, est_tokens=100,
+        messages=[{"role": "user", "content": "Prove it"}, {"role": "assistant", "content": "<think>cut off"}],
+        lineage_group="m/t1",
+    )
+    try:
+        verify_row_hygiene(bad_think)
+        raise AssertionError("Unbalanced <think> must fail closed")
+    except RuntimeError as e:
+        assert "unbalanced <think>" in str(e)
+
+    # Script purity fails closed when declared korean row is pure English
+    bad_script = _make_sample_row(
+        domain="general_prose", fmt="raw_text", lang="korean", plang=None, est_tokens=100,
+        text="This is entirely English text mislabeled as Korean prose with zero Hangul characters anywhere in it.",
+        source_dataset="common-pile/pressbooks_filtered", license_spdx="CC-BY-4.0", lineage_group="pb/k1",
+    )
+    try:
+        verify_row_hygiene(bad_script)
+        raise AssertionError("Script purity mismatch must fail closed")
+    except RuntimeError as e:
+        assert "script purity" in str(e)
+
+    # Minified single-line code blob fails closed
+    bad_min = _make_sample_row(
+        domain="code", fmt="raw_text", lang=None, plang="javascript", est_tokens=500,
+        text="var a=1;" * 350, lineage_group="org/min1",
+    )
+    try:
+        verify_row_hygiene(bad_min)
+        raise AssertionError("Minified JS blob must fail closed")
+    except RuntimeError as e:
+        assert "minified" in str(e)
+
+    # Unified canonical_decontam_text includes reasoning_content and strips system prompt
+    msg_row = _make_sample_row(
+        domain="math", fmt="chat", lang="english", plang=None, est_tokens=100,
+        messages=[
+            {"role": "system", "content": "SYSTEM_BOILERPLATE_ONLY"},
+            {"role": "user", "content": "User prompt"},
+            {"role": "assistant", "reasoning_content": "Secret scratchpad", "content": "Final answer"},
+        ],
+        lineage_group="m/c1",
+    )
+    canon = canonical_decontam_text(msg_row)
+    assert "SYSTEM_BOILERPLATE_ONLY" not in canon
+    assert "Secret scratchpad" in canon and "Final answer" in canon
+
+
 if __name__ == "__main__":
     for fn in [
         test_default_recipe_exact_arithmetic,
@@ -482,7 +644,9 @@ if __name__ == "__main__":
         test_opd_loop_detector_and_verbatim_mock_tool_loop,
         test_eval_kld_v12_span_exact_and_builder_e2e,
         test_audit_regressions_c1_through_m2,
+        test_thinking_adapter_and_clean_start_stop_tokens,
+        test_clean_room_qa_hardening_regressions,
     ]:
         fn()
         print(f"PASS: {fn.__name__}")
-    print("ALL EIDOCAL v1.2.0 UNIT TESTS PASSED (9/9)")
+    print("ALL EIDOCAL v1.2.0 UNIT TESTS PASSED (11/11)")

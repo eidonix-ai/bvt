@@ -44,7 +44,7 @@ from .schema import (
 )
 from .verify_eidocal_ptq import verify_cross_split_and_ood_invariants, verify_row_hygiene
 
-# Locked §2.4A In-Family Upstreams (strictly disjoint from OOD_ONLY_SOURCES!)
+# Locked §2.4A In-Family Upstreams (1:1 authoritative roster — strictly disjoint from OOD_ONLY_SOURCES!)
 IN_FAMILY_SOURCES: Dict[str, List[str]] = {
     "code": [
         "common-pile/stackv2_edu_filtered",
@@ -52,51 +52,45 @@ IN_FAMILY_SOURCES: Dict[str, List[str]] = {
         "nvidia/Nemotron-SFT-SWE-v3",
         "nvidia/Nemotron-Terminal-Corpus",
         "nebius/SWE-rebench-V2",
-        "nebius/SWE-rebench-V2-PRs",
-        "nebius/SWE-rebench-openhands-trajectories",
+        "nvidia/HelpSteer3",
     ],
     "structured_tools": [
         "Agent-Ark/Toucan-1.5M",
         "nvidia/Nemotron-Post-Training-Dataset-v1",
-        "nvidia/Nemotron-RL-agent-workplace_assistant",
+        "bigcode/commitpackft",
         "common-pile/stackv2_edu_filtered",
     ],
     "math": [
         "OVHaiLLM/Math-Enrich-Multilingual",
         "nvidia/OpenMathReasoning",
-        "open-thoughts/OpenThoughts3-1.2M",
         "common-pile/arxiv_papers_filtered",
     ],
     "science": [
-        "nvidia/Nemotron-Science-v1",
         "nvidia/OpenScienceReasoning-2",
-        "open-thoughts/OpenThoughts3-1.2M",
         "common-pile/arxiv_papers_filtered",
-        "HuggingFaceTB/cosmopedia",
+        "nvidia/HelpSteer3",
     ],
     "general_prose": [
-        "HPLT/HPLT2.0_cleaned",
+        "PleIAs/common_corpus",
         "common-pile/news_filtered",
         "common-pile/pressbooks_filtered",
         "common-pile/doab_filtered",
-        "HuggingFaceTB/dclm-edu",
         "HuggingFaceTB/cosmopedia",
     ],
     "tech_docs": [
         "common-pile/stackv2_edu_filtered",
         "common-pile/github_archive_filtered",
-        "HuggingFaceTB/cosmopedia",
+        "nvidia/HelpSteer2",
     ],
     "legal": [
         "coastalcph/multi_eurlex",
-        "ddrg/super_eurlex",
         "nvidia/Nemotron-Pretraining-Legal-v1",
         "common-pile/caselaw_access_project_filtered",
     ],
     "grounded_chat": [
         "CohereLabs/aya_collection",
         "nvidia/HelpSteer2",
-        "common-pile/github_archive_filtered",
+        "nvidia/HelpSteer3",
     ],
 }
 
@@ -104,36 +98,35 @@ IN_FAMILY_SOURCES: Dict[str, List[str]] = {
 OOD_ONLY_SOURCES: Dict[str, List[str]] = {
     "grounded_chat": ["OpenAssistant/oasst2"],
     "structured_tools": ["HuggingFaceTB/smoltalk2"],
-    "code": ["codeparrot/github-code-clean", "common-pile/python_enhancement_proposals_filtered"],
+    "code": ["common-pile/python_enhancement_proposals_filtered"],
     "math": ["open-r1/OpenR1-Math-220k"],
-    "science": ["common-pile/pubmed_filtered", "qiaojin/PubMedQA"],
-    "legal": ["common-pile/usgpo_filtered", "common-pile/regulations_filtered"],
-    "tech_docs": ["common-pile/libretexts_filtered", "common-pile/uspto_filtered"],
-    "general_prose": [
-        "common-pile/project_gutenberg_filtered",
-        "common-pile/oercommons_filtered",
-        "common-pile/youtube_filtered",
-    ],
+    "science": ["common-pile/pubmed_filtered"],
+    "legal": ["common-pile/usgpo_filtered"],
+    "tech_docs": ["common-pile/libretexts_filtered"],
+    "general_prose": ["common-pile/project_gutenberg_filtered"],
 }
 
-# HPLT/HPLT2.0_cleaned exact HF config slugs for all 16 pinned human languages
-HPLT2_CONFIG_BY_LANG: Dict[str, str] = {
-    "english": "eng_Latn",
-    "chinese": "zho_Hans",
-    "japanese": "jpn_Jpan",
-    "korean": "kor_Hang",
-    "spanish": "spa_Latn",
-    "german": "deu_Latn",
-    "french": "fra_Latn",
-    "russian": "rus_Cyrl",
-    "arabic": "ara_Arab",
-    "portuguese": "por_Latn",
-    "italian": "ita_Latn",
-    "hindi": "hin_Deva",
-    "vietnamese": "vie_Latn",
-    "polish": "pol_Latn",
-    "turkish": "tur_Latn",
-    "dutch": "nld_Latn",
+# Upstream licensor & license URI metadata for CC-BY-4.0 §3(a)(1) & Apache-2.0 attribution compliance
+UPSTREAM_ATTRIBUTION: Dict[str, Tuple[str, str]] = {
+    "OpenAssistant/oasst2": ("LAION / OpenAssistant Contributors", "https://www.apache.org/licenses/LICENSE-2.0"),
+    "HuggingFaceTB/smoltalk2": ("Hugging Face (SmolTalk2 smolagents_toolcalling_traces_think)", "https://www.apache.org/licenses/LICENSE-2.0"),
+    "open-r1/OpenR1-Math-220k": ("Hugging Face Open-R1 Contributors", "https://www.apache.org/licenses/LICENSE-2.0"),
+    "bigcode/commitpackft": ("BigCode Project Contributors (per-row permissive SPDX)", "https://opensource.org/licenses/MIT"),
+    "nvidia/Nemotron-SFT-SWE-v3": ("NVIDIA Corporation", "https://creativecommons.org/licenses/by/4.0/"),
+    "nvidia/Nemotron-Terminal-Corpus": ("NVIDIA Corporation", "https://creativecommons.org/licenses/by/4.0/"),
+    "nebius/SWE-rebench-V2": ("Nebius AI (per-row permissive repository SPDX)", "https://creativecommons.org/licenses/by/4.0/"),
+    "Agent-Ark/Toucan-1.5M": ("Agent-Ark Contributors", "https://www.apache.org/licenses/LICENSE-2.0"),
+    "nvidia/Nemotron-Post-Training-Dataset-v1": ("NVIDIA Corporation", "https://creativecommons.org/licenses/by/4.0/"),
+    "OVHaiLLM/Math-Enrich-Multilingual": ("OVHcloud AI Contributors", "https://www.apache.org/licenses/LICENSE-2.0"),
+    "nvidia/OpenMathReasoning": ("NVIDIA Corporation", "https://creativecommons.org/licenses/by/4.0/"),
+    "nvidia/OpenScienceReasoning-2": ("NVIDIA Corporation", "https://creativecommons.org/licenses/by/4.0/"),
+    "HuggingFaceTB/cosmopedia": ("Hugging Face (Cosmopedia web_samples_v2)", "https://www.apache.org/licenses/LICENSE-2.0"),
+    "coastalcph/multi_eurlex": ("European Union (EUR-Lex, Decision 2011/833/EU) / CoastalNLP", "https://creativecommons.org/licenses/by/4.0/"),
+    "nvidia/Nemotron-Pretraining-Legal-v1": ("NVIDIA Corporation", "https://creativecommons.org/licenses/by/4.0/"),
+    "CohereLabs/aya_collection": ("Cohere Labs / Aya Contributors (aya_dataset)", "https://www.apache.org/licenses/LICENSE-2.0"),
+    "nvidia/HelpSteer2": ("NVIDIA Corporation", "https://creativecommons.org/licenses/by/4.0/"),
+    "nvidia/HelpSteer3": ("NVIDIA Corporation", "https://creativecommons.org/licenses/by/4.0/"),
+    "PleIAs/common_corpus": ("Pleias / Common Corpus Contributors (Public-Domain & CC0-1.0 Written texts)", "https://creativecommons.org/publicdomain/zero/1.0/"),
 }
 
 # OVHaiLLM/Math-Enrich-Multilingual exact config slugs (15/16 target languages)
@@ -297,17 +290,180 @@ _APACHE_2_LICENSE_TEXT = """                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
 
-TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
-This EidoCal-PTQ v1.2.0 compilation, its metadata schema, decontam index,
-verification suite, and mixer tooling are licensed under the Apache License,
-Version 2.0. You may obtain a copy of the full license text at:
-    http://www.apache.org/licenses/LICENSE-2.0
+   1. Definitions.
 
-Each individual row in `pool/` and `eval*.jsonl` retains its verified permissive
-upstream SPDX identifier (`license_spdx`), `source_dataset`, `source_revision`,
-and `source_url`. See `CREDITS_AND_LICENSES.md` and `NOTICE` for complete
-upstream attribution.
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, patent trademark,
+          and attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright notice to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including without limitation any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      governing terms of use and assume any risks associated with Your
+      exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and accept support, fees, or additional liability obligations
+      and/or rights consistent with this License. However, in accepting
+      such obligations, You may act only on Your own behalf and on Your
+      own sole responsibility, not on behalf of any other Contributor,
+      and only if You agree to indemnify, defend, and hold each Contributor
+      harmless for any liability incurred by, or claims asserted against,
+      such Contributor by reason of your accepting any such warranty or
+      additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   Copyright 2026 Eidonix / BVT Contributors
 """
 
 
@@ -376,28 +532,47 @@ def _build_credits_and_notice(
         "SPDX allowlist (`MIT`, `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `CC-BY-4.0`, `CC0-1.0`,",
         "`Public-Domain`, `BSD-3-Clause`, `BSD-2-Clause`, `ISC`, `0BSD`, `Unlicense`) and scanned for",
         "conflicting in-file license headers before admission. No ShareAlike, NonCommercial, GPL/LGPL/AGPL,",
-        "MPL, ODC-By, or model-terms-encumbered corpora are included.",
+        "MPL, ODC-By, or research-only corpora are included.",
+        "",
+        "## Modifications Notice (CC-BY-4.0 §3(a)(1)(B) & Apache-2.0 §4(b))",
+        "Rows derived from upstream datasets were filtered for permissive licensing, deduplicated,",
+        "decontaminated against public evaluation benchmarks, redacted for personal email PII,",
+        "and reformatted into the canonical `eidocal.ptq.v1.2` Parquet/JSONL chat schema with",
+        "isolated `reasoning_content` fields (without truncating complete documents or reasoning traces).",
         "",
         "## Realized Upstream Breakdown",
         "",
-        "| Tier | Upstream Dataset | Pinned Revision | Rows | Est. Tokens | Realized SPDX Licenses |",
-        "|---|---|---|---:|---:|---|",
+        "| Tier | Upstream Dataset | Licensor / Attribution | Pinned Revision | Rows | Est. Tokens | Realized SPDX | License URI |",
+        "|---|---|---|---|---:|---:|---|---|",
     ]
     notice_lines = [
         f"EidoCal-PTQ v{PANTRY_VERSION}",
         "Copyright (c) 2026 Eidonix / BVT Contributors",
         "",
         "This dataset compilation and its curation/verification tooling are distributed under",
-        "the Apache License, Version 2.0 (see LICENSE). Individual rows carry their exact",
+        "the Apache License, Version 2.0 (full text in LICENSE). Individual rows carry their exact",
         "upstream attribution and SPDX identifier in the `source_dataset`, `source_revision`,",
-        "`source_url`, and `license_spdx` columns. Upstream sources included in this build:",
+        "`source_url`, and `license_spdx` columns.",
+        "",
+        "Modifications made (CC-BY-4.0 §3(a)(1)(B)): permissive license filtering, deduplication,",
+        "benchmark decontamination, personal email redaction, and schema/thinking-tag normalization.",
+        "",
+        "Realized upstream sources included in this build:",
         "",
     ]
     for (tier, src, rev), cnt in sorted(by_src.items()):
         lics = sorted(k[4:] for k in cnt if k.startswith("lic:"))
         lic_str = ", ".join(lics)
-        lines.append(f"| `{tier}` | `{src}` | `{rev[:12]}` | {cnt['rows']:,} | {cnt['tokens']:,} | {lic_str} |")
-        notice_lines.append(f"- {src} (rev {rev[:12]}, {tier}): {cnt['rows']:,} rows [{lic_str}]")
+        licensor, lic_uri = UPSTREAM_ATTRIBUTION.get(
+            src,
+            ("Common Pile / Original Upstream Authors (per-row license_spdx & source_url)", "https://creativecommons.org/licenses/by/4.0/"),
+        )
+        lines.append(
+            f"| `{tier}` | `{src}` | {licensor} | `{rev[:12]}` | {cnt['rows']:,} | {cnt['tokens']:,} | {lic_str} | {lic_uri} |"
+        )
+        notice_lines.append(
+            f"- {src} | Licensor: {licensor} | rev {rev[:12]} ({tier}) | {cnt['rows']:,} rows [{lic_str}] | {lic_uri}"
+        )
 
     return "\n".join(lines) + "\n", "\n".join(notice_lines) + "\n"
 
@@ -534,8 +709,8 @@ def write_pantry_bundle(
         "domains": list(DOMAINS),
         "human_languages": list(HUMAN_LANGUAGES),
         "programming_languages": list(PROGRAMMING_LANGUAGES),
-        "in_family_upstream_sources": sorted({r for rs in IN_FAMILY_SOURCES.values() for r in rs}),
-        "ood_only_upstream_sources": sorted({r for rs in OOD_ONLY_SOURCES.values() for r in rs}),
+        "in_family_upstream_sources": sorted({str(r["source_dataset"]) for r in pool_rows}),
+        "ood_only_upstream_sources": sorted({str(r["source_dataset"]) for r in eval_rows if r.get("source_tier") == "ood_only"}),
         "decontam_index_sha256": dec_sha,
         "pool_rows": len(pool_rows),
         "pool_est_tokens": sum(int(r["est_tokens"]) for r in pool_rows),

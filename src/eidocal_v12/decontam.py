@@ -33,6 +33,7 @@ except ImportError:
 
 # Default SWE-bench Verified/Lite/Multilingual + Multi-SWE-bench + PR-Review-Bench repo blocklist
 DEFAULT_BLOCKED_REPOS: Tuple[str, ...] = (
+    # SWE-bench Verified / Lite / Full (Python)
     "astropy/astropy",
     "django/django",
     "matplotlib/matplotlib",
@@ -45,6 +46,12 @@ DEFAULT_BLOCKED_REPOS: Tuple[str, ...] = (
     "scikit-learn/scikit-learn",
     "sphinx-doc/sphinx",
     "sympy/sympy",
+    "marshmallow-code/marshmallow",
+    "pvlib/pvlib-python",
+    "pydicom/pydicom",
+    "pyvista/pyvista",
+    "sqlfluff/sqlfluff",
+    # SWE-bench Multilingual / Multi-SWE-bench (Rust, Go, JS/TS, Java, C/C++, Ruby, PHP)
     "clap-rs/clap",
     "tokio-rs/tokio",
     "serde-rs/serde",
@@ -52,12 +59,16 @@ DEFAULT_BLOCKED_REPOS: Tuple[str, ...] = (
     "sharkdp/bat",
     "sharkdp/fd",
     "nushell/nushell",
+    "rayon-rs/rayon",
+    "rust-lang/cargo",
     "caddyserver/caddy",
     "cli/cli",
     "gin-gonic/gin",
     "gohugoio/hugo",
     "prometheus/prometheus",
     "hashicorp/terraform",
+    "etcd-io/etcd",
+    "junegunn/fzf",
     "facebook/react",
     "vuejs/core",
     "microsoft/typescript",
@@ -65,18 +76,44 @@ DEFAULT_BLOCKED_REPOS: Tuple[str, ...] = (
     "axios/axios",
     "prettier/prettier",
     "eslint/eslint",
+    "sveltejs/svelte",
+    "vercel/next.js",
+    "vitejs/vite",
     "spring-projects/spring-boot",
     "google/gson",
     "google/guava",
     "apache/commons-lang",
     "apache/dubbo",
+    "apache/lucene",
     "fasterxml/jackson-databind",
+    "elastic/elasticsearch",
+    "checkstyle/checkstyle",
     "nlohmann/json",
     "fmtlib/fmt",
     "catchorg/catch2",
     "redis/redis",
     "jq-org/jq",
     "jqlang/jq",
+    "valkey-io/valkey",
+    "facebook/zstd",
+    "curl/curl",
+    "git/git",
+    "rails/rails",
+    "jekyll/jekyll",
+    "laravel/framework",
+    "symfony/symfony",
+    "php/php-src",
+)
+
+_SHARED_HOST_DOMAINS = frozenset({
+    "github.com", "gitlab.com", "bitbucket.org", "arxiv.org", "huggingface.co",
+    "python.org", "wordpress.com", "blogspot.com", "medium.com", "github.io",
+    "readthedocs.io", "libretexts.org", "gutenberg.org", "govinfo.gov",
+    "doabooks.org", "pressbooks.pub", "globalvoices.org",
+})
+
+_GITHUB_REPO_URL_RE = re.compile(
+    r"(?:https?://(?:www\.)?github\.com/|git@github\.com:)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)"
 )
 
 DEFAULT_BOILERPLATE_PHRASES: Tuple[str, ...] = (
@@ -98,13 +135,16 @@ _LATEX_REPLACEMENTS: Tuple[Tuple[str, str], ...] = (
     (r"\!", ""),
 )
 
-# Unicode word tokens excluding CJK ideographs/kana/hangul (so Russian/Arabic/Hindi/EU all work!)
-_CJK_CHAR_CLASS = r"\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af"
+# Non-spaced CJK ideographs & kana (zh/ja); Korean Hangul is space-delimited so keep in spaced tokenizer!
+_CJK_CHAR_CLASS = r"\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff"
 _CJK_RANGE_RE = re.compile(f"[{_CJK_CHAR_CLASS}]")
-_NON_CJK_WORD_RE = re.compile(rf"[^\W_{_CJK_CHAR_CLASS}]+", re.UNICODE)
+_ARABIC_DIACRITICS_RE = re.compile(r"[\u064b-\u065f\u0670\u06d6-\u06ed]")
+_WORD_SPLIT_RE = re.compile(
+    r"[\s!\"#$%&'()*+,\-./:;<=>?@\[\]\\^_`{|}~«»“”‘’—–…،؛؟।॥、。！？「」『』（）【】《》]+"
+)
 _PUNCT_WS_RE = re.compile(r"[\s\W_]+", re.UNICODE)
 _CODE_COMMENT_RE = re.compile(
-    r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|/\*[\s\S]*?\*/|//[^\n]*|#[^\n]*'
+    r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|/\*[\s\S]*?\*/|(?<!:)//[^\n]*|(?<!\w)#(?!(?:include|define|ifdef|ifndef|endif|pragma|if|else|elif)\b)[^\n]*'
 )
 _CODE_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|[0-9]+|==|!=|<=|>=|->|=>|::|&&|\|\||[^\s]")
 _CODE_KEYWORDS = frozenset({
@@ -116,16 +156,24 @@ _CODE_KEYWORDS = frozenset({
     "string", "new", "this", "super", "extends", "implements", "throws", "throw", "catch", "switch",
     "case", "default", "function", "export", "true", "false", "null", "none", "self",
     "template", "typename", "namespace", "auto", "virtual", "override", "constexpr", "sizeof",
+    # SQL, Verilog, Haskell/OCaml, Ruby/PHP/Shell/HCL/Nix/Docker/CMake/Makefile
+    "select", "where", "join", "inner", "outer", "group", "order", "insert", "update", "delete", "create", "table",
+    "module", "endmodule", "wire", "reg", "always", "assign", "posedge", "negedge", "input", "output",
+    "where", "data", "newtype", "deriving", "instance", "forall", "do", "then", "in", "rec", "fun",
+    "end", "elsif", "unless", "require", "include", "namespace", "echo", "fi", "done", "esac",
+    "resource", "provider", "variable", "locals", "outputs", "inherit", "builtins",
+    "from", "run", "cmd", "copy", "entrypoint", "workdir", "project", "add_library", "add_executable", "target_link_libraries",
 })
 _CODE_STRUCT_OPS = frozenset({
     "(", ")", "{", "}", "[", "]", ";", "=", "==", "!=", "<=", ">=", "->", "=>", "::", "&&", "||", "+", "-", "*", "/", "%", ":",
 })
 
-_MINHASH_PERMS = 128
-_MINHASH_BANDS = 16
-_MINHASH_ROWS = 8
+# 20 bands x 6 rows = 120 permutations -> 93.4% LSH recall at Jaccard >= 0.70 (up from 61.3% at 16x8!)
+_MINHASH_PERMS = 120
+_MINHASH_BANDS = 20
+_MINHASH_ROWS = 6
 _MERSENNE_P = (1 << 61) - 1
-_MAX_LSH_BUCKET = 64
+_MAX_LSH_BUCKET = 256
 
 _TWO_LEVEL_TLDS = frozenset({
     "co.uk", "ac.uk", "gov.uk", "org.uk", "com.au", "edu.au", "gov.au", "org.au",
@@ -155,11 +203,25 @@ def extract_registered_domain(url: Optional[str]) -> str:
 
 
 def normalize_spaced_words(text: str) -> List[str]:
-    """NFKC + LaTeX macro norm + Unicode non-CJK word extraction (handles Ru/Ar/Hi/EU + En)."""
+    """NFKC + LaTeX + combining-mark-safe Unicode word extraction (preserves Hindi Devanagari, Arabic, Korean, Cyrillic, Latin)."""
     s = unicodedata.normalize("NFKC", text)
     for old, new in _LATEX_REPLACEMENTS:
         s = s.replace(old, new)
-    return _NON_CJK_WORD_RE.findall(s.lower())
+    # Strip optional Arabic vowel harakat so vowelized/unvowelized Arabic match cleanly
+    s = _ARABIC_DIACRITICS_RE.sub("", s)
+    raw = _WORD_SPLIT_RE.split(s.lower())
+    out: List[str] = []
+    for tok in raw:
+        if not tok:
+            continue
+        # Exclude pure CJK ideograph/kana chunks (handled by cjk_16char_hashes)
+        if _CJK_RANGE_RE.search(tok):
+            tok = _CJK_RANGE_RE.sub("", tok)
+            if not tok:
+                continue
+        if any(ch.isalnum() for ch in tok):
+            out.append(tok)
+    return out
 
 
 def spaced_8gram_hashes(text: str) -> Set[int]:
@@ -257,9 +319,18 @@ else:
     _NP_B = None
 
 
-def compute_minhash_sig(text: str, *, max_chars: int = 16000) -> Tuple[int, ...]:
-    """Fast vectorized 128-perm MinHash over 5-word (Unicode) or 8-char (CJK-dominant) shingles."""
-    sample = text[:max_chars] if len(text) > max_chars else text
+def compute_minhash_sig(text: str, *, max_chars: int = 32768) -> Tuple[int, ...]:
+    """Fast vectorized 120-perm MinHash over 5-word (Unicode) or 8-char (CJK-dominant) shingles.
+
+    For documents longer than `max_chars` (e.g., 64K-token books/SWE trajectories), samples head,
+    middle, and tail windows so late-document duplicates are still detected.
+    """
+    if len(text) > max_chars:
+        third = max_chars // 3
+        mid0 = max(third, (len(text) - third) // 2)
+        sample = text[:third] + "\n" + text[mid0 : mid0 + third] + "\n" + text[-third:]
+    else:
+        sample = text
     non_ws = len(sample) - sample.count(" ") - sample.count("\n") - sample.count("\t")
     cjk_cnt = len(_CJK_RANGE_RE.findall(sample))
     use_cjk = non_ws > 0 and (cjk_cnt / max(non_ws, 1)) >= 0.20
@@ -331,11 +402,25 @@ def normalize_repo_slug(repo_or_url: str) -> str:
     return s
 
 
+def extract_github_repos(text: str) -> Set[str]:
+    """Extract normalized `owner/repo` GitHub slugs mentioned in URLs or SWE trajectories."""
+    out: Set[str] = set()
+    for m in _GITHUB_REPO_URL_RE.finditer(text):
+        slug = normalize_repo_slug(m.group(1))
+        if "/" in slug:
+            out.add(slug)
+    low = text.lower()
+    for blocked in DEFAULT_BLOCKED_REPOS:
+        if blocked in low:
+            out.add(blocked)
+    return out
+
+
 @dataclass
 class DecontamIndex:
     """Hash-only multi-channel decontamination index (serializable to `decontam_index.bin`)."""
 
-    version: str = "eidocal.decontam.v1.2.1"
+    version: str = "eidocal.decontam.v1.2.2"
     spaced_8grams: Set[int] = field(default_factory=set)
     cjk_16chars: Set[int] = field(default_factory=set)
     code_12grams: Set[int] = field(default_factory=set)
@@ -378,7 +463,7 @@ class DecontamIndex:
         self.eval_lineage_hashes.add(_u64(lineage_group.strip().lower().encode("utf-8")))
         self.eval_content_hashes.add(_u64(content_sha256.strip().lower().encode("utf-8")))
         dom = extract_registered_domain(source_url)
-        if dom and dom not in ("github.com", "arxiv.org", "huggingface.co", "python.org"):
+        if dom and dom not in _SHARED_HOST_DOMAINS:
             self.eval_domain_hashes.add(_u64(dom.encode("utf-8")))
         self.add_benchmark_text(text, is_code=is_code)
         sig = precomputed_sig if precomputed_sig is not None else compute_minhash_sig(text)

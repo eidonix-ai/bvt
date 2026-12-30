@@ -36,11 +36,31 @@ from .schema import (
 # In-file copyleft / ShareAlike / NonCommercial / NoDerivs / OpenMDW / model-terms declarations
 _COPYLEFT_HEADER_RE = re.compile(
     r"(?:GNU\s+(?:General|Lesser|Affero|Free\s+Documentation)\s+License|"
+    r"Mozilla\s+Public\s+License|Eclipse\s+Public\s+License|Artistic\s+License|"
     r"SPDX-License-Identifier\s*:\s*[^\n;]{0,80}\b(?:GPL|LGPL|AGPL|CC-BY-SA|CC-BY-NC|CC-BY-ND|MPL|EPL|EUPL|CDDL|SSPL|GFDL|ODC-By|OpenMDW)\b|"
     r"Creative\s+Commons\s+Attribution[-\s]+(?:Share[\s-]?Alike|Non[\s-]?Commercial|No[\s-]?Derivs?)|"
     r"CC[-\s]+BY[-\s]+(?:SA|NC|ND)\b|"
-    r"Llama\s+3\.[123]\s+Community\s+License|"
+    r"Llama\s+(?:2|3(?:\.[123])?|4)\s+Community\s+License|"
+    r"Gemma\s+Terms\s+of\s+Use|Qwen\s+(?:Research\s+)?License|Modified\s+MIT\s+License|"
     r"[\"']?license[\"']?\s*[:=]\s*[\"'][^\n\"']{0,60}\b(?:GPL|LGPL|AGPL|CC-BY-SA|CC-BY-NC|CC-BY-ND|MPL|EPL|EUPL|CDDL|SSPL|OpenMDW)\b)",
+    re.IGNORECASE,
+)
+
+# Unicode script regexes for non-Latin human-language purity + English Latin check
+_SCRIPT_RE: Dict[str, re.Pattern[str]] = {
+    "chinese": re.compile(r"[\u4e00-\u9fff]"),
+    "japanese": re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]"),
+    "korean": re.compile(r"[\uac00-\ud7af\u1100-\u11ff]"),
+    "russian": re.compile(r"[\u0400-\u04ff]"),
+    "arabic": re.compile(r"[\u0600-\u06ff\u0750-\u077f]"),
+    "hindi": re.compile(r"[\u0900-\u097f]"),
+}
+_NON_LATIN_SCRIPT_RE = re.compile(
+    r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af\u0400-\u04ff\u0600-\u06ff\u0900-\u097f]"
+)
+_BASE64_BLOB_RE = re.compile(r"[A-Za-z0-9+/=]{240,}")
+_LOCKFILE_URL_RE = re.compile(
+    r"(?:^|/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|poetry\.lock|Gemfile\.lock|composer\.lock|go\.sum)$",
     re.IGNORECASE,
 )
 
@@ -99,6 +119,42 @@ def parse_messages_field(msgs: Any) -> Optional[List[Dict[str, Any]]]:
     return None
 
 
+def redact_personal_emails(text: str) -> str:
+    """Deterministically redact non-placeholder personal email addresses before hashing/storage."""
+    def _sub(m: re.Match[str]) -> str:
+        if m.group(1).lower() in _SAFE_EMAIL_DOMAINS:
+            return m.group(0)
+        return "[REDACTED_EMAIL]"
+    return _EMAIL_RE.sub(_sub, text)
+
+
+def canonical_decontam_text(row: Dict[str, Any]) -> str:
+    """Single canonical payload extractor shared identically by ingest, decontam, and verifier (fixes H2).
+
+    Excludes shared system prompts while preserving user/assistant/reasoning_content/tool_calls
+    so MinHash signatures, 8-grams, and AST 12-grams never drift between builder and verifier.
+    """
+    if row.get("format") == "raw_text":
+        return str(row.get("text") or "")
+    parts: List[str] = []
+    msgs = parse_messages_field(row.get("messages")) or []
+    for m in msgs:
+        if not isinstance(m, dict):
+            continue
+        if str(m.get("role") or "").lower() == "system":
+            continue
+        if m.get("reasoning_content"):
+            parts.append(str(m["reasoning_content"]))
+        if m.get("content"):
+            parts.append(str(m["content"]))
+        if m.get("tool_calls"):
+            tc = m["tool_calls"]
+            parts.append(tc if isinstance(tc, str) else json.dumps(tc, ensure_ascii=False))
+    if row.get("context_files_json"):
+        parts.append(str(row["context_files_json"]))
+    return "\n".join(parts)
+
+
 def _extract_payload_strings(row: Dict[str, Any]) -> List[str]:
     out: List[str] = []
     if row.get("text"):
@@ -107,6 +163,8 @@ def _extract_payload_strings(row: Dict[str, Any]) -> List[str]:
     if isinstance(msgs, list):
         for m in msgs:
             if isinstance(m, dict):
+                if m.get("reasoning_content"):
+                    out.append(str(m["reasoning_content"]))
                 if m.get("content"):
                     out.append(str(m["content"]))
                 if m.get("tool_calls"):
@@ -119,7 +177,7 @@ def _extract_payload_strings(row: Dict[str, Any]) -> List[str]:
     return out
 
 
-def verify_row_hygiene(row: Dict[str, Any], *, strict_email: bool = False) -> None:
+def verify_row_hygiene(row: Dict[str, Any], *, strict_email: bool = True) -> None:
     """Fail-closed per-row schema, license, PII, control-token, tool JSON, and extension checks."""
     missing = _REQUIRED_KEYS - set(row.keys())
     if missing:
@@ -185,15 +243,65 @@ def verify_row_hygiene(row: Dict[str, Any], *, strict_email: bool = False) -> No
         if not isinstance(cf, dict) or not cf:
             _fail(f"{rid}: context_files_json must be a non-empty JSON object")
 
-    # Ground-truth extension check for code raw_text (allowing .h for both c and cpp)
-    if row["domain"] == "code" and fmt == "raw_text" and row.get("source_url"):
-        url_path = str(row["source_url"]).split("?", 1)[0].split("#", 1)[0]
-        _, ext = os.path.splitext(url_path)
-        ext_l = ext.lower()
-        if ext_l in EXT_TO_PROG_LANG and plang is not None:
-            expected_pl = EXT_TO_PROG_LANG[ext_l]
-            if not (ext_l == ".h" and plang in ("c", "cpp")) and expected_pl != plang:
-                _fail(f"{rid}: extension {ext_l!r} implies {expected_pl!r} != declared {plang!r}")
+    # Ground-truth extension check & code GIGO checks (lockfiles, minified/base64 blobs)
+    if row["domain"] == "code" and fmt == "raw_text":
+        url_raw = str(row.get("source_url") or "")
+        if url_raw:
+            url_path = url_raw.split("?", 1)[0].split("#", 1)[0]
+            if _LOCKFILE_URL_RE.search(url_path):
+                _fail(f"{rid}: lockfile rejected ({url_path!r})")
+            _, ext = os.path.splitext(url_path)
+            ext_l = ext.lower()
+            if ext_l in EXT_TO_PROG_LANG and plang is not None:
+                expected_pl = EXT_TO_PROG_LANG[ext_l]
+                if not (ext_l == ".h" and plang in ("c", "cpp")) and expected_pl != plang:
+                    _fail(f"{rid}: extension {ext_l!r} implies {expected_pl!r} != declared {plang!r}")
+        raw_code = str(row.get("text") or "")
+        code_lines = raw_code.splitlines()
+        if code_lines:
+            max_ll = max(len(ln) for ln in code_lines)
+            mean_ll = len(raw_code) / max(len(code_lines), 1)
+            if max_ll > 2500 or (len(code_lines) <= 3 and len(raw_code) > 1500) or mean_ll > 400:
+                _fail(f"{rid}: minified or single-line code blob (lines={len(code_lines)}, max_ll={max_ll})")
+        if _BASE64_BLOB_RE.search(raw_code):
+            _fail(f"{rid}: base64/data blob detected in code raw_text")
+
+    # Raw-text repetitive scrape / boilerplate check
+    if fmt == "raw_text":
+        raw_t = str(row.get("text") or "")
+        non_empty = [ln.strip() for ln in raw_t.splitlines() if len(ln.strip()) >= 20]
+        if len(non_empty) >= 12 and (len(set(non_empty)) / len(non_empty)) < 0.45:
+            _fail(f"{rid}: repetitive boilerplate raw_text (uniq_ratio < 0.45)")
+
+    # Chat / multiturn / tool structural & thinking-tag checks
+    if fmt != "raw_text":
+        p_msgs = parse_messages_field(row.get("messages")) or []
+        asst_msgs = [m for m in p_msgs if isinstance(m, dict) and str(m.get("role") or "").lower() == "assistant"]
+        if not asst_msgs:
+            _fail(f"{rid}: chat/multiturn row missing assistant message")
+        last_a = asst_msgs[-1]
+        if not str(last_a.get("content") or "").strip() and not last_a.get("tool_calls"):
+            _fail(f"{rid}: empty final assistant turn (content and tool_calls both empty)")
+        for m in asst_msgs:
+            mc = str(m.get("content") or "")
+            if mc.count("<think>") != mc.count("</think>"):
+                _fail(f"{rid}: unbalanced <think> tags in assistant content")
+            if "<think>" in mc and mc.rfind("<think>") > mc.rfind("</think>"):
+                _fail(f"{rid}: malformed <think>...</think> tag ordering")
+
+    # Human-language Unicode script purity check (H5)
+    if lang is not None and row["domain"] != "code":
+        body = canonical_decontam_text(row)
+        non_ws = [ch for ch in body if not ch.isspace()]
+        if len(non_ws) >= 60:
+            if lang in _SCRIPT_RE:
+                ratio = len(_SCRIPT_RE[lang].findall(body)) / len(non_ws)
+                if ratio < 0.15:
+                    _fail(f"{rid}: declared language={lang!r} failed script purity (ratio={ratio:.2f})")
+            elif lang == "english":
+                nl_ratio = len(_NON_LATIN_SCRIPT_RE.findall(body)) / len(non_ws)
+                if nl_ratio > 0.30:
+                    _fail(f"{rid}: declared language='english' has {nl_ratio:.2f} non-Latin script")
 
     for chunk in _extract_payload_strings(row):
         m_lic = _COPYLEFT_HEADER_RE.search(chunk)
@@ -273,13 +381,14 @@ def verify_cross_split_and_ood_invariants(
         if r["source_tier"] == "ood_only":
             ood_sources.add(str(r["source_dataset"]).strip())
         dom = extract_registered_domain(r.get("source_url"))
-        if dom and dom not in ("github.com", "arxiv.org", "huggingface.co", "python.org"):
+        from .decontam import _SHARED_HOST_DOMAINS
+        if dom and dom not in _SHARED_HOST_DOMAINS:
             eval_domains.add(dom)
-        sig = eval_sigs[idx] if (eval_sigs is not None and idx < len(eval_sigs)) else compute_minhash_sig("\n".join(_extract_payload_strings(r)))
+        sig = eval_sigs[idx] if (eval_sigs is not None and idx < len(eval_sigs)) else compute_minhash_sig(canonical_decontam_text(r))
         eval_sig_list.append((rid, sig))
         for bk in minhash_band_keys(sig):
             bkt = eval_mh_bands.setdefault(bk, [])
-            if len(bkt) < 64:
+            if len(bkt) < 256:
                 bkt.append(idx)
 
     if pool_ids & eval_ids:
@@ -291,13 +400,13 @@ def verify_cross_split_and_ood_invariants(
     if pool_sources & ood_sources:
         _fail(f"ood_only source_dataset leaked into pool/: {sorted(pool_sources & ood_sources)}")
 
-    # Single-pass MinHash LSH + web-domain + decontam_index check across pool rows (reusing precomputed_sig!)
+    # Single-pass MinHash LSH + web-domain + decontam_index check across pool rows (unified canonical text!)
     for idx, r in enumerate(pool_rows):
         dom = extract_registered_domain(r.get("source_url"))
         if dom and dom in eval_domains:
             _fail(f"Registered web-domain overlap ({dom}) between pool {r['row_id']} and eval")
-        full_txt = "\n".join(_extract_payload_strings(r))
-        sig = pool_sigs[idx] if (pool_sigs is not None and idx < len(pool_sigs)) else compute_minhash_sig(full_txt)
+        dec_txt = canonical_decontam_text(r)
+        sig = pool_sigs[idx] if (pool_sigs is not None and idx < len(pool_sigs)) else compute_minhash_sig(dec_txt)
         seen_e: Set[int] = set()
         for bk in minhash_band_keys(sig):
             for eidx in eval_mh_bands.get(bk, ()):
@@ -309,12 +418,6 @@ def verify_cross_split_and_ood_invariants(
                 if jac >= minhash_threshold:
                     _fail(f"MinHash LSH near-duplicate ({jac:.2f}) between pool {r['row_id']} and eval {erid}")
         if decontam_index is not None:
-            if r["format"] == "raw_text":
-                dec_txt = full_txt
-            else:
-                p_msgs = parse_messages_field(r.get("messages")) or []
-                non_sys = [str(m.get("content") or "") for m in p_msgs if isinstance(m, dict) and m.get("role") not in ("system", "tool")]
-                dec_txt = "\n".join(non_sys) if non_sys else full_txt
             is_code_raw = (r["domain"] == "code" and r["format"] == "raw_text")
             hit = decontam_index.check_candidate(
                 text=dec_txt,
