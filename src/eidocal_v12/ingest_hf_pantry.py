@@ -26,6 +26,7 @@ import json
 import os
 import re
 import sys
+import tarfile
 import time
 import urllib.parse
 from collections import Counter, defaultdict
@@ -58,7 +59,7 @@ from .schema import (
     length_bucket_from_tokens,
     make_row_id,
 )
-from .verify_eidocal_ptq import verify_row_hygiene
+from .verify_eidocal_ptq import _extract_payload_strings, verify_row_hygiene
 
 # CommitPackFT directory name -> canonical v1.2 programming_language slug (all 36 langs!)
 COMMITPACK_DIR_MAP: Dict[str, str] = {
@@ -231,14 +232,10 @@ class PantryAccumulator:
         if rid in self.seen_ids:
             self.dropped["dup_row_id"] += 1
             return False
-        # Compute dedup & decontam on non-system content so shared agent system prompts don't collide!
-        if row["format"] == "raw_text":
-            payload = row["text"] or ""
-        else:
-            non_sys = [str(m.get("content") or "") for m in (row["messages"] or []) if m.get("role") != "system"]
-            payload = "\n".join(non_sys) if non_sys else "\n".join(str(m.get("content") or "") for m in (row["messages"] or []))
+        # Check decontam on the EXACT full payload string used by verify_cross_split_and_ood_invariants!
+        full_payload = "\n".join(_extract_payload_strings(row))
         hit = self.decontam.check_candidate(
-            text=payload,
+            text=full_payload,
             is_code=(row["domain"] == "code"),
             repo_or_url=row.get("source_url"),
             lineage_group=row.get("lineage_group"),
@@ -248,7 +245,13 @@ class PantryAccumulator:
             self.dropped[f"decontam:{hit}"] += 1
             return False
 
-        sig = compute_minhash_sig(payload[:12000])
+        # Compute MinHash on non-system content so shared agent system prompts don't falsely collide
+        if row["format"] == "raw_text":
+            mh_payload = row["text"] or ""
+        else:
+            non_sys = [str(m.get("content") or "") for m in (row["messages"] or []) if m.get("role") != "system"]
+            mh_payload = "\n".join(non_sys) if non_sys else full_payload
+        sig = compute_minhash_sig(mh_payload[:12000])
         bks = minhash_band_keys(sig)
         for bk in bks:
             for prev in self.mh_bands.get(bk, ()):
@@ -262,7 +265,7 @@ class PantryAccumulator:
         self.rows.append(row)
         if self.is_eval:
             self.decontam.add_eval_row(
-                text=payload,
+                text=full_payload,
                 lineage_group=str(row["lineage_group"]),
                 content_sha256=str(row["sha256"]),
                 is_code=(row["domain"] == "code"),
@@ -690,13 +693,46 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
             print(f"  [POOL WARN] commitpackft/{cp_dir}: {e}", flush=True)
     print(f"  [POOL] commitpackft (36 langs): +{cp_total}", flush=True)
 
+    # 3a2. STRUCTURED_TOOLS raw_text schemas (json/yaml/toml/graphql/protobuf) from commitpackft (clean permissive!)
+    schema_cp_dirs = ("json", "yaml", "toml", "graphql", "protocol-buffer")
+    got_cp_schemas = 0
+    for sdir in schema_cp_dirs:
+        fn = f"data/{sdir}/data.jsonl"
+        if fn not in cp_files:
+            continue
+        lim = max(15, int(70 * mult))
+        got = 0
+        try:
+            for i, r in enumerate(_stream_plain_jsonl("bigcode/commitpackft", fn, max_lines=lim * 6)):
+                if got >= lim:
+                    break
+                lic = normalize_spdx(r.get("license"))
+                if not lic:
+                    continue
+                txt = str(r.get("new_contents") or "")
+                if not (250 <= len(txt) <= 16000):
+                    continue
+                repo_slug = str(r.get("repos") or f"commitpack/{sdir}_{i}").split(",")[0].strip()
+                row = _make_row(
+                    split="pool", source_tier="in_family", domain="structured_tools", sub_domain=f"schema_{sdir}",
+                    fmt="raw_text", language=None, programming_language=None, text=txt, messages=None,
+                    tools_json=None, context_files_json=None, source_dataset="bigcode/commitpackft",
+                    source_revision=cp_sha, source_url=f"https://github.com/{repo_slug}/{r.get('new_file','')}",
+                    license_spdx=lic, synthetic_origin="human", lineage_group=repo_slug,
+                )
+                if pool_acc.try_add(row):
+                    got += 1
+                    got_cp_schemas += 1
+        except Exception as e:
+            print(f"  [POOL WARN] commitpackft/schema/{sdir}: {e}", flush=True)
+    print(f"  [POOL] commitpackft schemas (structured_tools raw_text): +{got_cp_schemas}", flush=True)
+
     # 3b. CODE long raw_text (extension-stratified across strided shards!) + structured_tools schemas via stackv2_edu_filtered
     try:
         sha = _repo_sha(api, "common-pile/stackv2_edu_filtered", shas)
         sv2_files = sorted(f for f in api.list_repo_files("common-pile/stackv2_edu_filtered", repo_type="dataset") if f.endswith(".json.gz"))
-        # Stride evenly across all 95 language shards (never just shard 0000!)
-        step = max(1, len(sv2_files) // 24)
-        chosen_shards = sv2_files[::step][:24]
+        # Stride across 48/95 language shards (step=2) so rust, python, java, go, cpp, ts all get long files!
+        chosen_shards = sv2_files[::2][:48]
         per_lang_cap = max(20, int(180 * mult))
         per_lang_got: Counter[str] = Counter()
         got_docs = 0
@@ -705,7 +741,7 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
         max_schemas = max(30, int(300 * mult))
         schema_exts = {".json", ".yaml", ".yml", ".toml", ".graphql", ".proto"}
         for sfn in chosen_shards:
-            for i, r in enumerate(_stream_gz_jsonl("common-pile/stackv2_edu_filtered", sfn, max_lines=int(1800 * mult))):
+            for i, r in enumerate(_stream_gz_jsonl("common-pile/stackv2_edu_filtered", sfn, max_lines=int(900 * mult))):
                 meta = r.get("metadata") or {}
                 det = meta.get("detected_licenses") or []
                 if isinstance(det, str):
