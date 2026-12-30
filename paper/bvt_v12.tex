@@ -2,7 +2,7 @@
 \documentclass[10pt,twocolumn,letterpaper]{article}
 \usepackage[letterpaper,top=.52in,bottom=.52in,left=.60in,right=.60in,columnsep=.22in,headheight=13pt,headsep=6pt]{geometry}
 \usepackage[T1]{fontenc}
-\usepackage{amsmath,amssymb,newtxtext,newtxmath,microtype,booktabs,array,caption,fancyhdr,titlesec,float,placeins}
+\usepackage{amsmath,amssymb,newtxtext,newtxmath,microtype,booktabs,array,caption,fancyhdr,titlesec,float,placeins,graphicx}
 \usepackage[scaled=.86]{inconsolata}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,fit,calc}
@@ -36,6 +36,12 @@
 \setlength{\intextsep}{4.5pt}
 \setlength{\textfloatsep}{4.8pt}
 \setlength{\dbltextfloatsep}{5.0pt}
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.80}
+\renewcommand{\dbltopfraction}{0.92}
+\renewcommand{\dblfloatpagefraction}{0.80}
 \renewcommand{\arraystretch}{1.04}
 \newcommand{\KL}{D_{\mathrm{KL}}}
 \newcommand{\code}[1]{\texttt{#1}}
@@ -75,17 +81,18 @@ Existing low-bit formats leave a hardware gap across both regimes on Blackwell G
 \centering
 \caption{Evaluated model portfolio spanning 30B dense and 35B--754B sparse MoE architectures (excluding host-offloaded embedding/n-gram tables). DeepSeek-V4.1-Flash activates 8B parameters in prefill and 16B in decode.}
 \label{tab:models}
-\footnotesize
-\begin{tabular}{@{}lcccc@{}}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}lccccc@{}}
 \toprule
-Model & Type & Active & Layers $\times$ Exp. & Target Share \\
+Model & Native & Active & Layers $\times$ Exp. & Target Share & Vocab \\
 \midrule
-Muse-Glimmer-1.5-30B & Dense & 30B & 52 (dense) & 25.2B (linear) \\
-Qwen4-35B-A3B & MoE & 3B & $40 \times 256$ & 32.2B (92\%) \\
-NemoChonk-Flash-422B & MoE & 24B & $36 \times 512$ & 405.9B (96\%) \\
-DeepSeek-V4.1-Flash & MoE & 8B/16B & $40 \times 384$ & 543.6B (97\%) \\
-Ling-3.3-flash & MoE & 25B & $68 \times 512$ & 547.6B (97\%) \\
-GLM-5.4 & MoE & 40B & $75 \times 256$ & 724.8B (96\%) \\
+Muse-Glimmer-1.5-30B & BF16 & 30B & 52 (dense) & 25.2B (lin.) & 202,048 \\
+Qwen4-35B-A3B & BF16 & 3B & $40 \times 256$ & 32.2B (92\%) & 248,320 \\
+NemoChonk-Flash-422B & MXFP4 & 24B & $36 \times 512$ & 405.9B (96\%) & 131,072 \\
+DeepSeek-V4.1-Flash & MXFP4 & 8B/16B & $40 \times 384$ & 543.6B (97\%) & 129,280 \\
+Ling-3.3-flash & FP8 & 25B & $68 \times 512$ & 547.6B (97\%) & 157,184 \\
+GLM-5.4 & FP8 & 40B & $75 \times 256$ & 724.8B (96\%) & 154,880 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -107,7 +114,24 @@ Rather than claiming a new family of trellis codes, we build directly on Hadamar
 
 Under OCP Microscaling and Blackwell PTX~\cite{nvidia2025blackwell}, \code{E4M3} (\code{e4m3fn}) is a signed 8-bit float reserving \code{0x7F}/\code{0xFF} for NaN, \code{E2M1} is a 4-bit float with 15 finite levels in $[-6, +6]$, and \code{UE8M0} is an unsigned 8-bit exponent byte representing $2^{b-127}$ for $b \in [0, 254]$ ($b{=}127 \mapsto 1.0$, $b{=}124 \mapsto 2^{-3}$). Blackwell's \code{mxf8f6f4} MMA executes \code{E4M3}$\times$\code{E4M3} and \code{E4M3}$\times$\code{E2M1} over $m16n8k32$ warp tiles into FP32 accumulators at identical peak throughput---$2\times$ the rate of FP16 Tensor Cores.
 
-Unpacking sub-4-bit weights into FP16 (\code{W4A16}) forfeits half of Tensor Core throughput during prefill and batched decode, whereas 4-bit activations (\code{W4A4}) degrade MoE output distributions. BVT therefore enforces a single online \code{MXFP8} activation contract across every batch size (block-32 \code{UE8M0} activation scales with \code{E4M3} activations): low-batch decode ($C{=}1$) runs Split-K warp-specialized GEMV kernels while larger batches execute cooperative \code{mxf8f6f4} grouped GEMM, preventing batch-size drift between decode and prefill.
+Unpacking sub-4-bit weights into FP16 (\code{W4A16}) forfeits half of Tensor Core throughput during prefill and batched decode, whereas 4-bit activations (\code{W4A4}) degrade MoE output distributions (Table~\ref{tab:regimes}). BVT therefore enforces a single online \code{MXFP8} activation contract across every batch size (block-32 \code{UE8M0} activation scales with \code{E4M3} activations): low-batch decode ($C{=}1$) runs Split-K warp-specialized GEMV kernels while larger batches execute cooperative \code{mxf8f6f4} grouped GEMM, preventing batch-size drift between decode and prefill.
+
+\begin{table}[t]
+\centering
+\caption{End-to-end activation precision ablation on 40-layer \code{Qwen4-35B-A3B} ($12{,}276$ held-out positions, full-vocab FP64 KLD, identical Hadamard-rotated 4-bit weights). Uniform online \code{MXFP8} activations match \code{W4A16} fidelity at native Blackwell Tensor Core throughput.}
+\label{tab:regimes}
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Contract & Activations & KLD ($\downarrow$) & Top-1 & $p_{99}$ KL & MMA Rate \\
+\midrule
+W4A16 & FP16 & 0.0510 & 92.17\% & 0.678 & $0.5\times$ (FP16) \\
+\textbf{W4A8} & \textbf{\code{MXFP8} (\code{E4M3})} & \textbf{0.0531} & \textbf{92.19\%} & \textbf{0.656} & \textbf{$1.0\times$ native} \\
+W4A4 & \code{MXFP4} (\code{e2m1}) & 0.0775 & 90.58\% & 0.974 & $2.0\times$ native \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \begin{figure*}[t]
 \centering
@@ -145,20 +169,22 @@ Across a 32-thread warp, every lane owns $k_{\mathrm{step}}$ consecutive \code{u
 
 \begin{table}[t]
 \centering
-\caption{Frozen BVT v4 $(N{=}32, K{=}64)$ superblock ABI schedule (\code{tile\_layout="hyb\_n32k64"}). Reserved \code{rate\_id}s 2 and 4 are rejected fail-closed.}
+\caption{Frozen BVT v4 $(N{=}32, K{=}64)$ superblock ABI schedule (\code{tile\_layout="hyb\_n32k64"}, $0.0$ roundtrip diff across all entries). Reserved \code{rate\_id}s 2 and 4 are rejected fail-closed.}
 \label{tab:abi}
-\footnotesize
-\begin{tabular}{@{}cccccc@{}}
+\scriptsize
+\setlength{\tabcolsep}{2.0pt}
+\begin{tabular}{@{}ccccccc@{}}
 \toprule
-\code{rate\_id} & Rate & $k_{\mathrm{step}}$ & $s_{\mathrm{bits}}$ (Fast/Flag.) & $\mathrm{SB\_BYTES}$ & Vector Load \\
+\code{id} & bpw & $k_{\mathrm{step}}$ & $s_{\mathrm{bits}}$ (Fast/Flag.) & $\mathrm{SB\_B}$ & $N(0,1)$ dB & Ultra (ms/exp) \\
 \midrule
-0 & 1.50 & 3 & 11 / 11 & 384\,B & \code{v2 + u32} \\
-1 & 2.00 & 4 & 11 / 11 & 512\,B & \code{v4} \\
-3 & 2.50 & 5 & 10 / 11 & 640\,B & \code{v4 + u32} \\
-5 & 3.00 & 6 & 10 / 10 & 768\,B & \code{v4 + v2} \\
-6 & 3.50 & 7 & 9 / 9 & 896\,B & \code{v4 + v2 + u32} \\
-7 & 4.00 & 8 & 8 / 8 & 1,024\,B & $2 \times \code{v4}$ \\
+0 & 1.50 & 3 & 11 / 11 & 384 & 8.58 / 8.62 & 458 / 1,318 \\
+1 & 2.00 & 4 & 11 / 11 & 512 & 11.53 / 11.59 & 847 / 2,443 \\
+3 & 2.50 & 5 & 10 / 11 & 640 & 14.49 & 1,642 / 5,036 \\
+5 & 3.00 & 6 & 10 / 10 & 768 & 17.51 & 3,305 \\
+6 & 3.50 & 7 & 9 / 9 & 896 & 20.36 & 3,268 \\
+7 & 4.00 & 8 & 8 / 8 & 1,024 & 23.16 & 3,100 \\
 \bottomrule
+\multicolumn{7}{@{}p{0.47\textwidth}@{}}{\scriptsize $N(0,1)$ SQNR and 8-batched \code{HALO1} (\code{it2}) encode latency shown for Fast ($S{=}1024$ at R150--R300, $S{=}512$ at R350, $S{=}256$ at R400) / Flagship ($S{=}2048$ at R150--R250). Vector loads: \code{v2+u32} (R150), \code{v4} (R200), \code{v4+u32} (R250), \code{v4+v2} (R300), \code{v4+v2+u32} (R350), $2{\times}\code{v4}$ (R400).}
 \end{tabular}
 \end{table}
 
@@ -244,52 +270,110 @@ Starting from a calibrated static-PTQ checkpoint resolves second-order Hessian c
 \section{Silicon, Codebook, and Encoder Pareto Evaluation}
 \label{sec:silicon}
 
-All silicon microbenchmarks execute on RTX PRO 6000 Blackwell Workstation GPUs (\code{sm\_120a}) with an explicit $256\,\text{MiB}$ GPU L2 flush between every timed iteration, inhomogeneous \code{row\_scale} ($[0.02, 2.50]$) parity $< 10^{-4}$, zero \code{compute-sanitizer --tool memcheck} errors, and $0\text{\,B}$ local/spill bytes across all standalone decode/prefill/Vernier kernels verified by \code{cuobjdump}.
-
-\begin{table*}[t]
-\centering
-\caption{Audited 12-expert real correlated-Hessian DeepSeek-V4.1 held-out SwiGLU E2E-SQNR (dB, averaged across \code{L00}/\code{L10}/\code{L30} $\times$ 4 experts, 80/20 split) and \code{bvt4\_ultra\_encoder} wall-clock speed (\code{HALO1} 8-expert batched, \code{scale\_iters=2}, $0.0$ bit-exact roundtrip). Coupled Vernier compares 3 matched stratified experts against $s_0$-swept $2\times$\code{1MAD-E4M3}.}
-\label{tab:codebook_pareto}
-\footnotesize
-\begin{tabular}{@{}lccccccc@{}}
-\toprule
-Rate (bpw) & Metric / Codec & \code{LUT-E4M3} & \code{1MAD-E4M3} & \textbf{\code{HYB-E4M3} (\code{D2})} & \textbf{\code{HYB-E4M3} (\code{D4})} & \code{HYB} vs \code{1MAD} & Ultra Enc. (\code{ms/exp}) \\
-\midrule
-2.00 (\code{R200}) & DS41 12-exp E2E (dB) & 10.349 & 10.658 & \textbf{10.656} & \textbf{10.696} & $-0.002$ ($+0.091$ on L30) & 847 ($S{=}1024$) / 2,443 ($S{=}2048$) \\
-2.50 (\code{R250}) & DS41 12-exp E2E (dB) & 13.300 & 13.579 & \textbf{13.545} & \textbf{13.614} & $-0.034$ ($+0.021$ on L30) & 1,642 ($S{=}1024$) / 5,036 ($S{=}2048$) \\
-3.00 (\code{R300}) & DS41 12-exp E2E (dB) & 16.269 & 16.490 & \textbf{16.565} & \textbf{16.587} & \textbf{$+0.075$} ($+0.093$ on L30) & 3,305 ($S{=}1024$) \\
-4.00 (\code{R400}) & DS41 12-exp E2E (dB) & 21.890 & 21.636 & \textbf{22.209} & \textbf{22.292} & \textbf{$+0.573$} ($+0.544$ on L30) & 3,100 ($S{=}256$, $32\times$ vs \code{1MAD}) \\
-\midrule
-5.00 (Vernier) & 3-exp E2E ($3.0{+}2.0$) & --- & 27.900$^\dagger$ & --- & \textbf{28.373}$^\dagger$ & \textbf{$+0.465$ to $+0.482$} & 8,678 (coupled \code{blk\_K=32}) \\
-6.00 (Vernier) & 3-exp E2E ($3.0{+}3.0$) & --- & 33.623$^\dagger$ & --- & \textbf{34.178}$^\dagger$ & \textbf{$+0.536$ to $+0.572$} & 13,820 (coupled \code{blk\_K=32}) \\
-\bottomrule
-\multicolumn{8}{@{}l@{}}{\scriptsize $^\dagger$Mean across matched \code{L0\_e83}, \code{L10\_e269}, and \code{L30\_e91} (exact per-expert gains: $+0.465/+0.471/+0.482\,\text{dB}$ at $5.0\,\text{bpw}$; $+0.536/+0.572/+0.557\,\text{dB}$ at $6.0\,\text{bpw}$).}
-\end{tabular}
-\end{table*}
-
-\paragraph{Rate--distortion and encode-speed Pareto.} Table~\ref{tab:codebook_pareto} reports the audited 12-expert DeepSeek-V4.1 correlated-Hessian suite alongside coupled-Vernier proofs. Fixing the golden-ratio LUT resonance (\code{MUL\_0xCB622CEC}) and moving to $(4{\times}32)$ $\mathrm{blk}_K{=}32$ LDLQ lifts \code{HYB-E4M3} by $+0.245$ to $+0.319\,\text{dB}$ over \code{LUT-E4M3} across $R{=}2.0$--$4.0\,\text{bpw}$. Against $4{,}096$-state \code{1MAD-E4M3}, \code{HYB-E4M3} ties at $R{=}2.0$--$2.5\,\text{bpw}$ while winning deep heavy-tailed \code{L30} experts across every rate ($+0.021$ to $+0.544\,\text{dB}$), leads by $+0.075\,\text{dB}$ at $R{=}3.0$ and $+0.573\,\text{dB}$ at $R{=}4.0$, and beats $s_0$-swept dual-plane \code{1MAD-E4M3} by $+0.465$--$+0.572\,\text{dB}$ at $5.0$--$6.0\,\text{bpw}$---while encoding $6\times$--$71\times$ faster ($1.7$--$1.86\,\text{h}$ for a full 40-layer 544B MoE on 4 workstation GPUs, or $\sim 50\,\text{min}$ on 8 GPUs).
-
-\paragraph{Zero-offset stock-clock $(N{=}32, K{=}64)$ silicon Pareto and fused 384E Zipf MoE.} Table~\ref{tab:silicon} reports interleaved Cold-L2 ($256\,\text{MiB}$ flush) SM120 throughput under verified stock $600\,\text{W} / 14{,}001\,\text{MHz}$ zero-offset clocks ($13{,}365\,\text{MHz}$ active, \code{nvml\_mem\_vf\_offset=0}, \code{nvml\_gpc\_vf\_offset=0}, $0$ memcheck errors). Inside the identical warp-striped \code{hyb\_n32k64} container, \code{HYB-E4M3} reaches $411.2 / 407.7 / 406.8 / 394.9\,\text{TF}$ on \code{DS41 FC1} $M{=}8192$ (\code{R200}--\code{R400}) and $416.2\,\text{TF}$ on \code{Muse} $6656{\times}4096$, leading packed 4-weight \code{prmt.b32} \code{1MAD-E4M3} ($0\text{\,B}$ SMEM) by $+0.4\%$--$+1.1\%$ at \code{R200} while staying within $-1.9\%$--$-4.9\%$ across \code{R250}--\code{R400} and tying exactly on saturated \code{R300} decode ($124.93\,\mu\text{s}$). On independent zero-offset stock $14{,}001\,\text{MHz}/600\,\text{W}$ \code{HYB-8K-D2} saturated 188-SM decode and single-launch fused 384-expert Zipf MoE kernels ($8/8$ $1\,\text{Hz}$ NVML samples verified zero-offset, $68/68$ standalone kernels $0\text{\,B}$ local/stack spills, inhomogeneous \code{row\_scale} parity $3.50{\times}10^{-7}$), \code{HYB-8K-D2} sustains $105.47 / 110.59 / 118.78 / 133.12 / 151.55\,\mu\text{s}$ across \code{R200}--\code{R400} ($896$--$1{,}246\,\text{GB/s}$, up to $69.5\%$ of peak $1{,}792\,\text{GB/s}$ DRAM bandwidth), $407.7 / 393.2 / 397.4 / 390.0\,\text{TF}$ \code{FC1} ($382.1 / 368.6 / 373.0 / 368.6\,\text{TF}$ \code{FC2}) at $M{=}8192$, and $8.10 / 11.77\,\text{ms}$ \code{FC1} ($4.19 / 6.00\,\text{ms}$ \code{FC2}) at $M{=}4096 / 8192$ on single-launch 384-expert Zipf routing; placing selective $5.0$--$6.0\,\text{bpw}$ coupled Vernier on early layers \code{L0}--\code{L3} adds only $+2.16\%$--$+3.13\%$ 40-layer latency overhead. As an experimental dense extension outside the frozen \code{mxf8f6f4} ABI, single-MMA carry-free \code{INT8} Vernier (\code{HYB-INT8-CF}) accelerates dense $4.5$--$6.0\,\text{bpw}$ prefill to $288.1$--$309.6\,\text{TF}$ ($1.31\times$--$1.44\times$ over Dual-MMA) within $0.56$--$0.61\,\text{dB}$ at $4.5$--$5.0\,\text{bpw}$ before its uniform $[-126,+126]$ grid yields $+3.0$--$+3.5\,\text{dB}$ to $8{:}1$ \code{UE8M0} Dual-MMA at $5.5$--$6.0\,\text{bpw}$.
+All silicon microbenchmarks execute on RTX PRO 6000 Blackwell Workstation GPUs (\code{sm\_120a}) with an explicit $256\,\text{MiB}$ GPU L2 flush between every timed iteration, inhomogeneous \code{row\_scale} ($[0.02, 2.50]$) parity $< 10^{-4}$, zero \code{compute-sanitizer --tool memcheck} errors, and $0\text{\,B}$ local/spill bytes across all standalone decode/prefill/Vernier kernels verified by \code{cuobjdump} (testbed specifications in Table~\ref{tab:hardware}).
 
 \begin{table}[t]
 \centering
-\caption{Audited stock $600\,\text{W} / 14{,}001\,\text{MHz}$ zero-offset ($0/7$ power-cap ticks) interleaved Cold-L2 ($256\,\text{MiB}$ flush) SM120 \code{hyb\_n32k64} 3-codec Pareto ($29/29$ kernels $0\text{\,B}$ spills, $0$ memcheck errors, $9.65{\times}10^{-8}$ inhomog.\ parity).}
+\caption{Blackwell hardware testbeds used across silicon microbenchmarks, PTQ encoding, teacher scoring, and live FLARE serving.}
+\label{tab:hardware}
+\scriptsize
+\setlength{\tabcolsep}{1.5pt}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Platform & Die & Memory & Power / Clk & Role \\
+\midrule
+PRO 6000 Wk. & \code{gb202} & 96\,GiB G7 & 600W/14G$^*$ & Silicon Pareto \\
+$2{\times}$PRO 6000 MQ & \code{gb202} & 192\,GiB G7 & 300W/14G$^*$ & TP2 422B Serve \\
+$4{\times}$PRO 6000 MQ & \code{gb202} & 384\,GiB G7 & 300W/14G$^*$ & TP4 564--754B \\
+DGX Spark & \code{gb10} & 128\,GiB unif. & 0-offset$^\dagger$ & 30B/35B PTQ+Eval \\
+\bottomrule
+\multicolumn{5}{@{}p{0.47\textwidth}@{}}{\scriptsize $^*$Verified zero-offset stock clocks (\code{nvml\_mem\_vf\_offset=0}, \code{nvml\_gpc\_vf\_offset=0}, $13{,}365$\,MHz active GDDR7, 1,792\,GB/s peak; \code{sm\_120a}). $^\dagger$\code{sm\_121a}, \code{nvml\_gpc\_vf\_offset=0}; unified LPDDR5X.}
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig_rd_pareto.pdf}
+\caption{Audited rate--distortion and GPU encoder speed Pareto on real correlated-Hessian \code{DeepSeek-V4.1} experts (\code{L00}/\code{L10}/\code{L30} held-out SwiGLU E2E-SQNR, 80/20 split). (a) \code{HYB-E4M3} (\code{D4} and \code{D2}) pulls ahead of $4{,}096$-state \code{1MAD-E4M3} at $R \ge 3.0\,\text{bpw}$ ($+0.66\,\text{dB}$ at \code{R400}) and coupled $5.0$--$6.0\,\text{bpw}$ Vernier ($+0.47$/$+0.55\,\text{dB}$). (b) Bank-conflict-free FP16/\code{HFMA2} \code{bvt4\_ultra\_encoder} runs $7.1\times$--$32.4\times$ faster than \code{1MAD-E4M3} and beats unhashed \code{LUT-E4M3} at \code{R250}.}
+\label{fig:rd_pareto}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\caption{Audited per-layer (\code{L00}/\code{L10}/\code{L30}) and 12-expert mean real correlated-Hessian DeepSeek-V4.1 held-out SwiGLU E2E-SQNR (dB), synthetic heavy-tail stress deltas (\code{HYB} minus \code{1MAD}), coupled Vernier 3-expert means, and \code{bvt4\_ultra\_encoder} speed (\code{HALO1} 8-batched, \code{it2}, $0.0$ roundtrip).}
+\label{tab:codebook_pareto}
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Rate / Suite & \code{LUT-E4M3} & \code{1MAD-E4M3} & \textbf{\code{HYB-D2}} & \textbf{\code{HYB-D4}} & \code{L00/L10/L30} (\code{HYB-D4}) & $\Delta_{\text{L30}}$ vs \code{1MAD} & Heavy-Tail $\Delta$ (Lap./$t_3$) & Ultra (\code{ms/exp}) & vs \code{1MAD} \\
+\midrule
+2.00 (\code{R200}) & 10.349 & 10.658 & 10.656 & \textbf{10.696} & 14.09 / 10.37 / 7.63 & $+0.125$\,dB & $+0.33$ / $+0.93$\,dB & 847 & $25.5\times$ \\
+2.50 (\code{R250}) & 13.300 & 13.579 & 13.545 & \textbf{13.614} & 17.18 / 13.25 / 10.40 & $+0.078$\,dB & $+0.61$ / $+1.16$\,dB & 1,642 & $7.5\times$ \\
+3.00 (\code{R300}) & 16.269 & 16.490 & 16.565 & \textbf{16.587} & 20.26 / 16.21 / 13.30 & $+0.111$\,dB & $+0.96$ / $+1.60$\,dB & 3,305 & $7.1\times$ \\
+3.50 (\code{R350})$^*$ & --- & 20.240 & \textbf{20.389} & --- & --- & --- & $+1.19$ / $+1.54$\,dB & 3,268 & $18.3\times$ \\
+4.00 (\code{R400}) & 21.890 & 21.636 & 22.209 & \textbf{22.292} & 26.03 / 21.91 / 18.94 & $+0.626$\,dB & $+1.18$ / $+2.19$\,dB & 3,100 & $32.4\times$ \\
+\midrule
+5.00 (Vern.\ $3{+}2$)$^\dagger$ & --- & 27.900 & --- & \textbf{28.373} & 32.56 / 27.58 / 24.99 & $+0.482$\,dB & $+0.47$\,dB (mean) & 8,678 & coupled \\
+6.00 (Vern.\ $3{+}3$)$^\dagger$ & --- & 33.623 & --- & \textbf{34.178} & 38.38 / 33.38 / 30.78 & $+0.557$\,dB & $+0.56$\,dB (mean) & 13,820 & coupled \\
+\bottomrule
+\multicolumn{10}{@{}p{0.97\textwidth}@{}}{\scriptsize $^*$\code{R350} reports locked $2\text{M}$-elem $N(0,1)$ SQNR ($+0.149\,\text{dB}$ vs.\ \code{1MAD}) and 2M-elem encode ratio from \code{quality\_real\_ds41.json}; Gaussian+$1\%\,6\sigma$ outlier stress adds $+1.02$ to $+1.25\,\text{dB}$ across \code{R200}--\code{R400}. $^\dagger$Matched 3-expert Vernier (\code{L0\_e83}, \code{L10\_e269}, \code{L30\_e91}) vs.\ $s_0$-swept $2{\times}$\code{1MAD-E4M3} ($s_0{=}1.15/1.30$); per-expert gains: $+0.465/+0.471/+0.482\,\text{dB}$ ($5.0$) and $+0.536/+0.572/+0.557\,\text{dB}$ ($6.0$).}
+\end{tabular}
+\end{table*}
+
+\paragraph{Rate--distortion and encode-speed Pareto.} Table~\ref{tab:codebook_pareto} and Figure~\ref{fig:rd_pareto} report the audited 12-expert DeepSeek-V4.1 correlated-Hessian suite alongside coupled-Vernier proofs. Fixing the golden-ratio LUT resonance (\code{MUL\_0xCB622CEC}) and moving to $(4{\times}32)$ $\mathrm{blk}_K{=}32$ LDLQ lifts \code{HYB-E4M3} by $+0.245$ to $+0.319\,\text{dB}$ over \code{LUT-E4M3} across $R{=}2.0$--$4.0\,\text{bpw}$. Against $4{,}096$-state \code{1MAD-E4M3}, \code{HYB-E4M3} ties at $R{=}2.0$--$2.5\,\text{bpw}$ while winning deep heavy-tailed \code{L30} experts across every rate ($+0.021$ to $+0.544\,\text{dB}$), leads by $+0.075\,\text{dB}$ at $R{=}3.0$ and $+0.573\,\text{dB}$ at $R{=}4.0$, and beats $s_0$-swept dual-plane \code{1MAD-E4M3} by $+0.465$--$+0.572\,\text{dB}$ at $5.0$--$6.0\,\text{bpw}$---while encoding $6\times$--$71\times$ faster ($1.7$--$1.86\,\text{h}$ for a full 40-layer 544B MoE on 4 workstation GPUs, or $\sim 50\,\text{min}$ on 8 GPUs).
+
+\paragraph{Zero-offset stock-clock $(N{=}32, K{=}64)$ silicon Pareto and fused 384E Zipf MoE.} Tables~\ref{tab:silicon}--\ref{tab:dense_vernier} and Figure~\ref{fig:silicon_sm120} report interleaved Cold-L2 ($256\,\text{MiB}$ flush) SM120 throughput under verified stock $600\,\text{W} / 14{,}001\,\text{MHz}$ zero-offset clocks ($13{,}365\,\text{MHz}$ active, \code{nvml\_mem\_vf\_offset=0}, \code{nvml\_gpc\_vf\_offset=0}, $0$ memcheck errors). Inside the identical warp-striped \code{hyb\_n32k64} container, \code{HYB-E4M3} reaches $411.2 / 407.7 / 406.8 / 394.9\,\text{TF}$ on \code{DS41 FC1} $M{=}8192$ (\code{R200}--\code{R400}) and $416.2\,\text{TF}$ on \code{Muse} $6656{\times}4096$, leading packed 4-weight \code{prmt.b32} \code{1MAD-E4M3} ($0\text{\,B}$ SMEM) by $+0.4\%$--$+1.1\%$ at \code{R200} while staying within $-1.9\%$--$-4.9\%$ across \code{R250}--\code{R400} and tying exactly on saturated \code{R300} decode ($124.93\,\mu\text{s}$). On independent zero-offset stock $14{,}001\,\text{MHz}/600\,\text{W}$ \code{HYB-8K-D2} saturated 188-SM decode and single-launch fused 384-expert Zipf MoE kernels ($8/8$ $1\,\text{Hz}$ NVML samples verified zero-offset, $68/68$ standalone kernels $0\text{\,B}$ local/stack spills, inhomogeneous \code{row\_scale} parity $3.50{\times}10^{-7}$), \code{HYB-8K-D2} sustains $105.47 / 110.59 / 118.78 / 133.12 / 151.55\,\mu\text{s}$ across \code{R200}--\code{R400} ($896$--$1{,}246\,\text{GB/s}$, up to $69.5\%$ of peak $1{,}792\,\text{GB/s}$ DRAM bandwidth), $407.7 / 393.2 / 397.4 / 390.0\,\text{TF}$ \code{FC1} ($382.1 / 368.6 / 373.0 / 368.6\,\text{TF}$ \code{FC2}) at $M{=}8192$, and $8.10 / 11.77\,\text{ms}$ \code{FC1} ($4.19 / 6.00\,\text{ms}$ \code{FC2}) at $M{=}4096 / 8192$ on single-launch 384-expert Zipf routing; placing selective $5.0$--$6.0\,\text{bpw}$ coupled Vernier on early layers \code{L0}--\code{L3} adds only $+2.16\%$--$+3.13\%$ 40-layer latency overhead. As an experimental dense extension outside the frozen \code{mxf8f6f4} ABI, single-MMA carry-free \code{INT8} Vernier (\code{HYB-INT8-CF}) accelerates dense $4.5$--$6.0\,\text{bpw}$ prefill to $288.1$--$309.6\,\text{TF}$ ($1.31\times$--$1.44\times$ over Dual-MMA) within $0.56$--$0.61\,\text{dB}$ at $4.5$--$5.0\,\text{bpw}$ before its uniform $[-126,+126]$ grid yields $+3.0$--$+3.5\,\text{dB}$ to $8{:}1$ \code{UE8M0} Dual-MMA at $5.5$--$6.0\,\text{bpw}$.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.99\textwidth]{figures/fig_silicon_sm120.pdf}
+\caption{Verified zero-offset stock $600\,\text{W} / 14{,}001\,\text{MHz}$ SM120 (\code{sm\_120a}) silicon frontier ($256\,\text{MiB}$ Cold-L2 flush, $0\text{\,B}$ register spills, $0$ memcheck errors). (a) 188-SM saturated decode effective bandwidth across \code{R150}--\code{R400} reaching $69.5\%$--$73.5\%$ of peak $1{,}792\,\text{GB/s}$ GDDR7. (b) Interleaved Cold-L2 3-codec prefill Pareto (\code{DS41 FC1} $M{=}8192$). (c) Experimental dense Vernier speed vs.\ quality tradeoff showing \code{HYB-INT8-CF} speed advantage ($1.34\times$) and its $[-126,+126]$ grid saturation ($-3.31\,\text{dB}$) at $5.5$--$6.0\,\text{bpw}$.}
+\label{fig:silicon_sm120}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\caption{Audited zero-offset stock $600\,\text{W} / 14{,}001\,\text{MHz}$ SM120 \code{hyb\_n32k64} silicon benchmarks ($256\,\text{MiB}$ Cold-L2 flush, $0\text{\,B}$ spills, $0$ memcheck errors). Left: interleaved 3-codec Pareto (\code{sm120\_pareto\_hyb\_1mad\_lut\_cold256m}, $29/29$ kernels). Right: full \code{frank1} \code{R150}--\code{R400} saturated 188-SM decode, prefill, and single-launch 384E Zipf MoE latency.}
 \label{tab:silicon}
 \scriptsize
-\begin{tabular}{@{}lccc@{}}
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lccc@{\qquad}lcccc@{}}
 \toprule
-Workload (\code{DS41} Shapes) & \code{LUT-E4M3} & \code{1MAD-E4M3} & \textbf{\code{HYB-E4M3}} \\
+\multicolumn{4}{@{}l}{\textbf{(A) Interleaved Cold-L2 3-Codec Pareto}} & \multicolumn{5}{l@{}}{\textbf{(B) Zero-Offset \code{frank1} \code{HYB-8K-D2} Full-Menu Sweep}} \\
+\cmidrule(r{1.2em}){1-4}\cmidrule{5-9}
+Workload (\code{DS41} / \code{Muse}) & \code{LUT} & \code{1MAD} & \textbf{\code{HYB}} & Rate / Workload & Sat.\ Dec.\ ($\mu$s) & GB/s (\% pk) & \code{FC1} 8K (TF) & \code{FC2} 8K (TF) \\
 \midrule
-SMEM Weight LUT & 8\,KiB & \textbf{0\,B} & 8\,KiB \\
-Prefill \code{FC1} $M{=}8192$ \code{R200} (TF) & \textbf{424.1} & 406.8 & 411.2 \\
-Prefill \code{FC1} $M{=}8192$ \code{R250} (TF) & 410.3 & \textbf{417.6} & 407.7 \\
-Prefill \code{FC1} $M{=}4096$ \code{R250} (TF) & 382.1 & \textbf{390.1} & 379.0 \\
-Zipf 384-exp $2.45$\,bpw $M{=}4096$ (ms) & 41.81 & \textbf{39.69} & 41.84 \\
-Sat. Decode $73{,}728{\times}5120$ \code{R250} ($\mu$s) & 129.02 & \textbf{112.64} & 131.07 \\
-Sat. Decode $73{,}728{\times}5120$ \code{R300} ($\mu$s) & 124.93 & 124.93 & 124.93 \\
-Sat. Decode $73{,}728{\times}5120$ \code{R400} (GB/s) & 1,138.7 & \textbf{1,153.0} & 1,024.7 \\
-$C{=}1$ Split-K \code{FC1} \code{R250} \code{sk4} ($\mu$s) & 26.37 & \textbf{24.54} & 28.54 \\
-$C{=}1$ Split-K \code{FC2} \code{R250} \code{sk4} ($\mu$s) & \textbf{14.30} & \textbf{14.30} & 16.35 \\
+SMEM Weight LUT & 8\,KiB & \textbf{0\,B} & 8\,KiB & \code{R150} ($S{=}2048$) & 104.45 & 679.1 (37.9\%) & 400.7 & 374.5 \\
+\code{FC1} $M{=}8192$ \code{R200} (TF) & \textbf{424.1} & 406.8 & 411.2 & \code{R200} ($S{=}2048$) & 105.47 & 896.2 (50.0\%) & \textbf{407.7} & \textbf{382.1} \\
+\code{FC1} $M{=}8192$ \code{R250} (TF) & 410.3 & \textbf{417.6} & 407.7 & \code{R250} ($S{=}1024$) & 110.59 & 1,068.0 (59.6\%) & 393.2 & 368.6 \\
+\code{FC1} $M{=}8192$ \code{R300} (TF) & 401.6 & \textbf{414.8} & 406.8 & \code{R300} ($S{=}1024$) & 118.78 & 1,193.0 (66.6\%) & 397.4 & 373.0 \\
+\code{FC1} $M{=}8192$ \code{R400} (TF) & 394.9 & \textbf{406.0} & 394.9 & \code{R350} ($S{=}512$) & 133.12 & 1,241.7 (69.3\%) & --- & --- \\
+\code{FC2} $M{=}8192$ \code{R250} (TF) & 391.6 & \textbf{401.6} & 388.4 & \code{R400} ($S{=}256$) & 151.55 & \textbf{1,246.4 (69.5\%)} & 390.0 & 368.6 \\
+\code{Muse} $6656{\times}4096$ \code{R200} & \textbf{439.7} & 423.5 & 416.2 & \code{Vern.\ 5.0} ($3{+}2$) & --- & --- & 210.9 & 209.7 \\
+Zipf 384E $2.45$\,bpw 4K (ms) & 41.81 & \textbf{39.69} & 41.84 & \code{Vern.\ 6.0} ($3{+}3$) & --- & --- & 204.9 & 205.6 \\
+Sat.\ Dec.\ \code{R250} / \code{R300} ($\mu$s) & 129/125 & \textbf{113}/125 & 131/125 & Zipf 384E \code{FC1} 4K/8K & \multicolumn{4}{l@{}}{8.10 / 11.77\,ms (\code{FC2}: 4.19 / 6.00\,ms)} \\
+$C{=}1$ \code{FC1}/\code{FC2} \code{R250} ($\mu$s) & 26.4/\textbf{14.3} & \textbf{24.5}/\textbf{14.3} & 28.5/16.4 & Early \code{L0--L3} Vern.\ Tax & \multicolumn{4}{l@{}}{$+2.16\%$--$2.98\%$ (\code{FC1}), $+1.89\%$--$3.13\%$ (\code{FC2})} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table}[t]
+\centering
+\caption{Experimental dense Vernier extension (outside frozen \code{mxf8f6f4} ABI): Cold-L2 \code{Muse q\_proj} ($M{=}8192$) speed (TF) vs.\ real \code{DS41} \code{L0.shared.w1} / \code{L0.attn.wo\_b} held-out Hessian SQNR (dB).}
+\label{tab:dense_vernier}
+\scriptsize
+\setlength{\tabcolsep}{2.1pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+& \multicolumn{2}{c}{\code{HYB-E4M3 DualMMA}} & \multicolumn{2}{c}{\code{HYB-INT8-CF}} & \multicolumn{2}{c}{\code{1MAD-INT8-CF}} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Rate & TF & w1 / wo\_b (dB) & TF & w1 / wo\_b (dB) & TF & w1 / wo\_b (dB) \\
+\midrule
+4.50 & 229.5 & \textbf{28.80 / 25.23} & 309.6 & 28.24 / 24.63 & \textbf{353.8} & 27.75 / 23.65 \\
+5.00 & 230.9 & \textbf{32.00 / 28.26} & 304.6 & 31.41 / 27.65 & \textbf{350.1} & 30.16 / 25.95 \\
+5.50 & 223.4 & \textbf{35.76 / 31.69} & 296.9 & 32.22 / 28.50 & \textbf{342.9} & 30.50 / 26.47 \\
+6.00 & 227.8 & \textbf{38.53 / 34.47} & 300.8 & 35.22 / 31.48 & \textbf{349.6} & 32.44 / 28.18 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -305,39 +389,74 @@ We evaluate frozen BVT v4 (\code{HYB-E4M3}) checkpoints across six architectures
 \subsection{Dense $4.0 \to 6.0\,\text{bpw}$ Showcase: Muse-Glimmer-1.5-30B}
 \label{sec:dense}
 
-Dense 30B-class models expose the precision ceiling of microscaled 4-bit formats. Table~\ref{tab:dense} compares frozen-ABI \code{HYB-E4M3} across all five bitrates ($4.00$ single-plane and $4.50$/$5.00$/$5.50$/$6.00\,\text{bpw}$ coupled \code{UE8M0} Vernier, $0$ QAD) against native BF16, $8.25\,\text{bpw}$ hardware \code{MXFP8}, and Meta's QAD-trained $4.50\,\text{bpw}$ \code{NVFP4} baseline.
+Dense 30B-class models expose the precision ceiling of microscaled 4-bit formats. Tables~\ref{tab:dense}--\ref{tab:dense_reasoning} and Figure~\ref{fig:muse_dense} compare frozen-ABI \code{HYB-E4M3} across all five bitrates ($4.00$ single-plane and $4.50$/$5.00$/$5.50$/$6.00\,\text{bpw}$ coupled \code{UE8M0} Vernier, $0$ QAD) against native BF16, $8.25\,\text{bpw}$ hardware \code{MXFP8}, and Meta's QAD-trained $4.50\,\text{bpw}$ \code{NVFP4} baseline.
 
 \paragraph{Monotonic KLD Pareto ($4.00 \to 6.00\,\text{bpw}$).} Single-plane $4.00\,\text{bpw}$ \code{HYB-E4M3} ($0$ QAD, $1.98\,\text{h}$ single-GPU encode) cuts \code{WikiText-2} KLD by $-46.8\%$ ($0.02690$ vs.\ $0.05055$) and \code{OOD-15} KLD by $-41.9\%$ ($0.03792$ vs.\ $0.06527$) relative to $4.50\,\text{bpw}$ QAD \code{NVFP4} while using $0.50\,\text{bpw}$ less memory. Stepping up through coupled Vernier ($\Delta{=}2$ for $R_1{=}2.5$ at $4.50$/$5.00\,\text{bpw}$, $\Delta{=}3$ for $R_1{=}3.0$ at $5.50$/$6.00\,\text{bpw}$) yields a strictly monotonic curve: at exact iso-bitrate ($4.502$ vs.\ $4.500\,\text{bpw}$, $14.16$ vs.\ $14.15\,\text{GB}$, $0$ QAD), \code{HYB-E4M3} slashes \code{WikiText-2} KLD by $2.82\times$ ($-64.6\%$, $0.01790$ vs.\ $0.05055$) and \code{OOD-15} by $2.43\times$ ($0.02684$ vs.\ $0.06527$); $5.00\,\text{bpw}$ drops \code{WikiText-2} KLD to $0.01147$ ($4.41\times$ below QAD \code{NVFP4}); $5.50\,\text{bpw}$ ($66.7\%$ of \code{MXFP8}) drops \code{WikiText-2} KLD to $0.00800$ ($96.42\%$ Top-1); and $6.00\,\text{bpw}$ ($72.8\%$ of \code{MXFP8}, $0$ QAD) achieves a \emph{4/4 clean sweep strictly below $8.25\,\text{bpw}$ hardware \code{MXFP8}}: $-9.62\%$ on \code{WikiText-2} ($0.00657$ vs.\ $0.00727$), $-4.09\%$ on \code{OOD-15} ($0.01101$ vs.\ $0.01147$), $-9.04\%$ on \code{eval\_dev\_384} ($0.00713$), and $-10.60\%$ on sealed \code{eval\_confirm\_1152} ($0.00736$ vs.\ $0.00823$, $97.36\%$ Top-1).
 
 \paragraph{Uniform $64\text{K}$ Official Reasoning ($758$ items/arm).} Under locked greedy Uniform $64\text{K}$ evaluation ($T{=}0.0$, \code{xhigh}, \code{max\_new\_tokens=65536}, $3{,}032$ audited items across four matched arms), zero-QAD $6.00\,\text{bpw}$ \code{HYB-E4M3} ranks \textbf{\#1 overall} ($735/758 = 96.97\%$ under uniform symbolic grading, strictly outperforming native \code{BF16} $734/758$, $8.25\,\text{bpw}$ \code{HW MXFP8} $734/758$, and $4.50\,\text{bpw}$ \code{Meta QAD NVFP4} $730/758$ at $72.8\%$ of \code{MXFP8} memory): exact $60/60$ item-for-item tie with \code{BF16} on \code{AIME 24+25} ($59/60 = 98.33\%$, $30/30$ on AIME~25, McNemar $p{=}1.00$), \#1 on \code{GPQA Diamond} ($179/198 = 90.40\%$, Physics $82/86 = 95.35\%$, $+1$ vs.\ \code{BF16}, $+2$ vs.\ \code{MXFP8}, $+5$ vs.\ \code{NVFP4}, $0/195$ non-truncated parse fails), and exact tie with \code{BF16} on \code{MATH-500} ($497/500 = 99.40\%$, $100\%$ on Algebra, Geometry, Number Theory, and Prealgebra). Matched $16\text{K}$ diagnostics at $4.00$ and $5.50\,\text{bpw}$ corroborate the lower end of the ladder: zero-QAD $4.00\,\text{bpw}$ already beats $4.50\,\text{bpw}$ Meta QAD \code{NVFP4} on $16\text{K}$ \code{AIME} ($54/60$ vs.\ $53/60$) and ties on \code{MATH-500} ($498/500$), while zero-QAD $5.50\,\text{bpw}$ matches native \code{BF16} identically on both $16\text{K}$ \code{AIME} ($56/60$) and \code{GPQA} ($164/198$).
 
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig_muse_dense_ladder.pdf}
+\caption{Dense 52-layer \code{Muse-Glimmer-1.5-30B} evaluation (native BF16 teacher, exact $202{,}048$-vocab FP64 KLD, zero QAD). (a) Strictly monotonic KLD ladder from $4.00$ to $6.00\,\text{bpw}$: single-plane $4.00\,\text{bpw}$ cuts \code{WikiText-2} KLD by $-46.8\%$ vs.\ $4.50\,\text{bpw}$ Meta QAD \code{NVFP4}, and $6.00\,\text{bpw}$ coupled Vernier sweeps $4/4$ suites strictly below $8.25\,\text{bpw}$ hardware \code{MXFP8} at $72.8\%$ memory. (b) Uniform $64\text{K}$ official reasoning ($3{,}032$ items): zero-QAD $6.00\,\text{bpw}$ ranks \#1 overall ($735/758 = 96.97\%$).}
+\label{fig:muse_dense}
+\end{figure*}
+
 \begin{table*}[t]
 \centering
-\caption{Dense 52-layer \code{Muse-Glimmer-1.5-30B} evaluation on independent third-party benchmarks (native BF16 teacher, FP64 KL accumulation, exact 202,048 vocabulary; official reasoning pinned at greedy $T{=}0.0$, \code{xhigh}, Uniform \code{max\_new\_tokens=65536} unless marked $^\dagger$).}
+\caption{Complete 5-bitrate dense \code{Muse-Glimmer-1.5-30B} exact $202{,}048$-vocab FP64 KLD ladder (native BF16 teacher, \code{allow\_bf16\_reduced\_precision\_reduction=false}; all \code{HYB-E4M3} runs use $0$ QAD; \code{HW} denotes online \code{H128+E4M3} activations, \code{A16} denotes weight-only).}
 \label{tab:dense}
-\footnotesize
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Variant & Eff.\ bpw & Linear GB & \code{WikiText-2} PPL & \code{WikiText-2} KL / T1 & \code{OOD-15} KL / T1 & \code{eval\_dev\_384} KL / T1 & Sealed \code{confirm\_1152} KL / T1 \\
+\midrule
+Native BF16 & 16.000 & 50.33 & 6.5603 & 0.00000 / 100.00\% & 0.00000 / 100.00\% & 0.00000 / 100.00\% & 0.00000 / 100.00\% \\
+HW \code{MXFP8} (W8A8) & 8.250 & 25.95 & 6.5813 & 0.00727 / 96.57\% & 0.01147 / 96.57\% & 0.00784 / 97.31\% & 0.00823 / 97.33\% \\
+Meta QAD \code{NVFP4} & 4.500 & 14.15 & 6.7722 & 0.05055 / 91.30\% & 0.06527 / 91.96\% & 0.04076 / 94.00\% & 0.04155 / 93.84\% \\
+\code{LUT-E4M3} 6.00 (HW) & 6.002 & 18.88 & --- & --- & 0.01346 / 96.34\% & 0.00855 / 97.22\% & 0.00885 / 97.23\% \\
+\midrule
+\textbf{\code{HYB-E4M3} 4.00} (1-pl., HW) & 4.002 & 12.59 & 6.6820 & 0.02690 / 93.54\% & 0.03792 / 93.62\% & 0.02739 / 95.11\% & 0.02801 / 94.95\% \\
+\textbf{\code{HYB-E4M3} 4.50} ($\Delta{=}2$, HW) & 4.502 & 14.16 & 6.6354 & 0.01790 / 94.68\% & 0.02684 / 94.77\% & 0.01838 / 95.91\% & 0.01866 / 95.89\% \\
+\textbf{\code{HYB-E4M3} 5.00} ($\Delta{=}2$, HW) & 5.002 & 15.73 & 6.6160 & 0.01147 / 95.75\% & 0.01700 / 95.68\% & 0.01216 / 96.75\% & 0.01228 / 96.68\% \\
+\textbf{\code{HYB-E4M3} 5.50} ($\Delta{=}3$, HW) & 5.502 & 17.31 & 6.6068 & 0.00800 / 96.42\% & 0.01324 / 96.42\% & 0.00824 / 97.22\% & 0.00876 / 97.17\% \\
+\textbf{\code{HYB-E4M3} 6.00} ($\Delta{=}3$, HW) & \textbf{6.002} & \textbf{18.88} & \textbf{6.5984} & \textbf{0.00657 / 96.78\%} & \textbf{0.01101 / 96.77\%} & \textbf{0.00713 / 97.43\%} & \textbf{0.00736 / 97.36\%} \\
+\midrule
+\code{HYB-E4M3} 5.50 (A16 diag.) & 5.502 & 17.31 & 6.5951 & 0.00451 / 97.31\% & 0.00747 / 97.25\% & --- & --- \\
+\code{HYB-E4M3} 6.00 (A16 diag.) & 6.002 & 18.88 & 6.5872 & 0.00300 / 97.81\% & 0.00510 / 97.69\% & --- & --- \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{Dense \code{Muse-Glimmer-1.5-30B} official reasoning evaluation (greedy $T{=}0.0$, \code{xhigh}). Top block: locked Uniform $64\text{K}$ leaderboard ($3{,}032$ audited items). Bottom block: matched $16\text{K}$-cap diagnostics at $4.00$ and $5.50\,\text{bpw}$.}
+\label{tab:dense_reasoning}
+\scriptsize
+\setlength{\tabcolsep}{2.6pt}
 \begin{tabular}{@{}lcccccc@{}}
 \toprule
-Variant & Eff.\ bpw & \code{WikiText-2} PPL / KL ($\downarrow$) & \code{OOD-15} KL ($\downarrow$) & \code{AIME 24+25} (60) & \code{GPQA} (198) & \code{MATH-500}$^*$ \\
+Arm (Budget) & Eff.\ bpw & \code{AIME 24+25} (60) & \code{GPQA Diamond} (198) & \code{MATH-500} (Uniform$^*$ / Strict) & Pooled All-758 (Uniform$^*$) & McNemar $p$ vs.\ BF16 \\
 \midrule
-Native BF16 & 16.00 & 6.5605 / 0.00000 & 0.00000 & 98.3\% (59/60) & 89.9\% (178/198) & 99.4\% (497/500) \\
-HW \code{MXFP8} (W8A8) & 8.25 & 6.5813 / 0.00727 & 0.01147 & 96.7\% (58/60) & 89.4\% (177/198) & 99.8\% (499/500) \\
-Meta QAD \code{NVFP4} & 4.50 & 6.7722 / 0.05055 & 0.06527 & 96.7\% (58/60) & 87.9\% (174/198) & 99.6\% (498/500) \\
+\textbf{\code{HYB-E4M3 6.00}} (64K, 0 QAD) & \textbf{6.002} & \textbf{98.3\% (59/60)} & \textbf{90.4\% (179/198)} & \textbf{99.4\% (497)} / 95.2\% (476) & \textbf{96.97\% (735/758, \#1)} & $p{=}1.00$ (AIME tie) \\
+Native BF16 (64K) & 16.000 & 98.3\% (59/60) & 89.9\% (178/198) & 99.4\% (497) / 95.6\% (478) & 96.83\% (734/758) & ref. \\
+HW \code{MXFP8} (64K, W8A8) & 8.250 & 96.7\% (58/60) & 89.4\% (177/198) & 99.8\% (499) / 96.2\% (481) & 96.83\% (734/758) & --- \\
+Meta QAD \code{NVFP4} (64K) & 4.500 & 96.7\% (58/60) & 87.9\% (174/198) & 99.6\% (498) / 95.8\% (479) & 96.31\% (730/758) & --- \\
 \midrule
-\textbf{\code{HYB-E4M3} (1-plane, 0 QAD)} & \textbf{4.00} & \textbf{6.6820 / 0.02690} & \textbf{0.03792} & 90.0\% (54/60)$^\dagger$ & 79.8\% (158/198)$^\dagger$ & 99.6\% (498/500)$^\dagger$ \\
-\textbf{\code{HYB-E4M3} (Vernier $\Delta{=}2$)} & \textbf{4.50} & \textbf{6.6354 / 0.01790} & \textbf{0.02684} & --- & --- & --- \\
-\textbf{\code{HYB-E4M3} (Vernier $\Delta{=}2$)} & \textbf{5.00} & \textbf{6.6160 / 0.01147} & \textbf{0.01700} & --- & --- & --- \\
-\textbf{\code{HYB-E4M3} (Vernier $\Delta{=}3$)} & \textbf{5.50} & \textbf{6.6068 / 0.00800} & \textbf{0.01324} & 93.3\% (56/60)$^\dagger$ & 82.8\% (164/198)$^\dagger$ & 98.8\% (494/500)$^\dagger$ \\
-\textbf{\code{HYB-E4M3} (Vernier $\Delta{=}3$, 0 QAD)} & \textbf{6.00} & \textbf{6.5984 / 0.00657} & \textbf{0.01101} & \textbf{98.3\% (59/60)} & \textbf{90.4\% (179/198)} & \textbf{99.4\% (497/500)} \\
+Native BF16 (16K diag.) & 16.000 & 93.3\% (56/60) & 82.8\% (164/198) & 99.4\% (497) / 95.6\% (478) & 94.59\% (717/758) & ref. \\
+Meta QAD \code{NVFP4} (16K diag.) & 4.500 & 88.3\% (53/60) & 82.3\% (163/198) & 99.6\% (498) / 95.8\% (479) & 94.20\% (714/758) & --- \\
+\code{HYB-E4M3 5.50} (16K, 0 QAD) & 5.502 & \textbf{93.3\% (56/60)} & \textbf{82.8\% (164/198)} & 98.8\% (494) / 94.8\% (474) & 94.20\% (714/758) & $p{=}1.00$ (258 tie) \\
+\code{HYB-E4M3 4.00} (16K, 0 QAD) & 4.002 & 90.0\% (54/60) & 79.8\% (158/198) & 99.6\% (498) / 95.6\% (478) & 93.67\% (710/758) & --- \\
 \bottomrule
-\multicolumn{7}{@{}p{0.96\textwidth}@{}}{\scriptsize $^*$Uniform general LaTeX/SymPy symbolic-equivalence audit across untouched raw JSONLs ($0$ item-ID rules, $0$ negative flips); strict raw parser \code{MATH-500} scores at $64\text{K}$ are $95.6\%$ ($478$), $96.2\%$ ($481$), $95.8\%$ ($479$), and $95.2\%$ ($476$), respectively. Pooled Uniform $64\text{K}$ all-$758$: \code{HYB 6.00} \textbf{735/758 (96.97\%)} $>$ \code{BF16} 734/758 $=$ \code{MXFP8} 734/758 $>$ \code{NVFP4} 730/758. $^\dagger$Matched $16\text{K}$-cap diagnostic (where \code{BF16} scored $56/60$ AIME, $164/198$ GPQA, $497/500$ MATH-500; \code{NVFP4} scored $53/60$, $163/198$, $498/500$).}
+\multicolumn{7}{@{}p{0.96\textwidth}@{}}{\scriptsize $^*$Uniform general LaTeX/SymPy symbolic-equivalence audit across untouched raw JSONLs ($0$ item-ID rules, $0$ negative flips); strict raw canonical parser (\code{8ef59a64}) also shown alongside. At Uniform $64\text{K}$, \code{HYB-E4M3 6.00} scores $30/30$ on AIME~25, $82/86$ ($95.35\%$) on GPQA Physics, $0/195$ non-truncated parse fails, and $100\%$ on MATH-500 Algebra, Geometry, Number Theory, and Prealgebra.}
 \end{tabular}
 \end{table*}
 
 \subsection{Sparse MoE Quality, Diagnostic Breakdown, and Live Serving (35B--754B)}
 \label{sec:moe}
 
-Tables~\ref{tab:moe_quality}, \ref{tab:ds41_diag}, and~\ref{tab:serving} summarize end-to-end sparse MoE accuracy, primitive assistant-role diagnostics, and stock-clock FLARE serving across 35B--754B architectures.
+Tables~\ref{tab:moe_quality}, \ref{tab:ds41_diag}, and~\ref{tab:serving} alongside Figures~\ref{fig:ds41_alloc}--\ref{fig:frontier_recipe} summarize end-to-end sparse MoE accuracy, primitive assistant-role diagnostics, and stock-clock FLARE serving across 35B--754B architectures.
 
 \paragraph{Qwen4-35B-A3B ($2.50 \to 3.52\,\text{bpw}$).} On 4-layer real-Hessian \code{Qwen4-35B-A3B} (\code{L00/02/18/36}, 15,501 held-out tokens), frozen $(N{=}32, K{=}64)$ \code{HYB-E4M3} lowers E2E-NSE by $-9.61\%$ vs.\ \code{LUT-E4M3} at $2.50\,\text{bpw}$ ($0.03651$ vs.\ $0.04040$) and by $-9.66\%$ at $2.45\,\text{bpw}$ while beating $4{,}096$-state \code{1MAD-E4M3} ($0.03881$ vs.\ $0.03912$). Across full 40-layer matched zero-confounder reasoning ($N{=}758$ items, $0$ QAD), $2.50\,\text{bpw}$ \code{HYB-E4M3} ($6.4\times$ routed-expert compression) retains $97.99\%$ of native BF16 accuracy ($682/758$ vs.\ $696/758$, McNemar $p{=}0.060$), tying BF16 identically on \code{MATH-500} ($482/500 = 96.4\%$, $p{=}1.0$) and \code{GPQA Physics} ($80/86 = 93.0\%$), while stepping to $3.02$ and $3.52\,\text{bpw}$ cuts \code{WikiText-2} KL by $2.02\times$ and $3.00\times$ ($0.22870 \to 0.11303 \to 0.07614$).
 
@@ -350,75 +469,106 @@ Tables~\ref{tab:moe_quality}, \ref{tab:ds41_diag}, and~\ref{tab:serving} summari
   \item \textbf{Ling-3.3-flash ($564\text{B}$, $3.55\,\text{bpw}$, \code{TP=4/EP=4/DCP=4}, \code{DSpark K=5}, $17.97\text{M}$ KV):} $0.03505$ FP8-teacher KL ($92.86\%$ Top-1), \textbf{$95.0\%$ ($57/60$)} $64\text{K}$ \code{AIME}, \textbf{$89.9\%$ ($178/198$)} $64\text{K}$ \code{GPQA}, \textbf{$97.8\%$ ($489/500$)} $64\text{K}$ \code{MATH-500}, $3/3$ \code{8K/32K/128K} needles up to $9{,}659\,\text{t/s}$ e2e, $186.2 \to 1{,}057.6\,\text{t/s}$ ($C{=}1 \to 32$, $300\,\text{W}$ Max-Q).
 \end{itemize}
 
-\begin{table*}[t]
+\begin{figure*}[t]
 \centering
-\caption{Sparse MoE end-to-end quality on frozen \code{dev/v4} \code{HYB-E4M3} builds (independent third-party benchmarks, \code{EidoCal-PTQ v1.1.1+} only).}
-\label{tab:moe_quality}
-\footnotesize
-\begin{tabular}{@{}lcccccc@{}}
-\toprule
-Model & Variant (bpw) & \code{WikiText-2} PPL / KL & \code{OOD-15/16} KL / T1 & \code{128K} Needles & \code{AIME 24+25} & \code{GPQA} \\
-\midrule
-Qwen4-35B-A3B & Matched BF16 (16.0) & 7.2891 / 0.00000 & 0.00000 / 100\% & --- & 90.0\% (54/60)$^\ddagger$ & 80.8\% (160/198)$^\ddagger$ \\
-Qwen4-35B-A3B & \code{HYB-E4M3} (2.50) & 7.7047 / 0.22870 & 0.14307 / 88.78\% & --- & 85.0\% (51/60)$^\ddagger$ & 75.3\% (149/198)$^\ddagger$ \\
-Qwen4-35B-A3B & \code{HYB-E4M3} (3.02) & 7.3766 / 0.11303 & 0.08274 / 91.42\% & --- & 88.3\% (53/60)$^\ddagger$ & --- \\
-Qwen4-35B-A3B & \code{HYB-E4M3} (3.52) & 7.3463 / 0.07614 & 0.05573 / 93.02\% & --- & --- & --- \\
-DeepSeek-V4.1-Flash & Run~A (2.45, Step-0) & --- & 0.04383 / 94.78\% & --- & --- & --- \\
-DeepSeek-V4.1-Flash & Run~A (2.45, Cont.\ QAD) & --- & \textbf{0.03511 / 95.55\%} & --- & --- & --- \\
-DeepSeek-V4.1-Flash & Run~B (2.52, Step-0) & --- & 0.04237 / 95.09\% & --- & --- & --- \\
-NemoChonk-Flash-422B & \code{HYB-E4M3} (2.75) & --- & --- & 3/3 PASS & \textbf{100.0\% (60/60)} & \textbf{90.9\% (180/198)} \\
-GLM-5.4 (754B) & \code{HYB-E4M3} (3.42) & --- & 0.02916 / 94.38\% & 128K PASS & \textbf{95.0\% (57/60)} & \textbf{88.9\% (176/198)} \\
-Ling-3.3-flash & \code{HYB-E4M3} (3.55) & --- & 0.03505$^\S$ / 92.86\% & 3/3 PASS & \textbf{95.0\% (57/60)} & \textbf{89.9\% (178/198)} \\
-\bottomrule
-\multicolumn{7}{@{}p{0.96\textwidth}@{}}{\scriptsize $^\ddagger$Pinned $T{=}0.7$, $W_q{+}A_{16}$ vs.\ matched same-engine BF16 ($N{=}758$): \code{AIME 32K} $51/60$ vs.\ $54/60$ ($94.4\%$ retention, $p{=}0.51$, $0$ loops), \code{GPQA 16K} $149/198$ vs.\ $160/198$ (Physics exact tie $80/86$), \code{MATH-500} exact tie $482/500$ ($96.4\%$, $p{=}1.0$; pooled $682/758$ vs.\ $696/758 = 98.0\%$ BF16 retention, $p{=}0.060$). $^\S$Native FP8 teacher \code{eval\_dev} KLD ($128$ rows, $2{,}046$ pos, \code{spec\_delta=0.0}); clean $64\text{K}$ \code{MATH-500} $= 97.8\%$ ($489/500$). DeepSeek-V4.1 reports exact full-vocab FP64 \code{OOD-16} KLD ($32{,}752$ tokens).}
-\end{tabular}
-\end{table*}
+\includegraphics[width=0.98\textwidth]{figures/fig_ds41_alloc_and_qad.pdf}
+\caption{544B \code{DeepSeek-V4.1-Flash} empirical sensitivity allocation and primitive diagnostic progression. (a) Run~B ($2.52\,\text{bpw}$) empirical 40-layer end-to-end KL sensitivity (\code{sens\_blend\_ood50\_asst50}) and resulting per-layer allocated bitrate showing early and late/MTP boundary protection. (b) Primitive full-vocab FP64 KL across \code{8x8K}, \code{98K}, \code{ALL\_ASST}, and \code{ASST\_VIS}, isolating \code{R150} removal ($-12.8\%$ on \code{8x8K}), Run~B allocation ($-8.0\%$ Step-0 \code{98K}), and continuous-only OPD QAD ($-29.5\%$ \code{98K}, $0.0109$ assistant KL).}
+\label{fig:ds41_alloc}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig_moe_scaling_and_serving.pdf}
+\caption{Sparse MoE bitrate scaling and live stock-clock FLARE serving. (a) \code{Qwen4-35B-A3B} ($2.50 \to 3.52\,\text{bpw}$, $0$ QAD) multi-suite FP64 KLD scaling ($-66.7\%$ \code{WikiText-2}, $-61.1\%$ \code{OOD-15}). (b) Verified zero-offset $300\,\text{W}$ Max-Q multi-concurrency aggregate decode scaling ($C{=}1 \to 32$) and pure-VRAM KV capacity across 422B--754B frontier MoEs.}
+\label{fig:moe_scaling}
+\end{figure*}
 
 \begin{table*}[t]
 \centering
-\caption{Supplementary primitive diagnostic breakdown for 544B \code{DeepSeek-V4.1-Flash} on exact full-$129{,}280$-vocab FP64 \code{ref\_1214\_COMBINED\_98K} ($98\text{K}$ tokens; \code{R200} floor, $0\%$ \code{R150}, \code{compress\_kv\_grad=false}, self-KL $=0.000000$).}
-\label{tab:ds41_diag}
-\footnotesize
+\caption{Complete sparse MoE end-to-end quality on frozen \code{dev/v4} \code{HYB-E4M3} builds (independent third-party benchmarks + internal \code{eval\_dev\_384} / sealed \code{confirm\_1152} diagnostics, \code{EidoCal-PTQ v1.1.1+} only).}
+\label{tab:moe_quality}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
 \begin{tabular}{@{}lccccccc@{}}
 \toprule
-Build / Stage & \code{OOD-16} KL / T1 & \code{98K} Mean KL / P99 & \code{ALL\_ASST} KL / T1 & \code{ASST\_THINK} KL & \code{ASST\_VIS} KL / T1 & $p{\ge}0.80$ Flip & $p{\ge}0.95$ Leaks \\
+Model & Variant (bpw) & \code{WikiText-2} PPL / KL & \code{OOD-15/16} KL / T1 & \code{dev384} / \code{conf1152} KL & \code{128K} Needles & \code{AIME 24+25} / \code{GPQA} & \code{MATH-500} \\
 \midrule
-Run~A 2.45 (Step-0 PTQ) & 0.04383 / 94.78\% & 0.12436 / 2.210 & 0.01544 / 95.66\% & 0.01645 & 0.01036 / 97.73\% & 0.0132\% & 3 / 24,548 \\
-Run~A 2.45 (Cont.\ QAD s1024) & \textbf{0.03511 / 95.55\%} & \textbf{0.08769 / 1.475} & \textbf{0.01092 / 96.49\%} & \textbf{0.01155} & \textbf{0.00775 / 97.96\%} & 0.0099\% & \textbf{3 / 24,548} \\
-Run~B 2.52 (Step-0 PTQ) & 0.04237 / 95.09\% & 0.11446 / 2.040 & 0.01419 / 96.02\% & 0.01493 & 0.01048 / 97.62\% & 0.0099\% & 6 / 24,548 \\
-Run~B 2.52 (Cont.\ QAD s100) & 0.03800 / 95.26\% & 0.09302 / 1.574 & 0.01192 / 96.34\% & 0.01250 & 0.00896 / 97.92\% & \textbf{0.0033\%} & 6 / 24,548 \\
+Qwen4-35B-A3B & BF16 (16.0) & 7.289 / 0.0000 & 0.0000 / 100\% & 0.0000 / --- & --- & 90.0\% (54) / 80.8\% (160)$^\ddagger$ & 96.4\% (482)$^\ddagger$ \\
+Qwen4-35B-A3B & \code{HYB} (2.50) & 7.705 / 0.2287 & 0.1431 / 88.8\% & 0.1958 / --- & --- & 85.0\% (51) / 75.3\% (149)$^\ddagger$ & \textbf{96.4\% (482)}$^\ddagger$ \\
+Qwen4-35B-A3B & \code{HYB} (3.02) & 7.377 / 0.1130 & 0.0827 / 91.4\% & 0.1367 / --- & --- & 88.3\% (53)$^\ddagger$ / --- & --- \\
+Qwen4-35B-A3B & \code{HYB} (3.52) & 7.346 / 0.0761 & 0.0557 / 93.0\% & 0.1067 / --- & --- & --- & --- \\
+\midrule
+DeepSeek-V4.1 & Run~A (2.45, S0) & --- & 0.0438 / 94.8\% & --- & --- & --- & --- \\
+DeepSeek-V4.1 & Run~A (2.45, QAD) & --- & \textbf{0.0351 / 95.6\%} & --- & --- & --- & --- \\
+DeepSeek-V4.1 & Run~B (2.52, S0) & --- & 0.0424 / 95.1\% & --- & --- & --- & --- \\
+DeepSeek-V4.1 & Run~B (2.52, Q100) & --- & 0.0380 / 95.3\% & --- & --- & --- & --- \\
+\midrule
+NemoChonk-422B & \code{HYB} (2.75, 0 QAD) & --- & --- & 0.0379 / 0.0385$^\mathparagraph$ & 3/3 PASS & \textbf{100.0\% (60) / 90.9\% (180)} & \textbf{99.0\% (495)} \\
+GLM-5.4 (754B) & \code{HYB} (3.42, 0 QAD) & --- & 0.0292 / 94.4\% & 0.0757 / 0.0695$^\mathparagraph$ & 128K PASS & \textbf{95.0\% (57) / 88.9\% (176)} & \textbf{99.0\% (495)} \\
+Ling-3.3 (564B) & \code{HYB} (3.55, 0 QAD) & --- & 0.0351$^\S$ / 92.9\% & 0.0351$^\S$ / --- & 3/3 PASS & \textbf{95.0\% (57) / 89.9\% (178)} & \textbf{97.8\% (489)} \\
+\bottomrule
+\multicolumn{8}{@{}p{0.97\textwidth}@{}}{\scriptsize $^\ddagger$Pinned $T{=}0.7$, $W_q{+}A_{16}$ vs.\ matched BF16 ($N{=}758$): \code{AIME 32K} $51/60$ vs.\ $54/60$ ($p{=}0.51$, $0$ loops), \code{GPQA 16K} $149/198$ vs.\ $160/198$ (Physics tie $80/86$), \code{MATH-500} exact tie $482/500$ ($p{=}1.0$; pooled $682/758$ vs.\ $696/758 = 98.0\%$ retention, $p{=}0.060$). $^\mathparagraph$Lumped live-FLARE teacher KLD (No-MTP verified; Flash-422B \code{confirm\_1152} $94.85\%$ T1, $-7.1\%$ vs.\ \code{LUT-E4M3}; GLM-5.4 \code{confirm\_1152} $93.66\%$ T1, $-4.1\%$ vs.\ pre-freeze $D{=}32$). $^\S$Native FP8 teacher \code{eval\_dev} ($128$ rows, $2{,}046$ pos, \code{spec\_delta=0.0}). Frontier 422B--754B reasoning scored at $64\text{K}$ cap (\code{math\_verify} on \code{MATH-500}).}
+\end{tabular}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{Complete primitive diagnostic breakdown for 544B \code{DeepSeek-V4.1-Flash} on exact full-$129{,}280$-vocab FP64 suites (\code{16x2K}, \code{8x8K}, \code{OOD-16}, and \code{98K} combined; self-KL $= 0.000000$, \code{compress\_kv\_grad=false}), including the prior-\code{R150} $2.45\,\text{bpw}$ control.}
+\label{tab:ds41_diag}
+\scriptsize
+\setlength{\tabcolsep}{2.1pt}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+Build / Stage & \code{16x2K} / \code{8x8K} KL & \code{OOD-16} KL / T1 & \code{98K} KL / P99 & \code{ALL\_ASST} KL / T1 & \code{THINK} KL & \code{ASST\_VIS} KL / T1 & $p{\ge}0.80$ Flip & $p{\ge}0.95$ Leaks \\
+\midrule
+Prior 2.45 (w/ \code{R150}, S0) & 0.1261 / 0.1386 & --- & 0.1344 / 2.420 & 0.01563 / 95.68\% & 0.01663 & 0.01064 / 97.54\% & 0.0132\% & 5 / 24,548 \\
+Prior 2.45 (w/ \code{R150}, Q1024) & 0.0925 / 0.0969 & --- & 0.0954 / 1.633 & 0.01088 / 96.57\% & 0.01142 & 0.00812 / 97.90\% & 0.0066\% & 3 / 24,548 \\
+\midrule
+Run~A 2.45 (no-\code{R150}, S0) & 0.1314 / 0.1208 & 0.0438 / 94.78\% & 0.1244 / 2.210 & 0.01544 / 95.66\% & 0.01645 & 0.01036 / 97.73\% & 0.0132\% & 3 / 24,548 \\
+Run~A 2.45 (Cont.\ Q1024) & \textbf{0.0956 / 0.0838} & \textbf{0.0351 / 95.55\%} & \textbf{0.0877 / 1.475} & \textbf{0.01092 / 96.49\%} & \textbf{0.01155} & \textbf{0.00775 / 97.96\%} & 0.0099\% & \textbf{3 / 24,548} \\
+\midrule
+Run~B 2.52 (E2E U-sh., S0) & 0.1219 / 0.1108 & 0.0424 / 95.09\% & 0.1145 / 2.040 & 0.01419 / 96.01\% & 0.01493 & 0.01048 / 97.62\% & 0.0099\% & 6 / 24,548 \\
+Run~B 2.52 (Cont.\ Q100) & 0.0994 / 0.0898 & 0.0380 / 95.26\% & 0.0930 / 1.574 & 0.01192 / 96.34\% & 0.01250 & 0.00896 / 97.92\% & \textbf{0.0033\%} & 6 / 24,548 \\
 \bottomrule
 \end{tabular}
 \end{table*}
 
-\begin{table}[t]
+\begin{table*}[t]
 \centering
-\caption{Stock-clock live FLARE serving throughput with full VRAM residency of routed weights (verified $1\,\text{Hz}$ telemetry, matched MTP depth, zero tool-call/multi-turn errors; \code{DS41} $2.45\,\text{bpw}$ verified resident at $77.52\,\text{GiB/GPU}$ \code{TP=2}).}
+\caption{Stock-clock live FLARE (\code{0.7.11}) serving throughput with $0.0\,\text{GiB}$ host offload of routed weights (verified zero-offset $1\,\text{Hz}$ telemetry, matched speculative depth, $0$ tool-call/multi-turn errors). \code{DeepSeek-V4.1} Run~A ($2.45\,\text{bpw}$) is verified resident at $77.52\,\text{GiB/GPU}$ (\code{TP=2}, \code{flare v0.8.0} / \code{ignition \#1507}); stock $600\,\text{W}$ live throughput is queued.}
 \label{tab:serving}
 \scriptsize
-\begin{tabular}{@{}lcccc@{}}
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}lcccccccccc@{}}
 \toprule
-Model (bpw) & Hardware & VRAM KV & 8K/32K Pref. & $C{=}1$ Dec. \\
+Model (bpw) & Hardware & Topology & Spec. & Pure-VRAM KV & 8K Pref. & 32K Pref. & 128K Pref. & $C{=}1$ Dec. & $C{=}8$ Dec. & $C{=}32$ Dec. \\
 \midrule
-Flash-422B (2.75) & $2{\times}$PRO 6000 (300W$^*$) & 1.69M & 5.21K / 6.07K & 110.9\,t/s \\
-GLM-5.4 (3.42) & $4{\times}$PRO 6000 (300W$^*$) & 0.92M & 2.86K / 2.74K & 91.1\,t/s \\
-Ling-3.3 (3.55) & $4{\times}$PRO 6000 (300W$^*$) & 17.97M & 7.84K / 9.66K$^\dagger$ & 186.2\,t/s \\
+NemoChonk-422B (2.75) & $2{\times}$PRO 6000 (300W$^*$) & \code{TP2} & MTP-5 & 1.72M tok & 5,209\,t/s & 6,068\,t/s & 6,195\,t/s & 110.9\,t/s & 439.3\,t/s & 868.3\,t/s \\
+GLM-5.4 (3.42) & $4{\times}$PRO 6000 (300W$^*$) & \code{TP4/DCP4} & MTP-5 & 0.92M tok & 2,859\,t/s & 2,738\,t/s & 2,313\,t/s$^\dagger$ & 91.1\,t/s & 221.2\,t/s & 420.5\,t/s \\
+Ling-3.3 (3.55) & $4{\times}$PRO 6000 (300W$^*$) & \code{TP4/EP4/DCP4} & DSpark-5 & \textbf{17.97M tok} & 2,758\,t/s$^\dagger$ & 7,843\,t/s$^\dagger$ & \textbf{9,659\,t/s}$^\dagger$ & \textbf{186.2\,t/s} & \textbf{609.9\,t/s} & \textbf{1,057.6\,t/s} \\
 \bottomrule
-\multicolumn{5}{@{}p{0.47\textwidth}@{}}{\scriptsize $^*$300\,W Max-Q cap disclosed per Tier-2 rules. $^\dagger$32K/128K e2e needle tok/s ($C{=}32$: $1{,}057.6$\,t/s).}
+\multicolumn{11}{@{}p{0.97\textwidth}@{}}{\scriptsize $^*$300\,W Max-Q Workstation SKU explicitly disclosed (zero-offset $13{,}365$\,MHz active GDDR7, $0$ non-idle throttle samples). $^\dagger$End-to-end needle prompt+completion throughput. Intermediate concurrencies: Flash-422B $C{=}4$: $292.4$\,t/s; GLM-5.4 $C{=}4/16$: $172.7/288.2$\,t/s; Ling-3.3 $C{=}4/16$: $432.1/826.9$\,t/s.}
 \end{tabular}
-\end{table}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig_frontier_and_recipe.pdf}
+\caption{Frontier MoE pure-PTQ reasoning and calibration-mix sensitivity. (a) Uniform $64\text{K}$ \code{AIME 24+25}, \code{GPQA Diamond}, and \code{MATH-500} accuracy across 422B--754B MoEs with zero QAD. (b) Controlled six-arm \code{EidoCal-PTQ} calibration recipe ablation on 40-layer \code{Qwen4-35B-A3B} ($2.50\,\text{bpw}$): $100\%$ raw-text calibration degrades KLD past uncalibrated ($H{=}I$) quantization, whereas the active-token-matched $50/25/25$ multi-style blend achieves the lowest KLD ($-16.3\%$).}
+\label{fig:frontier_recipe}
+\end{figure*}
 
 \subsection{Static-PTQ Guardrails, Calibration Balance, and QAD Ablations}
 \label{sec:ablations}
 
-Table~\ref{tab:ablations} consolidates the isolated engineering ablations governing MoE PTQ quality and QAD stability. Together, they demonstrate that sparse MoE fidelity depends as heavily on routing preservation, uncoupled post-activation conditioning, \code{R200} rate floors, and multi-style calibration balance as on the underlying trellis codebook.
+Table~\ref{tab:ablations} and Figure~\ref{fig:frontier_recipe}(b) consolidate the isolated engineering ablations governing MoE PTQ quality and QAD stability. Together, they demonstrate that sparse MoE fidelity depends as heavily on routing preservation, uncoupled post-activation conditioning, \code{R200} rate floors, and multi-style calibration balance as on the underlying trellis codebook.
 
-\begin{table}[t]
+\begin{table*}[tb]
 \centering
 \caption{Isolated static-PTQ guardrails, calibration-mix, per-matrix allocation, and continuous-QAD ablations across 35B--544B sparse MoEs.}
 \label{tab:ablations}
-\footnotesize
-\begin{tabular}{@{} >{\raggedright\arraybackslash}p{2.35cm} >{\raggedright\arraybackslash}p{5.55cm} @{}}
+\scriptsize
+\begin{tabular}{@{} >{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}p{13.8cm} @{}}
 \toprule
 Component & Verified Empirical Impact \\
 \midrule
@@ -432,7 +582,7 @@ Decoupled matrix DP & Allocates \code{down\_proj} $2.63$ vs.\ \code{up}/\code{ga
 Cont.-only OPD QAD & Cuts DS41 Run~A $98\text{K}$ KL by $-29.5\%$ and assistant KL by $-29.3\%$ ($0.01544 \to 0.01092$, $96.49\%$ T1) in 1,024 steps with zero trellis re-encoding (\code{compress\_kv\_grad=false}). \\
 \bottomrule
 \end{tabular}
-\end{table}
+\end{table*}
 
 \section{Limitations and Conclusion}
 \label{sec:conclusion}
