@@ -344,8 +344,16 @@ def test_eval_kld_v12_span_exact_and_builder_e2e() -> None:
     assert agg["by_language"]["korean"]["mean_kl"] == 0.18
     assert agg["by_context_regime"]["ctx_4k_8k"]["n_rows"] == 2
 
-    # End-to-end partitioned pantry bundle write + SHA256SUMS + manifest
-    p1 = _make_sample_row(domain="code", fmt="raw_text", lang=None, plang="rust", est_tokens=500, text="fn main() { let x = 1; }", lineage_group="org/rust1")
+    # End-to-end partitioned pantry bundle write + heterogeneous-null Arrow schema + SHA256SUMS + manifest
+    p1 = _make_sample_row(
+        domain="code", fmt="raw_text", lang=None, plang="rust", est_tokens=500,
+        text="fn main() { let x = 1; }", lineage_group="org/rust1",
+    )
+    p2 = _make_sample_row(
+        domain="general_prose", fmt="raw_text", lang="english", plang=None, est_tokens=500,
+        text="The quick brown fox jumps over the lazy dog in a crisp prose paragraph.",
+        source_dataset="HPLT/HPLT2.0_cleaned", license_spdx="CC0-1.0", lineage_group="hplt/en1",
+    )
     e1 = _make_sample_row(
         domain="grounded_chat", fmt="chat", lang="korean", plang=None, est_tokens=300,
         messages=[{"role": "user", "content": "안녕하세요"}, {"role": "assistant", "content": "반갑습니다"}],
@@ -353,10 +361,33 @@ def test_eval_kld_v12_span_exact_and_builder_e2e() -> None:
     )
     idx = DecontamIndex()
     with tempfile.TemporaryDirectory() as td:
-        man = write_pantry_bundle(Path(td), [p1], [e1], idx, default_calib_tokens="500")
+        td_path = Path(td)
+        man = write_pantry_bundle(
+            td_path, [p1, p2], [e1], idx, default_calib_tokens="1000",
+            extra_manifest={"build_s": 1.23},
+        )
+        assert man["build_s"] == 1.23
         assert any("pool/code/rust." in k for k in man["shards"]), man["shards"]
-        assert (Path(td) / "decontam_index.bin").exists()
-        assert (Path(td) / "SHA256SUMS.txt").exists()
+        assert any("pool/general_prose/english." in k for k in man["shards"]), man["shards"]
+        assert (td_path / "decontam_index.bin").exists()
+        assert (td_path / "CREDITS_AND_LICENSES.md").exists()
+        assert (td_path / "NOTICE").exists()
+        # Verify EVERY hash in SHA256SUMS.txt matches exact bytes on disk (including manifest.json!)
+        import hashlib as _hl
+        for line in (td_path / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
+            h_exp, rel = line.split("  ", 1)
+            assert _hl.sha256((td_path / rel).read_bytes()).hexdigest() == h_exp, f"SHA mismatch on {rel}"
+        # Verify heterogeneous Parquet shards share ONE exact Arrow schema (no pa.null() clash!)
+        try:
+            import pyarrow as pa  # type: ignore
+            import pyarrow.parquet as pq  # type: ignore
+            t_code = pq.read_table(td_path / "pool/code/rust.parquet")
+            t_prose = pq.read_table(td_path / "pool/general_prose/english.parquet")
+            assert t_code.schema.equals(t_prose.schema), (t_code.schema, t_prose.schema)
+            joined = pa.concat_tables([t_code, t_prose])
+            assert joined.num_rows == 2
+        except ImportError:
+            pass
 
 
 if __name__ == "__main__":

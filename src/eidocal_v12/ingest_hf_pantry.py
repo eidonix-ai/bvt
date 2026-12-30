@@ -1306,11 +1306,12 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
         decontam,
         default_calib_tokens="4M" if scale == "standard" else "500K",
         on_shortfall="cap_and_redistribute",
+        extra_manifest={
+            "build_s": round(time.perf_counter() - t0, 1),
+            "pool_dropped_counts": dict(pool_acc.dropped),
+            "eval_dropped_counts": dict(eval_acc.dropped),
+        },
     )
-    manifest["build_s"] = round(time.perf_counter() - t0, 1)
-    manifest["pool_dropped_counts"] = dict(pool_acc.dropped)
-    manifest["eval_dropped_counts"] = dict(eval_acc.dropped)
-    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(
         f"=== COMPLETE in {manifest['build_s']}s: pool={manifest['pool_rows']} rows "
         f"({manifest['pool_est_tokens']:,} tok), eval={manifest['eval_rows']} rows, "

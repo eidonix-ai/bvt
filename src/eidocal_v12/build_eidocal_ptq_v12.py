@@ -231,6 +231,87 @@ def shard_rel_path(row: Dict[str, Any]) -> str:
     return f"pool/{dom}/{lang}.parquet"
 
 
+def _get_pantry_arrow_schema(pa: Any) -> Any:
+    """Explicit canonical PyArrow schema so every selective shard shares identical column types.
+
+    Without an explicit schema, all-None columns in a single shard (e.g., `language` in
+    `pool/code/*.parquet` or `programming_language` in `pool/general_prose/*.parquet`) are
+    inferred as `pa.null()`, which causes `datasets.load_dataset("parquet", data_files="pool/**/*.parquet")`
+    to fail with `TypeError: Couldn't cast array of type string to null`.
+    """
+    return pa.schema([
+        ("row_id", pa.string()),
+        ("v11_row_id", pa.string()),
+        ("split", pa.string()),
+        ("source_tier", pa.string()),
+        ("domain", pa.string()),
+        ("sub_domain", pa.string()),
+        ("format", pa.string()),
+        ("language", pa.string()),
+        ("programming_language", pa.string()),
+        ("n_turns", pa.int64()),
+        ("has_tools", pa.bool_()),
+        ("length_bucket", pa.string()),
+        ("est_tokens", pa.int64()),
+        ("text", pa.string()),
+        ("messages", pa.string()),
+        ("tools_json", pa.string()),
+        ("context_files_json", pa.string()),
+        ("source_dataset", pa.string()),
+        ("source_revision", pa.string()),
+        ("source_url", pa.string()),
+        ("license_spdx", pa.string()),
+        ("synthetic_origin", pa.string()),
+        ("lineage_group", pa.string()),
+        ("sha256", pa.string()),
+    ])
+
+
+def _build_credits_and_notice(
+    pool_rows: Sequence[Dict[str, Any]],
+    eval_rows: Sequence[Dict[str, Any]],
+) -> Tuple[str, str]:
+    """Generate attribution-complete CREDITS_AND_LICENSES.md and NOTICE from exact realized rows."""
+    by_src: Dict[Tuple[str, str, str], Counter[str]] = defaultdict(Counter)
+    for r in list(pool_rows) + list(eval_rows):
+        key = (str(r["source_tier"]), str(r["source_dataset"]), str(r.get("source_revision") or "HEAD"))
+        by_src[key]["rows"] += 1
+        by_src[key]["tokens"] += int(r["est_tokens"])
+        by_src[key][f"lic:{r['license_spdx']}"] += 1
+
+    lines = [
+        f"# EidoCal-PTQ v{PANTRY_VERSION} — Upstream Credits & License Provenance",
+        "",
+        "Every row in `EidoCal-PTQ v1.2.0` is strictly filtered against the non-copyleft permissive",
+        "SPDX allowlist (`MIT`, `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `CC-BY-4.0`, `CC0-1.0`,",
+        "`Public-Domain`, `BSD-3-Clause`, `BSD-2-Clause`, `ISC`, `0BSD`, `Unlicense`) and scanned for",
+        "conflicting in-file license headers before admission. No ShareAlike, NonCommercial, GPL/LGPL/AGPL,",
+        "MPL, ODC-By, or model-terms-encumbered corpora are included.",
+        "",
+        "## Realized Upstream Breakdown",
+        "",
+        "| Tier | Upstream Dataset | Pinned Revision | Rows | Est. Tokens | Realized SPDX Licenses |",
+        "|---|---|---|---:|---:|---|",
+    ]
+    notice_lines = [
+        f"EidoCal-PTQ v{PANTRY_VERSION}",
+        "Copyright (c) 2026 Eidonix / BVT Contributors",
+        "",
+        "This dataset compilation and its curation/verification tooling are distributed under",
+        "the Apache License, Version 2.0 (see LICENSE). Individual rows carry their exact",
+        "upstream attribution and SPDX identifier in the `source_dataset`, `source_revision`,",
+        "`source_url`, and `license_spdx` columns. Upstream sources included in this build:",
+        "",
+    ]
+    for (tier, src, rev), cnt in sorted(by_src.items()):
+        lics = sorted(k[4:] for k in cnt if k.startswith("lic:"))
+        lic_str = ", ".join(lics)
+        lines.append(f"| `{tier}` | `{src}` | `{rev[:12]}` | {cnt['rows']:,} | {cnt['tokens']:,} | {lic_str} |")
+        notice_lines.append(f"- {src} (rev {rev[:12]}, {tier}): {cnt['rows']:,} rows [{lic_str}]")
+
+    return "\n".join(lines) + "\n", "\n".join(notice_lines) + "\n"
+
+
 def write_pantry_bundle(
     out_dir: Path,
     pool_rows: Sequence[Dict[str, Any]],
@@ -239,6 +320,7 @@ def write_pantry_bundle(
     *,
     default_calib_tokens: str = "4M",
     on_shortfall: str = "cap_and_redistribute",
+    extra_manifest: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Verify, partition, write Parquet shards + eval JSONLs + decontam_index.bin + manifest + SHA256SUMS."""
     assert_roster_disjointness()
@@ -249,8 +331,12 @@ def write_pantry_bundle(
         import pyarrow as pa  # type: ignore
         import pyarrow.parquet as pq  # type: ignore
         has_arrow = True
+        arrow_schema = _get_pantry_arrow_schema(pa)
+        schema_fields = arrow_schema.names
     except ImportError:
         has_arrow = False
+        arrow_schema = None
+        schema_fields = []
 
     # 1. Partition pool_rows into ONLY populated shards
     by_shard: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
@@ -263,14 +349,13 @@ def write_pantry_bundle(
         p = out_dir / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         if has_arrow:
-            # Serialize nested `messages` as JSON string or list-of-struct cleanly for Arrow parity
             norm_rows = []
             for r in rows:
-                rr = dict(r)
-                if rr.get("messages") is not None:
+                rr = {k: r.get(k) for k in schema_fields}
+                if rr.get("messages") is not None and not isinstance(rr["messages"], str):
                     rr["messages"] = json.dumps(rr["messages"], ensure_ascii=False)
                 norm_rows.append(rr)
-            tbl = pa.Table.from_pylist(norm_rows)
+            tbl = pa.Table.from_pylist(norm_rows, schema=arrow_schema)
             pq.write_table(tbl, p, compression="zstd")
         else:
             p = p.with_suffix(".jsonl")
@@ -324,8 +409,17 @@ def write_pantry_bundle(
             f.write(json.dumps(item["row"], ensure_ascii=False) + "\n")
     written_files.append(calib_path)
 
-    # 5. Write manifest.json + SHA256SUMS.txt
-    manifest = {
+    # 4b. Write CREDITS_AND_LICENSES.md, NOTICE, and Apache-2.0 LICENSE reference
+    credits_md, notice_txt = _build_credits_and_notice(pool_rows, eval_rows)
+    credits_path = out_dir / "CREDITS_AND_LICENSES.md"
+    credits_path.write_text(credits_md, encoding="utf-8")
+    written_files.append(credits_path)
+    notice_path = out_dir / "NOTICE"
+    notice_path.write_text(notice_txt, encoding="utf-8")
+    written_files.append(notice_path)
+
+    # 5. Write manifest.json + SHA256SUMS.txt (strictly AFTER all extra_manifest fields!)
+    manifest: Dict[str, Any] = {
         "schema": "eidocal.ptq.manifest.v3",
         "dataset_name": "eidocal-ptq",
         "version": PANTRY_VERSION,
@@ -344,6 +438,8 @@ def write_pantry_bundle(
         "default_calib_receipt": mix_res["receipt"],
         "verification": audit,
     }
+    if extra_manifest:
+        manifest.update(extra_manifest)
     man_path = out_dir / "manifest.json"
     man_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     written_files.append(man_path)
