@@ -9,8 +9,8 @@
 
 ## 1. Raw Artifact & Checksum Integrity
 
-- Source archive `SHA256SUMS.txt` verified **21/21 OK** prior to staging sanitized public files (multi-MB raw 1 Hz CSV telemetry dumps and full-text generation JSONLs remain archived locally; compact verified JSON summaries, NVML offset dumps, and Gate 0 receipts are published here).
-- Published directory `SHA256SUMS.txt` covers all 10 files (`receipt.json`, `REPORT.md`, `AUDIT_VERIFICATION.md`, `raw_l0_gate_receipt.json`, `raw_alloc_summary.json`, `raw_kld_eval_dev_384.json`, `raw_kld_eval_confirm_1152.json`, `raw_speed_needles_gateb.json`, `raw_nvml_offsets.json`, `raw_tier2_reasoning_summary.json`, `raw_needles_gateb_toolcall.json` — 11 files verified exact).
+- Source archive `SHA256SUMS.txt` verified **29/29 OK** (including clean single-run `64K` `raw_receipts/tier2_64k/*`) prior to staging sanitized public files.
+- Published directory `SHA256SUMS.txt` covers all files (`receipt.json`, `REPORT.md`, `AUDIT_VERIFICATION.md`, `raw_l0_gate_receipt.json`, `raw_alloc_summary.json`, `raw_kld_eval_dev_384.json`, `raw_kld_eval_confirm_1152.json`, `raw_speed_needles_gateb.json`, `raw_nvml_offsets.json`, `raw_tier2_reasoning_summary.json`, `raw_tier2_64k_summary.json`, `raw_telemetry_64k_summary.json`, `raw_needles_gateb_toolcall.json` — verified exact).
 - Canonical LUT verified fail-closed: `P1_8K_D2` (`MUL_0xCB622CEC`) `sha256 = 40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49`.
 
 ## 2. Numerical Cross-Verification (`receipt.json` vs. Raw Source Files)
@@ -23,8 +23,9 @@
 | Live `Bvt33` `R0/R1/R2` cos parity | `0.9995 / 0.9995 / 0.9995` | `0.999537 / 0.999463 / 0.999470` | **EXACT MATCH** |
 | `eval_dev_384` (Col B `KL_lumped`, No-MTP) | `0.037876` / `94.935%` | `0.037876` / `94.935%` (`raw_kld_eval_dev_384.json`) | **EXACT MATCH** |
 | Sealed `eval_confirm_1152` (Col B `KL_lumped`, No-MTP) | `0.038492` / `94.854%` | `0.038492` / `94.854%` (`raw_kld_eval_confirm_1152.json`) | **EXACT MATCH** |
-| `AIME 24+25` (`n=60`, re-counted from raw JSONL) | `59 / 60 (98.33%)`, `0` err | `60` uniq IDs, `59` correct, `0` err (`aime.jsonl`) | **EXACT MATCH** |
-| `GPQA Diamond` (`n=198`, re-counted from raw JSONL) | `176 / 198 (88.89%)`, `0` err | `198` uniq IDs, `176` correct, `0` err (`gpqa_diamond.jsonl`) | **EXACT MATCH** |
+| `AIME 24+25` (`64K`, `n=60`, re-counted from raw JSONL) | `60 / 60 (100.00%)`, `0` err, `0` lcap | `30/30` 2024 + `30/30` 2025 (`tier2_64k/aime.jsonl`) | **EXACT MATCH** |
+| `GPQA Diamond` (`64K`, `n=198`, re-counted from raw JSONL) | `180 / 198 (90.91%)`, `0` err, `2` lcap | `198` rows, `180` correct (`tier2_64k/gpqa_diamond.jsonl`) | **EXACT MATCH** |
+| `MATH-500` (`64K`, `n=500`, re-counted from raw JSONL) | `495 / 500 (99.00%)`, `0` err, `0` lcap | `500` rows, `495` correct (`tier2_64k/math500.jsonl`) | **EXACT MATCH** |
 | Needles (`8K/32K/128K`) / Tool-Call / Multi-Turn | `3/3 PASS` / `PASS (0 err)` | `3/3` `FALCON-*` / `gpu_id=2` / `7500 ALBATROSS` | **EXACT MATCH** |
 | Cold Prefill (`8K / 32K / 128K`, `2× 300 W`) | `5209.4 / 6068.4 / 6195.4` | `5209.4 / 6068.4 / 6195.4` (`raw_speed_needles_gateb.json`) | **EXACT MATCH** |
 | Sustained `MTP-5` Decode (`C=1/4/8/32`, `2× 300 W`) | `110.9 / 292.4 / 439.3 / 868.3` | `110.9 / 292.4 / 439.3 / 868.3` | **EXACT MATCH** |

@@ -1,7 +1,7 @@
 {
   "schema_version": "bvt.receipt.v1",
   "tier": "tier2_paper",
-  "timestamp_utc": "2026-12-29T02:22:00Z",
+  "timestamp_utc": "2026-12-30T02:02:00Z",
   "git_commit": "eidonix-ai/flashinfer@6a83e0cf; eidonix-ai/flare-recipes@1a5613d; eidonix-ai/bvt@79a056b",
   "model": {
     "name": "eidonix/NemoChonk-Flash-422B-BVT-HYB-E4M3-2.75bpw",
@@ -37,7 +37,7 @@
     "vernier_delta": null
   },
   "hardware": {
-    "gpu_sku": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition (300 W power cap)",
+    "gpu_sku": "NVIDIA RTX PRO 6000 Blackwell Max-Q (300 W TDP)",
     "gpu_count": 2,
     "driver": "595.71.05",
     "cuda": "13.0",
@@ -46,11 +46,10 @@
     "nvml_mem_vf_offset": 0,
     "nvml_gpc_vf_offset": 0,
     "power_limit_w": 300.0,
-    "power_default_limit_w": 600.0,
+    "power_default_limit_w": 300.0,
     "zero_offset_verified": true,
     "cold_l2_flush_mib": 256,
-    "notes": "300 W Max-Q Workstation SKU explicitly disclosed (not 600 W Workstation Edition). Encode ran on 4 GPUs; Core F1 TP=2 serving qual ran on 2 GPUs; Tier-2 reasoning ran across two independent TP=2 instances on 4 GPUs.",
-    "memory_architecture": "discrete_vram"
+    "notes": "300 W Max-Q Workstation SKU explicitly disclosed (not 600 W Workstation Edition). Encode ran on 4 GPUs; Core F1 TP=2 serving qual ran on 2 GPUs; Tier-2 reasoning ran across two independent TP=2 instances on 4 GPUs."
   },
   "safety": {
     "memcheck_errors": 0,
@@ -94,15 +93,23 @@
       },
       "aime_24_25": {
         "n": 60,
-        "correct": 59,
-        "acc_pct": 98.33,
-        "errors": 0
+        "correct": 60,
+        "acc_pct": 100.0,
+        "aime_2024": "30/30 (100.00%)",
+        "aime_2025": "30/30 (100.00%)",
+        "errors": 0,
+        "length_cap": 0,
+        "max_new_tokens": 65536,
+        "prior_16k_capped_ref": "59/60 (98.33%, length_cap=1)"
       },
       "gpqa_diamond": {
         "n": 198,
-        "correct": 176,
-        "acc_pct": 88.89,
-        "errors": 0
+        "correct": 180,
+        "acc_pct": 90.91,
+        "errors": 0,
+        "length_cap": 2,
+        "max_new_tokens": 65536,
+        "prior_16k_capped_ref": "176/198 (88.89%, length_cap=10)"
       },
       "needles_pass_3_of_3": true,
       "needles_detail": {
@@ -136,9 +143,18 @@
         "temperature": 0.7,
         "top_p": 0.95,
         "top_k": 20,
-        "max_new_tokens": 16384,
+        "max_new_tokens": 65536,
         "reasoning_effort": null,
         "seed": 42
+      },
+      "math500": {
+        "n": 500,
+        "correct": 495,
+        "acc_pct": 99.0,
+        "errors": 0,
+        "length_cap": 0,
+        "max_new_tokens": 65536,
+        "grader": "math_verify(parsing_timeout=None, timeout_seconds=None)"
       }
     },
     "serving": {
@@ -148,8 +164,7 @@
         "dcp": 1,
         "mtp_depth": 5,
         "concurrency": 32,
-        "kv_cache_tokens": 1687552,
-        "kv_cache_tokens_no_mtp": 1720320
+        "kv_cache_tokens": 1720320
       },
       "device_mem_per_rank_gib": 85.88,
       "host_offload_gib": 0.0,
@@ -171,6 +186,18 @@
         "samples": 8588,
         "active_mem_clk_median_mhz": 13365,
         "power_max_w": 314.12
+      },
+      "telemetry_1hz_tier2_64k": {
+        "samples": 6794,
+        "gfx_mhz_mean": 1496.1,
+        "gfx_mhz_p95": 1860.0,
+        "mem_mhz_active_median": 13365.0,
+        "mem_mhz_max": 13365.0,
+        "power_w_mean": 288.4,
+        "power_w_max": 310.4,
+        "power_limit_w": 300.0,
+        "temp_c_max": 73.0,
+        "non_idle_throttle_samples": 0
       }
     },
     "encode": {
@@ -186,16 +213,19 @@
     }
   },
   "artifacts": [
-    "receipt.json",
-    "REPORT.md",
     "AUDIT_VERIFICATION.md",
-    "raw_l0_gate_receipt.json",
+    "REPORT.md",
+    "SHA256SUMS.txt",
     "raw_alloc_summary.json",
-    "raw_kld_eval_dev_384.json",
     "raw_kld_eval_confirm_1152.json",
-    "raw_speed_needles_gateb.json",
+    "raw_kld_eval_dev_384.json",
+    "raw_l0_gate_receipt.json",
+    "raw_needles_gateb_toolcall.json",
     "raw_nvml_offsets.json",
+    "raw_speed_needles_gateb.json",
+    "raw_telemetry_64k_summary.json",
+    "raw_tier2_64k_summary.json",
     "raw_tier2_reasoning_summary.json",
-    "raw_needles_gateb_toolcall.json"
+    "receipt.json"
   ]
 }

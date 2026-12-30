@@ -23,8 +23,9 @@
 
 | Benchmark / Suite | Protocol & Decoding | Result | Notes |
 |---|---|---:|---|
-| **Official `AIME 24+25` (`n=60`)** | `T=0.7, top_p=0.95, top_k=20, 16K, seed=42` | **`59 / 60 (98.33%)`** | `0` errors (`534.9 tok/s`, `709.8 s`) |
-| **Official `GPQA Diamond` (`n=198`)** | `T=0.7, top_p=0.95, top_k=20, 16K, seed=42` | **`176 / 198 (88.89%)`** | `0` errors (`746.0 tok/s`, `1,059.1 s`) |
+| **Official `AIME 24+25` (`n=60`)** | `T=0.7, top_p=0.95, top_k=20, 64K, seed=42` | **`60 / 60 (100.00%)`** | AIME 2024: `30/30` (`100%`), AIME 2025: `30/30` (`100%`); `0` errors, `0` length-capped (prior `16K` capped: `59/60`, `lcap=1`) |
+| **Official `GPQA Diamond` (`n=198`)** | `T=0.7, top_p=0.95, top_k=20, 64K, seed=42` | **`180 / 198 (90.91%)`** | `0` errors, `2` length-capped (`+2.02 pp` vs prior `16K` capped `176/198`, `lcap=10`) |
+| **Official `MATH-500` (`n=500`)** | `T=0.7, top_p=0.95, top_k=20, 64K, seed=42` | **`495 / 500 (99.00%)`** | `0` errors, `0` length-capped, SIGALRM-free `math_verify(parsing_timeout=None, timeout_seconds=None)` |
 | **Long-Context Needles (`8K/32K/128K`)** | `T=0.0, max_tokens=1024` | **`3 / 3 PASS`** | Exact `FALCON-*` match at `7.4K`, `29.6K`, `118.0K` prompt tok |
 | **Gate B & Tool-Call / Multi-Turn** | Live `MTP-5` serving | **`6/6 PASS` / `PASS (0 errors)`** | `get_gpu_telemetry(gpu_id=2)` + multi-turn `7500 ALBATROSS` |
 | **Sealed `eval_confirm_1152` (Col B `KL_lumped`)** | `No-MTP` verified (`19,528` pos, `0` missing) | **`0.038492`** (`94.854%` T1) | `CI95 [0.036037, 0.041073]`, **`-7.10%`** vs legacy `LUT-E4M3 2.75bpw` (`0.041433`), `TV95 = 0.2056` |
