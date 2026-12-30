@@ -1,0 +1,320 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Comprehensive unit tests for EidoCal-PTQ v1.2.0 schema, mixer, decontam, verifier, and OPD."""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from eidocal_v12.decontam import DecontamIndex
+from eidocal_v12.eidocal_mix import (
+    default_ptq_recipe,
+    parse_effort_cli,
+    resolve_pct_map,
+    resolve_recipe,
+    run_mix,
+)
+from eidocal_v12.eidocal_opd import (
+    check_completion_quality,
+    detect_degeneration_loop,
+    parse_tool_calls,
+    run_verbatim_mock_tool_loop,
+    validate_or_init_sidecar_manifest,
+)
+from eidocal_v12.schema import (
+    DOMAINS,
+    HUMAN_LANGUAGES,
+    PROGRAMMING_LANGUAGES,
+    compute_content_sha256,
+    count_logical_turns,
+    make_row_id,
+)
+from eidocal_v12.verify_eidocal_ptq import (
+    verify_bos_and_mask_hygiene,
+    verify_cross_split_and_ood_invariants,
+    verify_row_hygiene,
+)
+
+
+def test_default_recipe_exact_arithmetic() -> None:
+    rec = resolve_recipe(default_ptq_recipe())
+    reg = rec.regime_summary()
+    assert abs(reg["raw_text"] - 54.90) < 1e-4, reg
+    assert abs(reg["non_thinking"] - 20.222) < 1e-3, reg
+    assert abs(reg["reasoning_or_multiturn"] - 24.878) < 1e-3, reg
+    assert abs(sum(reg.values()) - 100.0) < 1e-4, reg
+    assert len(DOMAINS) == 8
+    assert len(HUMAN_LANGUAGES) == 16
+    assert len(PROGRAMMING_LANGUAGES) == 36
+    # Verify code & structured_tools stay human-language unconstrained under per_domain!
+    for lf in rec.leaves:
+        if lf.domain in ("code", "structured_tools"):
+            assert lf.languages is None, f"{lf.domain} should not inherit human languages!"
+        else:
+            assert lf.languages is not None and abs(lf.languages["english"] - 0.80) < 1e-6
+
+
+def test_implicit_remainder_float_tol_and_levenshtein() -> None:
+    # Float tolerance 1e-6
+    m, b = resolve_pct_map({"python": 33.333333, "rust": 33.333333, "java": 33.333334}, PROGRAMMING_LANGUAGES, "test")
+    assert b is None and m is not None and len(m) == 3 and abs(sum(m.values()) - 1.0) < 1e-9
+
+    # Explicit k: 0 exclusion
+    m2, b2 = resolve_pct_map({"english": 80, "french": 0}, HUMAN_LANGUAGES, "languages")
+    assert b2 is not None and m2 is not None
+    assert "french" not in m2
+    assert abs(m2["korean"] - (20.0 / 14.0) / 100.0) < 1e-9
+
+    # Typo suggestion
+    try:
+        resolve_pct_map({"pyton": 100}, PROGRAMMING_LANGUAGES, "code")
+        raise AssertionError("Should have failed on typo")
+    except ValueError as e:
+        assert "python" in str(e)
+
+    # Omitted languages -> unconstrained (so rust_zig_only never asks for Hindi Zig!)
+    rust_zig = {
+        "schema": "eidocal.mix.v2",
+        "tokens": "500K",
+        "domains": {"code": {"pct": 100, "format": {"raw_text": 100}, "programming_languages": {"rust": 60, "zig": 40}}},
+    }
+    rz = resolve_recipe(rust_zig)
+    assert len(rz.leaves) == 1 and rz.leaves[0].languages is None
+    assert abs(rz.leaves[0].programming_languages["rust"] - 0.60) < 1e-9
+
+
+def test_effort_cli_ambiguity_guard() -> None:
+    try:
+        parse_effort_cli("high", ["raw_text", "chat", "multiturn"])
+        raise AssertionError("Bare --effort high must fail when both chat & multiturn active")
+    except ValueError as e:
+        assert "Ambiguous bare --effort" in str(e)
+
+    eff = parse_effort_cli("chat=none,multiturn=high", ["raw_text", "chat", "multiturn"])
+    assert eff == {"chat": "none", "multiturn": "high"}
+
+
+def _make_sample_row(
+    *,
+    domain: str,
+    fmt: str,
+    lang: str | None,
+    plang: str | None,
+    est_tokens: int,
+    text: str | None = None,
+    messages: list | None = None,
+    split: str = "pool",
+    source_tier: str = "in_family",
+    source_dataset: str = "common-pile/stackv2_edu_filtered",
+    license_spdx: str = "MIT",
+    lineage_group: str = "org/repo_a",
+    sub_domain: str = "core",
+) -> dict:
+    sha = compute_content_sha256(fmt=fmt, text=text, messages=messages, tools_json=None)
+    return {
+        "row_id": make_row_id(domain, fmt, source_dataset, sha),
+        "v11_row_id": None,
+        "split": split,
+        "source_tier": source_tier,
+        "domain": domain,
+        "sub_domain": sub_domain,
+        "format": fmt,
+        "language": lang,
+        "programming_language": plang,
+        "n_turns": 0 if fmt == "raw_text" else count_logical_turns(messages),
+        "has_tools": False,
+        "length_bucket": "2k" if est_tokens <= 2048 else "4k",
+        "est_tokens": est_tokens,
+        "text": text,
+        "messages": messages,
+        "tools_json": None,
+        "context_files_json": None,
+        "source_dataset": source_dataset,
+        "source_revision": "deadbeef",
+        "source_url": None,
+        "license_spdx": license_spdx,
+        "synthetic_origin": "human",
+        "lineage_group": lineage_group,
+        "sha256": sha,
+    }
+
+
+def test_sidecar_prejoin_and_non_pad_vs_loss_budgeting() -> None:
+    r_raw = _make_sample_row(
+        domain="code", fmt="raw_text", lang=None, plang="rust", est_tokens=1000,
+        text="fn main() { println!(\"hello rust\"); }", lineage_group="org/r1",
+    )
+    r_chat = _make_sample_row(
+        domain="grounded_chat", fmt="chat", lang="english", plang=None, est_tokens=200,
+        messages=[{"role": "user", "content": "Explain borrow checking."}, {"role": "assistant", "content": "Short ref."}],
+        lineage_group="org/c1",
+    )
+    # Sidecar inflates chat completion from 200 -> 1000 non_pad_tokens (800 loss_tokens)
+    sidecar = {
+        "none": {
+            r_chat["row_id"]: {
+                "row_id": r_chat["row_id"],
+                "row_sha256": r_chat["sha256"],
+                "non_pad_tokens": 1000,
+                "assistant_spans": [(200, 1000)],
+            }
+        }
+    }
+    recipe = {
+        "schema": "eidocal.mix.v2",
+        "tokens": 2000,
+        "budget_basis": "non_pad_tokens",
+        "domains": {
+            "code": {"pct": 50, "format": {"raw_text": 100}, "programming_languages": {"rust": 100}},
+            "grounded_chat": {"pct": 50, "format": {"chat": 100}},
+        },
+    }
+    out = run_mix([r_raw, r_chat], recipe, sidecar_by_effort=sidecar, trace_policy="require")
+    assert out["receipt"]["realized_non_pad_tokens"] == 2000
+    assert out["receipt"]["realized_loss_tokens"] == 999 + 800  # raw BOS-1 + chat assistant_spans
+    assert all(x["on_policy"] for x in out["selected"] if x["row"]["format"] == "chat")
+
+
+def test_multichannel_decontam_cjk_code_repo_and_minhash() -> None:
+    idx = DecontamIndex()
+    idx.add_benchmark_text("Calculate the exact integral of x squared over zero to one using calculus", is_code=False)
+    idx.add_benchmark_text("量子力学におけるシュレーディンガー方程式の基本的な解法を説明してください", is_code=False)
+    idx.add_benchmark_text("def solve_eq(alpha, beta):\n    for i in range(alpha):\n        beta = beta + i\n    return beta", is_code=True)
+
+    # Spaced LaTeX-normalized 8-gram hit
+    assert idx.check_candidate(text="Calculate the exact integral of x squared over zero to one.") == "spaced_8gram_hit"
+    # CJK 16-char hit (no whitespace!)
+    assert idx.check_candidate(text="問：量子力学におけるシュレーディンガー方程式の基本的な解法を説明してください。") == "cjk_16char_hit"
+    # Renamed-identifier code AST 12-gram hit
+    renamed = "def my_fn(x, y):\n    for k in range(x):\n        y = y + k\n    return y"
+    assert idx.check_candidate(text=renamed, is_code=True) == "code_ast_12gram_hit"
+    # SWE-bench repo blocklist hit
+    assert idx.check_candidate(text="clean text", repo_or_url="https://github.com/django/django/blob/main/a.py") == "blocked_eval_repo:django/django"
+
+    # Binary hash-only roundtrip
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "decontam_index.bin"
+        idx.save(p)
+        raw_bytes = p.read_bytes()
+        assert b"integral" not in raw_bytes  # zero raw strings!
+        idx2 = DecontamIndex.load(p)
+        assert idx2.check_candidate(text=renamed, is_code=True) == "code_ast_12gram_hit"
+
+
+def test_verifier_runtime_error_guards() -> None:
+    clean_pool = _make_sample_row(
+        domain="code", fmt="raw_text", lang=None, plang="rust", est_tokens=100,
+        text="fn add(a: i32, b: i32) -> i32 { a + b }", lineage_group="org/clean_a",
+    )
+    verify_row_hygiene(clean_pool)
+
+    # Embedded GPL header inside MIT-tagged row must raise RuntimeError
+    bad_gpl = dict(clean_pool, text="// SPDX-License-Identifier: GPL-3.0-only\nfn x() {}")
+    try:
+        verify_row_hygiene(bad_gpl)
+        raise AssertionError("GPL header must fail closed")
+    except RuntimeError as e:
+        assert "forbidden license" in str(e)
+
+    # Leaked control token must fail closed
+    bad_ctl = dict(clean_pool, text="hello <|assistant|> world")
+    try:
+        verify_row_hygiene(bad_ctl)
+        raise AssertionError("Control token must fail closed")
+    except RuntimeError as e:
+        assert "leaked control token" in str(e)
+
+    # OOD source leak into pool must fail closed
+    ood_row = _make_sample_row(
+        domain="code", fmt="raw_text", lang=None, plang="rust", est_tokens=100,
+        text="pub struct Foo { pub x: u64 }", split="eval_dev_384", source_tier="ood_only",
+        source_dataset="common-pile/stackv2_edu_filtered", lineage_group="org/ood_b",
+    )
+    try:
+        verify_cross_split_and_ood_invariants([clean_pool], [ood_row])
+        raise AssertionError("ood_only source overlap with pool must fail closed")
+    except RuntimeError as e:
+        assert "ood_only source_dataset leaked" in str(e)
+
+    # BOS hygiene check
+    verify_bos_and_mask_hygiene([1, 42, 43], [0, 1, 1], bos_token_id=1, expect_bos=True)
+    try:
+        verify_bos_and_mask_hygiene([1, 1, 42], [0, 1, 1], bos_token_id=1, expect_bos=True)
+        raise AssertionError("Double BOS must fail closed")
+    except RuntimeError as e:
+        assert "double-BOS" in str(e)
+
+
+def test_opd_loop_detector_and_verbatim_mock_tool_loop() -> None:
+    assert check_completion_quality("<think>unfinished", finish_reason="stop") is not None
+    assert check_completion_quality("ok", finish_reason="length") == "truncated_length_stop"
+    spiral = "\n".join(f"Step {i}: checking value {i}" for i in range(1, 16))
+    assert detect_degeneration_loop(spiral) is not None
+
+    # Test GLM & Qwen tool parsing
+    glm_calls = parse_tool_calls("<tool_call>read_file<arg_key>path</arg_key><arg_value>src/lib.rs</arg_value></tool_call>")
+    assert len(glm_calls) == 1 and glm_calls[0].name == "read_file" and glm_calls[0].arguments["path"] == "src/lib.rs"
+
+    # Verbatim 2-turn mock_tool_agentic loop (read_file -> propose_patch)
+    turn_outputs = [
+        ([10, 11, 12], '<think>inspect</think><tool_call>{"name":"read_file","arguments":{"path":"src/lib.rs"}}</tool_call>', "stop"),
+        ([20, 21, 22, 23], '<think>fix</think><tool_call>{"name":"propose_patch","arguments":{"patch":"--- a/src/lib.rs\\n+++ b/src/lib.rs"}}</tool_call>', "stop"),
+    ]
+    call_idx = {"i": 0}
+
+    def fake_gen(_ids):
+        out = turn_outputs[call_idx["i"]]
+        call_idx["i"] += 1
+        return out
+
+    def fake_obs(pairs):
+        assert pairs[0][1]["path"] == "src/lib.rs"
+        return [99, 98]  # tool observation tokens (must stay masked 0!)
+
+    res = run_verbatim_mock_tool_loop(
+        [1, 2, 3, 4],
+        {"src/lib.rs": "pub fn add(a: i32, b: i32) -> i32 { a - b }"},
+        generate_fn=fake_gen,
+        delta_tool_obs_fn=fake_obs,
+        tool_parser="qwen",
+    )
+    assert res["status"] == "ok"
+    assert res["input_ids"] == [1, 2, 3, 4, 10, 11, 12, 99, 98, 20, 21, 22, 23]
+    assert res["assistant_spans"] == [(4, 7), (9, 13)]
+    assert res["loss_tokens"] == 7 and res["non_pad_tokens"] == 13
+
+    # Fail-closed sidecar manifest resume check
+    with tempfile.TemporaryDirectory() as td:
+        sd = Path(td)
+        validate_or_init_sidecar_manifest(
+            sd, model_id="m1", model_revision="rev1", effort="high",
+            teacher_license="apache-2.0", sidecar_license="apache-2.0",
+            pantry_manifest_sha256="abc", decoding={"temperature": 0.6},
+        )
+        try:
+            validate_or_init_sidecar_manifest(
+                sd, model_id="m2", model_revision="rev1", effort="high",
+                teacher_license="apache-2.0", sidecar_license="apache-2.0",
+                pantry_manifest_sha256="abc", decoding={"temperature": 0.6},
+            )
+            raise AssertionError("Mismatched model_id on resume must fail closed")
+        except RuntimeError as e:
+            assert "Sidecar resume mismatch" in str(e)
+
+
+if __name__ == "__main__":
+    for fn in [
+        test_default_recipe_exact_arithmetic,
+        test_implicit_remainder_float_tol_and_levenshtein,
+        test_effort_cli_ambiguity_guard,
+        test_sidecar_prejoin_and_non_pad_vs_loss_budgeting,
+        test_multichannel_decontam_cjk_code_repo_and_minhash,
+        test_verifier_runtime_error_guards,
+        test_opd_loop_detector_and_verbatim_mock_tool_loop,
+    ]:
+        fn()
+        print(f"PASS: {fn.__name__}")
+    print("ALL EIDOCAL v1.2.0 UNIT TESTS PASSED (7/7)")

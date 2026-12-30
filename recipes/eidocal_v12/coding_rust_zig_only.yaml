@@ -1,0 +1,20 @@
+schema: eidocal.mix.v2
+name: coding_rust_zig_only
+tokens: 2M
+budget_basis: non_pad_tokens
+seq_len: 8192
+pack_raw_text: true
+pack_group_by: [domain, programming_language]
+seed: 20261230
+on_shortfall: error
+
+# Omitted `languages:` -> unconstrained! Downloads ONLY pool/code/{rust,zig}.parquet.
+domains:
+  code:
+    pct: 100
+    format:
+      raw_text:
+        pct: 100
+        programming_languages:
+          rust: 65
+          zig: 35
