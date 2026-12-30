@@ -179,7 +179,27 @@ def normalize_spdx(raw: Optional[str]) -> Optional[str]:
     s = str(raw).strip()
     if s in ALLOWED_SPDX_SET:
         return s
-    return SPDX_NORMALIZE.get(s.lower())
+    sl = s.lower()
+    if sl in SPDX_NORMALIZE:
+        return SPDX_NORMALIZE[sl]
+    # Strictly disallow any ShareAlike, NonCommercial, NoDerivs, or Copyleft strings
+    if any(bad in sl for bad in ("by-sa", "sharealike", "by-nc", "noncommercial", "by-nd", "gpl", "lgpl", "agpl", "mpl", "odc-by", "llama")):
+        return None
+    if "creativecommons.org/licenses/by/4.0" in sl or "creative commons - attribution" in sl or "cc-by 4.0" in sl:
+        return "CC-BY-4.0"
+    if "creativecommons.org/publicdomain/zero/1.0" in sl or "cc0 1.0" in sl:
+        return "CC0-1.0"
+    if "public domain" in sl or "creativecommons.org/publicdomain/mark" in sl:
+        return "Public-Domain"
+    if "mit license" in sl:
+        return "MIT"
+    if "apache license 2.0" in sl or "apache-2.0" in sl:
+        return "Apache-2.0"
+    if "bsd 3-clause" in sl or "bsd-3-clause" in sl:
+        return "BSD-3-Clause"
+    if "bsd 2-clause" in sl or "bsd-2-clause" in sl:
+        return "BSD-2-Clause"
+    return None
 
 
 def assert_roster_disjointness() -> None:

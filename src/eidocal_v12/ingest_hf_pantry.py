@@ -19,6 +19,7 @@ Streams verified ungated strictly-permissive upstreams directly from Hugging Fac
 from __future__ import annotations
 
 import argparse
+import ast
 import gzip
 import hashlib
 import json
@@ -230,9 +231,12 @@ class PantryAccumulator:
         if rid in self.seen_ids:
             self.dropped["dup_row_id"] += 1
             return False
-        payload = row["text"] if row["format"] == "raw_text" else "\n".join(
-            str(m.get("content") or "") for m in (row["messages"] or [])
-        )
+        # Compute dedup & decontam on non-system content so shared agent system prompts don't collide!
+        if row["format"] == "raw_text":
+            payload = row["text"] or ""
+        else:
+            non_sys = [str(m.get("content") or "") for m in (row["messages"] or []) if m.get("role") != "system"]
+            payload = "\n".join(non_sys) if non_sys else "\n".join(str(m.get("content") or "") for m in (row["messages"] or []))
         hit = self.decontam.check_candidate(
             text=payload,
             is_code=(row["domain"] == "code"),
@@ -330,6 +334,11 @@ def _stream_plain_jsonl(repo: str, filename: str, max_lines: int = 10000) -> Ite
 
 
 def _norm_messages_list(raw_msgs: Any) -> Optional[List[Dict[str, Any]]]:
+    if isinstance(raw_msgs, str):
+        try:
+            raw_msgs = json.loads(raw_msgs)
+        except Exception:
+            return None
     if not isinstance(raw_msgs, list) or len(raw_msgs) < 2:
         return None
     out: List[Dict[str, Any]] = []
@@ -681,10 +690,13 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
             print(f"  [POOL WARN] commitpackft/{cp_dir}: {e}", flush=True)
     print(f"  [POOL] commitpackft (36 langs): +{cp_total}", flush=True)
 
-    # 3b. CODE long raw_text (extension-stratified!) + structured_tools schemas via common-pile/stackv2_edu_filtered
+    # 3b. CODE long raw_text (extension-stratified across strided shards!) + structured_tools schemas via stackv2_edu_filtered
     try:
         sha = _repo_sha(api, "common-pile/stackv2_edu_filtered", shas)
-        ds = load_dataset("common-pile/stackv2_edu_filtered", split="train", streaming=True)
+        sv2_files = sorted(f for f in api.list_repo_files("common-pile/stackv2_edu_filtered", repo_type="dataset") if f.endswith(".json.gz"))
+        # Stride evenly across all 95 language shards (never just shard 0000!)
+        step = max(1, len(sv2_files) // 24)
+        chosen_shards = sv2_files[::step][:24]
         per_lang_cap = max(20, int(180 * mult))
         per_lang_got: Counter[str] = Counter()
         got_docs = 0
@@ -692,57 +704,61 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
         max_docs = max(30, int(400 * mult))
         max_schemas = max(30, int(300 * mult))
         schema_exts = {".json", ".yaml", ".yml", ".toml", ".graphql", ".proto"}
-        for i, r in enumerate(ds):
-            if i >= int(35000 * mult):
-                break
-            meta = r.get("metadata") or {}
-            det = meta.get("detected_licenses") or []
-            if isinstance(det, str):
-                det = [det]
-            # Strict: EVERY detected license on the file must be in our permissive allowlist!
-            norm_lics = [normalize_spdx(x) for x in det]
-            if not norm_lics or any(x is None for x in norm_lics):
-                continue
-            lic = norm_lics[0]
-            ext = str(meta.get("extension") or "").lower()
-            if ext and not ext.startswith("."):
-                ext = "." + ext
-            txt = str(r.get("text") or "")[:24000]
-            repo = str(meta.get("repo_name") or meta.get("directory_id") or f"stackv2:{i}")
-            fname = str(meta.get("filename") or f"file{ext}")
-            if ext in EXT_TO_PROG_LANG:
-                pl = EXT_TO_PROG_LANG[ext]
-                if per_lang_got[pl] < per_lang_cap and len(txt) >= 1500:
+        for sfn in chosen_shards:
+            for i, r in enumerate(_stream_gz_jsonl("common-pile/stackv2_edu_filtered", sfn, max_lines=int(1800 * mult))):
+                meta = r.get("metadata") or {}
+                det = meta.get("detected_licenses") or []
+                if isinstance(det, str):
+                    try:
+                        parsed = ast.literal_eval(det)
+                        det = parsed if isinstance(parsed, list) else [det]
+                    except Exception:
+                        det = [det]
+                if not det and meta.get("license"):
+                    det = [meta["license"]]
+                norm_lics = [normalize_spdx(x) for x in det]
+                if not norm_lics or any(x is None for x in norm_lics):
+                    continue
+                lic = norm_lics[0]
+                ext = str(meta.get("extension") or "").lower().strip()
+                if ext and not ext.startswith("."):
+                    ext = "." + ext
+                txt = str(r.get("text") or "")[:24000]
+                repo = str(meta.get("repo_name") or meta.get("directory_id") or f"stackv2:{sfn}:{i}")
+                fname = str(meta.get("filename") or f"file{ext}")
+                if ext in EXT_TO_PROG_LANG:
+                    pl = EXT_TO_PROG_LANG[ext]
+                    if per_lang_got[pl] < per_lang_cap and len(txt) >= 1200:
+                        row = _make_row(
+                            split="pool", source_tier="in_family", domain="code", sub_domain="stackv2_long_code",
+                            fmt="raw_text", language=None, programming_language=pl, text=txt, messages=None,
+                            tools_json=None, context_files_json=None, source_dataset="common-pile/stackv2_edu_filtered",
+                            source_revision=sha, source_url=f"https://github.com/{repo}/{fname}",
+                            license_spdx=lic, synthetic_origin="human", lineage_group=repo,
+                        )
+                        if pool_acc.try_add(row):
+                            per_lang_got[pl] += 1
+                elif ext in (".md", ".rst") and got_docs < max_docs and len(txt) >= 800:
                     row = _make_row(
-                        split="pool", source_tier="in_family", domain="code", sub_domain="stackv2_long_code",
-                        fmt="raw_text", language=None, programming_language=pl, text=txt, messages=None,
+                        split="pool", source_tier="in_family", domain="tech_docs", sub_domain="stackv2_markdown_docs",
+                        fmt="raw_text", language="english", programming_language=None, text=txt, messages=None,
                         tools_json=None, context_files_json=None, source_dataset="common-pile/stackv2_edu_filtered",
                         source_revision=sha, source_url=f"https://github.com/{repo}/{fname}",
                         license_spdx=lic, synthetic_origin="human", lineage_group=repo,
                     )
                     if pool_acc.try_add(row):
-                        per_lang_got[pl] += 1
-            elif ext in (".md", ".rst") and got_docs < max_docs and len(txt) >= 800:
-                row = _make_row(
-                    split="pool", source_tier="in_family", domain="tech_docs", sub_domain="stackv2_markdown_docs",
-                    fmt="raw_text", language="english", programming_language=None, text=txt, messages=None,
-                    tools_json=None, context_files_json=None, source_dataset="common-pile/stackv2_edu_filtered",
-                    source_revision=sha, source_url=f"https://github.com/{repo}/{fname}",
-                    license_spdx=lic, synthetic_origin="human", lineage_group=repo,
-                )
-                if pool_acc.try_add(row):
-                    got_docs += 1
-            elif ext in schema_exts and got_schemas < max_schemas and 300 <= len(txt) <= 16000:
-                row = _make_row(
-                    split="pool", source_tier="in_family", domain="structured_tools", sub_domain="schema_config",
-                    fmt="raw_text", language=None, programming_language=None, text=txt, messages=None,
-                    tools_json=None, context_files_json=None, source_dataset="common-pile/stackv2_edu_filtered",
-                    source_revision=sha, source_url=f"https://github.com/{repo}/{fname}",
-                    license_spdx=lic, synthetic_origin="human", lineage_group=repo,
-                )
-                if pool_acc.try_add(row):
-                    got_schemas += 1
-        print(f"  [POOL] stackv2_edu_filtered: code={dict(per_lang_got.most_common(8))} docs={got_docs} schemas={got_schemas}", flush=True)
+                        got_docs += 1
+                elif ext in schema_exts and got_schemas < max_schemas and 300 <= len(txt) <= 16000:
+                    row = _make_row(
+                        split="pool", source_tier="in_family", domain="structured_tools", sub_domain="schema_config",
+                        fmt="raw_text", language=None, programming_language=None, text=txt, messages=None,
+                        tools_json=None, context_files_json=None, source_dataset="common-pile/stackv2_edu_filtered",
+                        source_revision=sha, source_url=f"https://github.com/{repo}/{fname}",
+                        license_spdx=lic, synthetic_origin="human", lineage_group=repo,
+                    )
+                    if pool_acc.try_add(row):
+                        got_schemas += 1
+        print(f"  [POOL] stackv2_edu_filtered (24 strided shards): code={dict(per_lang_got.most_common(12))} docs={got_docs} schemas={got_schemas}", flush=True)
     except Exception as e:
         print(f"  [POOL WARN] stackv2_edu_filtered: {e}", flush=True)
 
