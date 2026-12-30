@@ -313,7 +313,7 @@ def verify_cross_split_and_ood_invariants(
                 dec_txt = full_txt
             else:
                 p_msgs = parse_messages_field(r.get("messages")) or []
-                non_sys = [str(m.get("content") or "") for m in p_msgs if isinstance(m, dict) and m.get("role") != "system"]
+                non_sys = [str(m.get("content") or "") for m in p_msgs if isinstance(m, dict) and m.get("role") not in ("system", "tool")]
                 dec_txt = "\n".join(non_sys) if non_sys else full_txt
             is_code_raw = (r["domain"] == "code" and r["format"] == "raw_text")
             hit = decontam_index.check_candidate(

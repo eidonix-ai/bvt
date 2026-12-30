@@ -443,6 +443,7 @@ def test_audit_regressions_c1_through_m2() -> None:
         assert normalize_spdx(bad_lic) is None, f"Should have rejected {bad_lic!r}"
     assert normalize_spdx("Apache License, Version 2.0") == "Apache-2.0"
     assert normalize_spdx("Creative Commons Attribution 4.0") == "CC-BY-4.0"
+    assert normalize_spdx("Creative Commons - Attribution - https://creativecommons.org/licenses/by/4.0/") == "CC-BY-4.0"
 
     # H4: Markdown horizontal rule is NOT a degeneration loop + multi-effort trace_manifest persists to disk!
     assert detect_degeneration_loop("Section A\n" + "-" * 80 + "\nSection B") is None

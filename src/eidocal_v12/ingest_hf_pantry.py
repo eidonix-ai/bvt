@@ -290,16 +290,26 @@ class PantryAccumulator:
             bkt = self.mh_bands[bk]
             if len(bkt) < self.MAX_LSH_BUCKET:
                 bkt.append(row_idx)
-        if self.is_eval:
+        return True
+
+    def register_all_into_decontam(self) -> None:
+        """Register all accepted eval rows into `decontam` AFTER [2/4] so intra-source boilerplate never self-blocks."""
+        for row, dsig in zip(self.rows, self.dedup_sigs):
+            full_payload = "\n".join(_extract_payload_strings(row))
+            if row["format"] == "raw_text":
+                dec_payload = full_payload
+            else:
+                ua = [str(m.get("content") or "") for m in (row["messages"] or []) if m.get("role") not in ("system", "tool")]
+                dec_payload = "\n".join(ua) if ua else full_payload
+            is_code_raw = (row["domain"] == "code" and row["format"] == "raw_text" and row.get("sub_domain") != "peps_ood")
             self.decontam.add_eval_row(
-                text=dedup_payload,
+                text=dec_payload,
                 lineage_group=str(row["lineage_group"]),
-                content_sha256=sha,
+                content_sha256=str(row["sha256"]),
                 is_code=is_code_raw,
                 source_url=row.get("source_url"),
-                precomputed_sig=dedup_sig,
+                precomputed_sig=dsig,
             )
-        return True
 
     def clear_lsh_index(self) -> None:
         self.mh_bands.clear()
@@ -567,29 +577,30 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
     except Exception as e:
         print(f"  [OOD WARN] pubmed_filtered: {e}", flush=True)
 
-    # 2e. tech_docs OOD: common-pile/libretexts_filtered (strictly CC-BY-4.0/CC0!)
+    # 2e. tech_docs OOD: common-pile/libretexts_filtered (stream via Python gzip to bypass PyArrow JSON size limit!)
     n_goal = max(30, int(200 * mult))
     try:
         sha = _repo_sha(api, "common-pile/libretexts_filtered", shas)
-        ds = load_dataset("common-pile/libretexts_filtered", split="train", streaming=True)
+        lt_files = [f for f in api.list_repo_files("common-pile/libretexts_filtered", repo_type="dataset") if f.endswith(".json.gz")][:3]
         added = 0
-        for i, r in enumerate(ds):
-            if added >= n_goal or i >= n_goal * 20:
-                break
-            meta = r.get("metadata") or {}
-            lic = normalize_spdx(meta.get("license"))
-            if not lic:
-                continue
-            txt = str(r.get("text") or "")[:24000]
-            row = _make_row(
-                split=_split_assign(added), source_tier="ood_only", domain="tech_docs", sub_domain="libretexts_ood",
-                fmt="raw_text", language="english", programming_language=None, text=txt, messages=None,
-                tools_json=None, context_files_json=None, source_dataset="common-pile/libretexts_filtered",
-                source_revision=sha, source_url=meta.get("url"), license_spdx=lic,
-                synthetic_origin="human", lineage_group=f"libretexts:{r.get('id') or i}",
-            )
-            if eval_acc.try_add(row):
-                added += 1
+        for fn in lt_files:
+            for i, r in enumerate(_stream_gz_jsonl("common-pile/libretexts_filtered", fn, max_lines=n_goal * 10)):
+                if added >= n_goal:
+                    break
+                meta = r.get("metadata") or {}
+                lic = normalize_spdx(meta.get("license"))
+                if not lic:
+                    continue
+                txt = str(r.get("text") or "")[:24000]
+                row = _make_row(
+                    split=_split_assign(added), source_tier="ood_only", domain="tech_docs", sub_domain="libretexts_ood",
+                    fmt="raw_text", language="english", programming_language=None, text=txt, messages=None,
+                    tools_json=None, context_files_json=None, source_dataset="common-pile/libretexts_filtered",
+                    source_revision=sha, source_url=meta.get("url"), license_spdx=lic,
+                    synthetic_origin="human", lineage_group=f"libretexts:{r.get('id') or fn}:{i}",
+                )
+                if eval_acc.try_add(row):
+                    added += 1
         print(f"  [OOD] libretexts_filtered: +{added}", flush=True)
     except Exception as e:
         print(f"  [OOD WARN] libretexts_filtered: {e}", flush=True)
@@ -682,6 +693,7 @@ def build_live_v12_pantry(out_dir: Path, *, scale: str = "standard") -> Dict[str
     except Exception as e:
         print(f"  [OOD WARN] peps_filtered: {e}", flush=True)
 
+    eval_acc.register_all_into_decontam()
     print(f"  Total OOD eval rows collected: {len(eval_acc.rows)} (registered in decontam_index)", flush=True)
 
     # ------------------------------------------------------------------

@@ -216,23 +216,33 @@ def normalize_spdx(raw: Optional[str]) -> Optional[str]:
     if sl in (
         "creative commons attribution 4.0",
         "creative commons attribution 4.0 international",
+        "creative commons attribution 4.0 international license",
         "creative commons - attribution 4.0",
         "cc by 4.0",
         "cc-by 4.0",
-    ) or re.fullmatch(r"https?://creativecommons\.org/licenses/by/4\.0/?", sl):
+    ) or re.fullmatch(
+        r"(?:creative commons\s*-\s*attribution\s*-\s*)?https?://creativecommons\.org/licenses/by/4\.0/?(?:legalcode)?",
+        sl,
+    ):
         return "CC-BY-4.0"
     if sl in (
         "cc0 1.0",
         "cc0 1.0 universal",
         "creative commons zero v1.0 universal",
-    ) or re.fullmatch(r"https?://creativecommons\.org/publicdomain/zero/1\.0/?", sl):
+    ) or re.fullmatch(
+        r"(?:creative commons\s*-\s*cc0(?:\s*1\.0)?\s*-\s*)?https?://creativecommons\.org/publicdomain/zero/1\.0/?(?:legalcode)?",
+        sl,
+    ):
         return "CC0-1.0"
     if sl in (
         "public domain",
         "public domain mark 1.0",
         "us government work",
         "u.s. government work",
-    ) or re.fullmatch(r"https?://creativecommons\.org/publicdomain/mark/1\.0/?", sl):
+    ) or re.fullmatch(
+        r"(?:public domain(?:\s*-\s*)?)?https?://creativecommons\.org/publicdomain/mark/1\.0/?",
+        sl,
+    ):
         return "Public-Domain"
     if sl in ("bsd 3-clause", "bsd 3-clause license", "bsd-3-clause", "new bsd license"):
         return "BSD-3-Clause"
