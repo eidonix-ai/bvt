@@ -1,7 +1,7 @@
 {
   "schema_version": "bvt.receipt.v1",
   "tier": "tier2_paper",
-  "timestamp_utc": "2026-12-29T23:12:00Z",
+  "timestamp_utc": "2026-12-30T01:04:00Z",
   "git_commit": "eidonix-ai/flashinfer@3ee42186; eidonix-ai/flare-recipes@fcb26b4; eidonix-ai/bvt@4a59623",
   "model": {
     "name": "eidonix/Ling-3.3-flash-BVT-HYB-E4M3-3.55bpw",
@@ -108,35 +108,39 @@
       },
       "aime_24_25": {
         "n": 60,
-        "correct": 53,
-        "acc_pct": 88.33,
-        "aime_2024": "27/30 (90.00%)",
-        "aime_2025": "26/30 (86.67%)",
+        "correct": 57,
+        "acc_pct": 95.0,
+        "aime_2024": "28/30 (93.33%)",
+        "aime_2025": "29/30 (96.67%)",
         "errors": 0,
-        "length_cap": 6
+        "length_cap": 3,
+        "max_new_tokens": 65536,
+        "prior_32k_capped_ref": "53/60 (88.33%, length_cap=6)"
       },
       "gpqa_diamond": {
         "n": 198,
-        "correct": 155,
-        "acc_pct": 78.28,
+        "correct": 178,
+        "acc_pct": 89.9,
         "errors": 0,
-        "length_cap": 38
+        "length_cap": 10,
+        "max_new_tokens": 65536,
+        "prior_16k_capped_ref": "155/198 (78.28%, length_cap=38)"
       },
       "math500": {
         "n": 500,
-        "eval_runner_threaded_exact_correct": 396,
-        "eval_runner_threaded_exact_acc_pct": 79.2,
-        "math_verify_mainthread_correct": 484,
-        "math_verify_mainthread_acc_pct": 96.8,
+        "correct": 489,
+        "acc_pct": 97.8,
         "errors": 0,
-        "length_cap": 6,
-        "note": "eval_runner called math_verify.verify() inside worker threads where default signal.SIGALRM raised ValueError and was swallowed, falling back to exact string match (396/500). Main-thread math_verify (timeout_seconds=None) on identical raw outputs scores 484/500 (96.80%)."
+        "length_cap": 1,
+        "max_new_tokens": 65536,
+        "grader": "math_verify(parsing_timeout=None, timeout_seconds=None)",
+        "prior_16k_capped_ref": "484/500 (96.80%, length_cap=6)"
       },
       "decoding": {
         "temperature": 1.0,
         "top_p": 0.95,
         "top_k": 20,
-        "max_new_tokens": 16384,
+        "max_new_tokens": 65536,
         "seed": 42
       }
     },
@@ -195,6 +199,18 @@
           "power_limit_w": 300.0,
           "temp_c_max": 87.0,
           "non_idle_throttle_samples": 0
+        },
+        "tier2_64k": {
+          "samples": 18564,
+          "gfx_mhz_mean": 2128.8,
+          "gfx_mhz_p95": 2527.0,
+          "mem_mhz_active_median": 13365.0,
+          "mem_mhz_max": 14001.0,
+          "power_w_mean": 285.7,
+          "power_w_max": 313.4,
+          "power_limit_w": 300.0,
+          "temp_c_max": 87.0,
+          "non_idle_throttle_samples": 0
         }
       }
     }
@@ -209,6 +225,7 @@
     "raw_nvml_offsets.json",
     "raw_speed_needles_gateb_dspark5.json",
     "raw_telemetry_summary.json",
+    "raw_tier2_64k_summary.json",
     "raw_tier2_summary.json",
     "receipt.json"
   ]

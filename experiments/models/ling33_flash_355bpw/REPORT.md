@@ -21,10 +21,10 @@
   - `128K` (`118,019` tok + `140` comp): **PASS** (`12.219 s`, **`9,658.9 tok/s`**, `"KESTREL-128K-9942"`)
 - **`DSpark K=5` Decode (`512` tok/req):** **`186.2 tok/s (C=1)`** · `432.1 (C=4)` · `609.9 (C=8)` · `826.9 (C=16)` · **`1,057.6 tok/s (C=32)`**
 
-## 3. Tier-2 Reasoning (`T=1.0, top_p=0.95, top_k=20, max_new_tokens=16384, seed=42`, `0` errors)
+## 3. Tier-2 Reasoning — Authoritative Clean `64K` (`max_new_tokens=65536`, `T=1.0, top_p=0.95, top_k=20, seed=42`, `0` errors)
 
-| Benchmark | Correct / N | Accuracy | Notes |
+| Benchmark | `64K` Authoritative | Prior `16K` Capped (disclosed) | Notes (`64K` run) |
 |---|---:|---:|---|
-| **AIME 24+25** | **53 / 60** | **88.33%** | AIME 2024: `27/30` (`90.00%`), AIME 2025: `26/30` (`86.67%`); `0` errors, `6` length-capped |
-| **GPQA Diamond** | **155 / 198** | **78.28%** | `0` errors, `38` length-capped |
-| **MATH-500** (`math_verify` main-thread) | **484 / 500** | **96.80%** | `0` errors, `6` length-capped. Note: inline threaded runner hit `SIGALRM` `ValueError` in `math_verify` and fell back to exact string match (`396/500 = 79.20%`); both figures archived in `raw_math500_regrade_math_verify.json`. |
+| **AIME 24+25** | **57 / 60 (95.00%)** | 53 / 60 (88.33%) | **`+6.67 pp`** recovery; AIME 2024: `28/30` (`93.33%`), AIME 2025: `29/30` (`96.67%`); `0` errors, `3` length-capped |
+| **GPQA Diamond** | **178 / 198 (89.90%)** | 155 / 198 (78.28%) | **`+11.62 pp`** recovery (`16K` had clipped `38` items mid-thought); `0` errors, `10` length-capped |
+| **MATH-500** (`math_verify`) | **489 / 500 (97.80%)** | 484 / 500 (96.80%) | **`+1.00 pp`** recovery; `0` errors, `1` length-capped, SIGALRM-free `math_verify(parsing_timeout=None, timeout_seconds=None)` |

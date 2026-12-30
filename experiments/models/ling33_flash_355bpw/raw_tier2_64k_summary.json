@@ -1,0 +1,25 @@
+{
+  "aime": {
+    "n": 60,
+    "correct": 57,
+    "acc_pct": 95.0,
+    "errors": 0,
+    "length_cap": 3,
+    "aime_2024": "28/30 (93.33%)",
+    "aime_2025": "29/30 (96.67%)"
+  },
+  "gpqa_diamond": {
+    "n": 198,
+    "correct": 178,
+    "acc_pct": 89.9,
+    "errors": 0,
+    "length_cap": 10
+  },
+  "math500": {
+    "n": 500,
+    "correct": 489,
+    "acc_pct": 97.8,
+    "errors": 0,
+    "length_cap": 1
+  }
+}
