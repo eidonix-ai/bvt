@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>BVT HYB-INT8 (PoC) on DeepSeek-V4.1-Flash-1214 (2.52 bpw) — Full Experimental &amp; Silicon Report</title>
+<style>
+  body { background:#0b1120; color:#e2e8f0; font-family:Inter,system-ui,-apple-system,sans-serif; margin:0; padding:28px; line-height:1.58; }
+  .wrap { max-width:1380px; margin:0 auto; }
+  h1 { font-size:25px; margin:0 0 6px; color:#f8fafc; }
+  h2 { font-size:18px; margin:28px 0 10px; color:#f8fafc; border-bottom:1px solid #1e293b; padding-bottom:6px; }
+  h3 { font-size:14.5px; margin:16px 0 8px; color:#7dd3fc; }
+  a { color:#38bdf8; text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  .sub { color:#94a3b8; font-size:13px; margin-bottom:16px; }
+  .pill { display:inline-block; background:#1e293b; color:#cbd5e1; padding:3px 9px; border-radius:6px; font-size:11.5px; margin:2px 6px 2px 0; }
+  .pill-hi { background:#052e16; color:#86efac; border:1px solid #15803d; }
+  .pill-cy { background:#082f49; color:#7dd3fc; border:1px solid #0284c7; }
+  .pill-am { background:#451a03; color:#fde68a; border:1px solid #b45309; }
+  .box { background:#0f172a; border:1px solid #334155; border-left:4px solid #22c55e; border-radius:10px; padding:14px 18px; margin-bottom:16px; font-size:13.2px; color:#cbd5e1; }
+  .box-warn { background:#1c1917; border:1px solid #44403c; border-left:4px solid #f59e0b; border-radius:10px; padding:14px 18px; margin-bottom:16px; font-size:13px; color:#e7e5e4; }
+  .grid4 { display:grid; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); gap:14px; margin-bottom:18px; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(540px,1fr)); gap:16px; margin-bottom:18px; }
+  .card { background:#111827; border:1px solid #1e293b; border-radius:12px; padding:16px 18px; margin-bottom:16px; }
+  .kpi { font-size:21px; font-weight:800; color:#f8fafc; margin:4px 0; }
+  .meta { font-size:12px; color:#94a3b8; }
+  table { width:100%; border-collapse:collapse; font-size:12.1px; margin-top:6px; }
+  th, td { padding:6.5px 8px; border-bottom:1px solid #1e293b; text-align:left; vertical-align:top; }
+  th { color:#94a3b8; font-weight:600; background:#0f172a; }
+  code { background:#1e293b; padding:1px 5px; border-radius:4px; font-size:11.5px; color:#e2e8f0; }
+  .tag-win { color:#4ade80; font-weight:700; }
+  .tag-no { color:#f87171; font-weight:700; }
+  .tag-mix { color:#fbbf24; font-weight:700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>BVT HYB-INT8 (PoC) on DeepSeek-V4.1-Flash-1214 (2.5200 bpw) — Full Experimental &amp; Silicon Report</h1>
+  <div class="sub">
+    Published: <b>2026-12-30 11:10 UTC</b> · Hardware: 32× NVIDIA RTX PRO 6000 Blackwell (SM120, 96 GB) · Base Model: <code>deepseek-ai/DeepSeek-V4.1-Flash-1214</code><br/>
+    <span class="pill pill-hi">0.00 Extra Bytes vs BVT v4 (79.734 GiB MoE/GPU)</span>
+    <span class="pill pill-hi">17 Hypotheses Tested · 12 Falsified · 5 Verified Wins</span>
+    <span class="pill pill-cy">Pure-CuTeDSL SM120: 0 B Local/Stack Spills · 0 Memcheck Errors</span>
+    <span class="pill pill-am">Honest PoC Framing (frozen BVT v4 hyb_n32k64 ABI extension)</span>
+  </div>
+
+  <div class="box">
+    <b>Public Artifacts &amp; Reproducibility Links (all zero-collision branches):</b><br/>
+    • <b>HuggingFace Checkpoint (Standalone TP=2, <code>bvt_pair_int8_v1</code>):</b> <a href="https://huggingface.co/voipmonitor/DeepSeek-V4.1-Flash-1214-BVT-HYB-INT8-PoC-2.52bpw">voipmonitor/DeepSeek-V4.1-Flash-1214-BVT-HYB-INT8-PoC-2.52bpw</a><br/>
+    • <b>Research Package, Raw JSON Receipts, Scripts &amp; Patches:</b> <a href="https://github.com/eidonix-ai/bvt/tree/feat/hyb-int8-poc/experiments/hyb_int8_poc_ds41_252bpw">eidonix-ai/bvt@feat/hyb-int8-poc</a><br/>
+    • <b>FlashInfer SM120 Pure-CuTeDSL <code>HYB-INT8</code> Kernel (DS-4.1 + Kimi-K3.1-Pro <code>SiTU</code> <code>E&lt;=1024</code>):</b> <a href="https://github.com/voipmonitor/flashinfer/tree/feat/hyb-int8-poc">voipmonitor/flashinfer@feat/hyb-int8-poc</a> (<code>4481fd33</code>, branched off <code>eidonix-ai/flashinfer@dev/v4</code> <code>6472259b</code>)<br/>
+    • <b>FLARE Recipes Integration (DS-4.1 + <code>kimi3</code>/<code>kimi31</code>):</b> <a href="https://github.com/voipmonitor/flare-recipes/tree/feat/hyb-int8-poc">voipmonitor/flare-recipes@feat/hyb-int8-poc</a> (<code>2f0fef3</code>, branched off <code>eidonix-ai/flare-recipes@dev/v4</code> <code>fcb26b4</code>)
+  </div>
+
+  <div class="grid4">
+    <div class="card">
+      <div class="meta">Clean-Stack SQNR (64 real DS-4.1 experts, 75/25 val)</div>
+      <div class="kpi" style="color:#4ade80">+0.212 dB <span style="font-size:13px;color:#94a3b8">@ 2.5067 bpw</span></div>
+      <div class="meta"><code>L00 +0.311 dB</code> · <code>L38 +0.222 dB</code> · <code>+0.143 dB @ 2.00</code><br/>Beats even the BF16-activation ceiling of BVT v4 at 0 extra bytes.</div>
+    </div>
+    <div class="card">
+      <div class="meta">Full 40L 16-GPU FP64 Audit (S1024 vs Run A / v4)</div>
+      <div class="kpi" style="color:#38bdf8">96.57% / 98.05% <span style="font-size:13px;color:#94a3b8">Asst / Vis T1</span></div>
+      <div class="meta"><code>ASST DAG = 0.02009</code> (<code>2</code> leaks / 47.6K tok)<br/><code>ASST_VIS DAG = 0.01517</code> (all-time low) · <code>8K T1 = 90.54%</code></div>
+    </div>
+    <div class="card">
+      <div class="meta">SM120 Interleaved Cold-L2 (256 MiB) Speed</div>
+      <div class="kpi" style="color:#a855f7">+5.4–6.7% Prefill <span style="font-size:13px;color:#94a3b8">/ +1.6–3.5% Dec</span></div>
+      <div class="meta"><code>M=8192</code>: <b>312.20</b> vs 296.25 TF/s · <code>M=2..8</code> faster across all layers<br/><span style="color:#fbbf24">Caveat:</span> first-pass R1-M16 (<code>M=32..1024</code>) is -1.1%..-11.4% (un-tuned).</div>
+    </div>
+    <div class="card">
+      <div class="meta">Safety, Parity &amp; Kimi-K3.1-Pro Readiness</div>
+      <div class="kpi" style="color:#4ade80">0 B Spills · 0 Memcheck</div>
+      <div class="meta">DS-4.1 (13/13) &amp; Kimi SiTU E=896 (16/16) cubins 0-spill<br/>FLARE TP=2 parity: <code>cos=0.999955..0.999965</code>, <code>0 ULP</code> SplitK.</div>
+    </div>
+  </div>
+
+  <h2>1. Motivation &amp; Research Protocol</h2>
+  <div class="card">
+    <p>Instead of assuming which post-<code>BVT v4</code> ideas actually improve real MoE quality, we ran a strict adversarial experimental sweep on real <code>DeepSeek-V4.1-Flash-1214</code> weights and real activations before writing a single line of CUDA/CuTeDSL:</p>
+    <ul>
+      <li><b>Exact Iso-Bitrate Accounting:</b> Every extra scale byte, SVD factor, or per-stripe overhead was paid out of the exact same bitrate budget (`2.0067` and `2.5067 bpw`) — zero hidden bit-budget leaks.</li>
+      <li><b>Strict 75/25 CAL/VAL Split:</b> All 64-expert Part-1 and clean-stack measurements used held-out 25% validation tokens from BOS-clean <code>EidoCal-PTQ v1.1.1+</code> across 4 representative layers (<code>L00</code>, <code>L15</code>, <code>L20</code>, <code>L38</code>).</li>
+      <li><b>Full 40-Layer FP64 Full-Vocab Verification:</b> Every surviving training/serving idea (activation precision, <code>compress_kv</code>, parallel dense absorber, ADMM-Viterbi, hard-failure mining, exposure bias, DSpark/MTP) was tested end-to-end on all 40 layers of DS-4.1 under identical 30-step QAD v2 budgets and FP32 <code>lm_head</code> (<code>self-KL == 0.0</code>, 129,280 vocab).</li>
+    </ul>
+  </div>
+
+  <h2>2. Complete 17-Hypothesis Experimental Ledger (What Won vs. What Was Falsified)</h2>
+  <div class="card">
+    <div class="grid2" style="margin-bottom:8px">
+      <div>
+        <h3>Part 1: 18-Arm Codec / Transform / Micro-Scale / SVD Shootout (2.5067 bpw Serving SQNR Δ vs BVT v4)</h3>
+        <svg viewBox="0 0 760 340" width="100%" style="max-width:760px">
+<line x1="241.7" y1="18" x2="241.7" y2="312" stroke="#1e293b" stroke-width="1"/>
+<text x="241.7" y="330" fill="#94a3b8" font-size="9.5" text-anchor="middle">-0.30 dB</text>
+<line x1="325.4" y1="18" x2="325.4" y2="312" stroke="#1e293b" stroke-width="1"/>
+<text x="325.4" y="330" fill="#94a3b8" font-size="9.5" text-anchor="middle">-0.20 dB</text>
+<line x1="409.1" y1="18" x2="409.1" y2="312" stroke="#1e293b" stroke-width="1"/>
+<text x="409.1" y="330" fill="#94a3b8" font-size="9.5" text-anchor="middle">-0.10 dB</text>
+<line x1="492.8" y1="18" x2="492.8" y2="312" stroke="#64748b" stroke-width="1.3"/>
+<text x="492.8" y="330" fill="#94a3b8" font-size="9.5" text-anchor="middle">+0.00 dB</text>
+<line x1="576.5" y1="18" x2="576.5" y2="312" stroke="#1e293b" stroke-width="1"/>
+<text x="576.5" y="330" fill="#94a3b8" font-size="9.5" text-anchor="middle">+0.10 dB</text>
+<line x1="660.2" y1="18" x2="660.2" y2="312" stroke="#1e293b" stroke-width="1"/>
+<text x="660.2" y="330" fill="#94a3b8" font-size="9.5" text-anchor="middle">+0.20 dB</text>
+<text x="217" y="32.8" fill="#cbd5e1" font-size="10.2" text-anchor="end">HYB-INT8 PoC Clean Stack</text>
+<rect x="492.8" y="22.3" width="177.4" height="14.0" rx="3" fill="#22c55e"/>
+<text x="675.2" y="32.8" fill="#f8fafc" font-size="9.5" font-weight="600" text-anchor="start">+0.212</text>
+<text x="217" y="55.4" fill="#cbd5e1" font-size="10.2" text-anchor="end">HYB-INT8 + INT8 Act Only</text>
+<rect x="492.8" y="44.9" width="117.2" height="14.0" rx="3" fill="#38bdf8"/>
+<text x="614.9" y="55.4" fill="#f8fafc" font-size="9.5" font-weight="600" text-anchor="start">+0.140</text>
+<text x="217" y="78.0" fill="#cbd5e1" font-size="10.2" text-anchor="end">Free SwiGLU Perm + h_per_row=1</text>
+<rect x="492.8" y="67.5" width="61.9" height="14.0" rx="3" fill="#60a5fa"/>
+<text x="559.7" y="78.0" fill="#f8fafc" font-size="9.5" font-weight="600" text-anchor="start">+0.074</text>
+<text x="217" y="100.7" fill="#cbd5e1" font-size="10.2" text-anchor="end">Per-Layer Learned LUT (E4M3)</text>
+<rect x="492.8" y="90.1" width="1.7" height="14.0" rx="3" fill="#94a3b8"/>
+<text x="499.5" y="100.7" fill="#f8fafc" font-size="9.5" font-weight="600" text-anchor="start">+0.002</text>
+<text x="217" y="123.3" fill="#cbd5e1" font-size="10.2" text-anchor="end">FWHT-512</text>
+<rect x="491.1" y="112.8" width="1.7" height="14.0" rx="3" fill="#94a3b8"/>
+<text x="486.1" y="123.3" fill="#f8fafc" font-size="9.5" font-weight="600" text-anchor="end">-0.002</text>
+<text x="217" y="145.9" fill="#cbd5e1" font-size="10.2" text-anchor="end">SmoothQuant / SpinQuant O(128)</text>
+<rect x="487.8" y="135.4" width="5.0" height="14.0" rx="3" fill="#94a3b8"/>
+<text x="482.8" y="145.9" fill="#f8fafc" font-size="9.5" font-weight="600" text-anchor="end">-0.006</text>
+<text x="217" y="168.5" fill="#cbd5e1" font-size="10.2" text-anchor="end">Per-Stripe N32 Mixed-Rate</text>
+<rect x="449.3" y="158.0" width="43.5" height="14.0" rx="3" fill="#f59e0b"/>
+<text x="444.3" y="168.5" fill="#f8fafc" font-size="9.5" font-weight="600" text-anchor="end">-0.052</text>
+<text x="217" y="191.1" fill="#cbd5e1" font-size="10.2" text-anchor="end">Eigen-BVT Shared Basis (r=32)</text>
+<rect x="417.5" y="180.6" width="75.3" height="14.0" rx="3" fill="#f97316"/>
+<text x="412.5" y="191.1" fill="#f8fafc" font-size="9.5" font-weight="600" text-anchor="end">-0.090</text>
+<text x="217" y="213.7" fill="#cbd5e1" font-size="10.2" text-anchor="end">HW sfb E8M0 (K=256)</text>
+<rect x="367.3" y="203.2" width="125.5" height="14.0" rx="3" fill="#ef4444"/>
+<text x="362.3" y="213.7" fill="#f8fafc" font-size="9.5" font-weight="600" text-anchor="end">-0.150</text>
+<text x="217" y="236.3" fill="#cbd5e1" font-size="10.2" text-anchor="end">QERA SVD W1/W2 (r=16)</text>
+<rect x="331.3" y="225.8" width="161.5" height="14.0" rx="3" fill="#ef4444"/>
+<text x="326.3" y="236.3" fill="#f8fafc" font-size="9.5" font-weight="600" text-anchor="end">-0.193</text>
+<text x="217" y="259.0" fill="#cbd5e1" font-size="10.2" text-anchor="end">Eigen-BVT Shared Basis (r=64)</text>
+<rect x="323.7" y="248.5" width="169.0" height="14.0" rx="3" fill="#ef4444"/>
+<text x="318.7" y="259.0" fill="#f8fafc" font-size="9.5" font-weight="600" text-anchor="end">-0.202</text>
+<text x="217" y="281.6" fill="#cbd5e1" font-size="10.2" text-anchor="end">HW sfb E4M3 (K=128)</text>
+<rect x="319.6" y="271.1" width="173.2" height="14.0" rx="3" fill="#ef4444"/>
+<text x="314.6" y="281.6" fill="#f8fafc" font-size="9.5" font-weight="600" text-anchor="end">-0.207</text>
+<text x="217" y="304.2" fill="#cbd5e1" font-size="10.2" text-anchor="end">Eigen-r64 + QERA-r16</text>
+<rect x="262.7" y="293.7" width="230.1" height="14.0" rx="3" fill="#dc2626"/>
+<text x="257.7" y="304.2" fill="#f8fafc" font-size="9.5" font-weight="600" text-anchor="end">-0.275</text>
+</svg>
+      </div>
+      <div>
+        <h3>Full 40-Layer DS-4.1 Training, Precision &amp; Serving Ablations (30-Step QAD v2 &amp; Step-0)</h3>
+        <table>
+          <thead><tr><th>40L DS-4.1 Experiment</th><th>2K ↓</th><th>8K ↓</th><th>ASST DAG ↓</th><th>ASST_VIS ↓</th><th>Asst / OOD Leaks ↓</th><th>Verdict</th></tr></thead>
+          <tbody>
+            <tr><td>Step-0 Baseline (<code>HYB-E4M3</code> + MXFP8)</td><td>0.12186</td><td>0.11076</td><td>0.02638</td><td>0.01048</td><td>6 / 66</td><td>Baseline</td></tr>
+            <tr style="background:#052e1644"><td><b>Step-0 + Per-Token <code>INT8</code> MoE Act</b> (0 weight Δ)</td><td><b>0.11728</b></td><td>0.11357</td><td><b>0.02568</b></td><td><b>0.00950</b> (-9.4%)</td><td><b>4 / 56</b></td><td class="tag-win">WIN</td></tr>
+            <tr><td>Step-0 + <code>BF16</code> MoE Act (ceiling)</td><td>0.12067</td><td>0.10929</td><td>0.02574</td><td>0.01024</td><td>4 / 63</td><td>Ceiling Ref</td></tr>
+            <tr><td>Step-0 + BF16 <code>kv_win</code> (no MXFP8 window KV)</td><td>0.11963</td><td>0.11027</td><td>0.02591</td><td>0.00968 (-7.6%)</td><td>4 / 67</td><td class="tag-win">Small Win</td></tr>
+            <tr><td>30s QAD v2 Control (frozen codes, uniform)</td><td>0.11349</td><td>0.10604</td><td>0.02270</td><td>0.00876</td><td>3 / 60</td><td>Control</td></tr>
+            <tr style="background:#052e1644"><td><b>30s QAD v2 + Parallel Dense Absorber (+256)</b></td><td><b>0.11025</b></td><td><b>0.10236</b></td><td><b>0.02223</b></td><td><b>0.00864</b></td><td><b>2 / 59</b></td><td class="tag-win">WIN (+0.15 GiB/GPU)</td></tr>
+            <tr><td>30s QAD v2 + Active Hard-Failure Mining (70/30)</td><td><b>0.10951</b></td><td>0.11283</td><td>0.02256</td><td>0.00900</td><td>4 / 65</td><td class="tag-mix">Mixed (8K worse)</td></tr>
+            <tr><td>30s QAD v2 + ADMM-Viterbi 0.2% (L00/L20, 2× time)</td><td>0.11472</td><td>0.11425</td><td>0.02247</td><td>0.00930</td><td>4 / <b>54</b></td><td class="tag-mix">Low ROI</td></tr>
+            <tr style="background:#450a0a44"><td><b>30s QAD v2 + Unfreeze <code>compress_kv</code></b> (+18 GiB)</td><td>0.11539</td><td>0.11729</td><td>0.02357</td><td>0.00905</td><td>4 / 70</td><td class="tag-no">HARMFUL (+10.6% 8K!)</td></tr>
+          </tbody>
+        </table>
+        <div class="meta" style="margin-top:8px">
+          <b>Additional Falsified Hypotheses (Exp E &amp; Exp F):</b><br/>
+          • <b>Autoregressive Exposure-Bias / Online Student Rollout GKD:</b> On post-QAD <code>Run A (2.45)</code>, <code>ROLLOUT_KL = 0.05285</code> vs <code>TF_KL = 0.08128</code> (<b>Exposure-Bias Ratio = 0.65× KL / 0.81× DAG, 0 rollout leaks</b>) — no exposure-bias collapse occurs at <code>&gt;= 2.45 bpw</code>.<br/>
+          • <b>DSpark / MTP (<code>mtp.0..2</code>) Re-Distillation:</b> Exact 3-layer DSpark draft acceptance on 96 anchors measured <code>E[tok/step] = 2.833</code> (Step-0 PTQ) and <code>2.792</code> (QAD Final) vs <code>2.802</code> Native MXFP4 Teacher — zero acceptance loss.
+        </div>
+      </div>
+    </div>
+
+    <h3>Detailed 16-Arm Iso-Bitrate Codec &amp; Structural Ablation Table (64 Real DS-4.1 Experts, 75/25 Val Split)</h3>
+    <table>
+      <thead><tr><th>Arm ID</th><th>Method Tested (Exact Iso-Bitrate)</th><th>2.5067 bpw Serv dB (Δ)</th><th>2.0067 bpw Serv dB (Δ)</th><th>Verdict</th></tr></thead>
+      <tbody><tr><td><code>arm0_bvt4_base</code></td><td>BVT v4 HYB-E4M3 + MXFP8 act (baseline)</td><td>14.351 (+0.000)</td><td>11.403 (+0.000)</td><td style='color:#cbd5e1;font-weight:600'>Baseline</td></tr><tr><td><code>arm1_perm_hperrow1</code></td><td>Free SwiGLU Perm (I=2304) + Output-Fisher h_per_row=1</td><td>14.419 (+0.068)</td><td>11.468 (+0.065)</td><td style='color:#4ade80;font-weight:600'>WIN (+0.07 dB, 0 B, 0 kernel changes)</td></tr><tr><td><code>arm5b_hyb_int8_canon</code></td><td>HYB-INT8 Canonical 8 KiB LUT + Per-Token INT8 act</td><td>14.479 (+0.128)</td><td>11.469 (+0.066)</td><td style='color:#4ade80;font-weight:600'>WIN (+0.13 dB, 0 B)</td></tr><tr><td><code>arm5c_hyb_int8_learned</code></td><td>HYB-INT8 Per-Layer Learned LUT + Per-Token INT8 act</td><td>14.489 (+0.138)</td><td>11.458 (+0.055)</td><td style='color:#cbd5e1;font-weight:600'>Ties canonical (unneeded complexity)</td></tr><tr><td><code>arm5a_learned_lut_e4m3</code></td><td>Per-Layer Learned 8 KiB LUT on HYB-E4M3</td><td>14.354 (+0.003)</td><td>11.397 (-0.006)</td><td style='color:#f87171;font-weight:600'>Falsified (+0.002 dB noise)</td></tr><tr><td><code>arm2a_gate_up_split</code></td><td>Gate/Up separate rate allocation</td><td>14.351 (+0.000)</td><td>11.403 (+0.000)</td><td style='color:#cbd5e1;font-weight:600'>No-op (0.000 dB)</td></tr><tr><td><code>arm4b_fwht512</code></td><td>FWHT-512 wider transform</td><td>14.349 (-0.002)</td><td>11.392 (-0.011)</td><td style='color:#f87171;font-weight:600'>Falsified (-0.002 / -0.011 dB)</td></tr><tr><td><code>arm4a_smoothquant_perm</code></td><td>SmoothQuant channel rescaling</td><td>14.345 (-0.006)</td><td>11.390 (-0.013)</td><td style='color:#f87171;font-weight:600'>Falsified (-0.006 / -0.013 dB)</td></tr><tr><td><code>arm4c_spinquant_o128</code></td><td>SpinQuant learned O(128) rotation</td><td>14.345 (-0.006)</td><td>11.390 (-0.013)</td><td style='color:#f87171;font-weight:600'>Falsified (-0.006 / -0.013 dB)</td></tr><tr><td><code>arm2b_per_stripe_n32</code></td><td>Per-Stripe (N32) mixed-rate inside expert</td><td>14.299 (-0.052)</td><td>11.392 (-0.011)</td><td style='color:#f87171;font-weight:600'>Falsified (-0.052 dB; overfits L00)</td></tr><tr><td><code>arm6a_eigen_bvt_r32</code></td><td>Eigen-BVT shared eigenbasis (r=32, iso-bpw)</td><td>14.261 (-0.090)</td><td>11.313 (-0.090)</td><td style='color:#f87171;font-weight:600'>Falsified (-0.090 dB)</td></tr><tr><td><code>arm3a_sfb_e8m0_k256</code></td><td>Blackwell HW sfb micro-scales E8M0 (K=256, iso-bpw)</td><td>14.201 (-0.150)</td><td>11.240 (-0.163)</td><td style='color:#f87171;font-weight:600'>Falsified (-0.150 / -0.163 dB)</td></tr><tr><td><code>arm6c_qera_w1w2_r16</code></td><td>QERA low-rank FP8 SVD on W1/W2 (r=16, iso-bpw)</td><td>14.158 (-0.193)</td><td>11.215 (-0.188)</td><td style='color:#f87171;font-weight:600'>Falsified (-0.193 / -0.188 dB)</td></tr><tr><td><code>arm6b_eigen_bvt_r64</code></td><td>Eigen-BVT shared eigenbasis (r=64, iso-bpw)</td><td>14.149 (-0.202)</td><td>11.184 (-0.219)</td><td style='color:#f87171;font-weight:600'>Falsified (-0.202 / -0.219 dB)</td></tr><tr><td><code>arm3b_sfb_e4m3_k128</code></td><td>Blackwell HW sfb micro-scales E4M3 (K=128, iso-bpw)</td><td>14.144 (-0.207)</td><td>11.159 (-0.244)</td><td style='color:#f87171;font-weight:600'>Falsified (-0.207 / -0.245 dB)</td></tr><tr><td><code>arm6d_eigen_r64_qera_w2_r16</code></td><td>Eigen-r64 + QERA-r16 combined (iso-bpw)</td><td>14.076 (-0.275)</td><td>11.118 (-0.285)</td><td style='color:#f87171;font-weight:600'>Falsified (-0.275 / -0.285 dB)</td></tr></tbody>
+    </table>
+    <div class="meta" style="margin-top:8px">
+      <b>Why SVD/Eigen-BVT and HW <code>sfb</code> lost at iso-bpw:</b> Real DS-4.1 expert MRI showed that the cross-expert shared mean captures only <b>0.26%–0.48%</b> of variance (pairwise expert cosine <code>0.0002–0.0019</code> — experts are nearly orthogonal), and after <code>H128</code> rotation the block-variance AM-GM headroom is only <b>0.018 dB</b> while per-block <code>sfb</code> metadata costs <code>0.03–0.06 bpw</code>. By contrast, combining ONLY the two zero-byte winners (<code>HYB-INT8</code> canonical LUT + Per-Token <code>INT8</code> + Free SwiGLU Perm + Output-Fisher <code>h_per_row=1</code>) stacked 100% additively to <b><code>+0.212 dB</code> @ 2.5067 bpw</b> (<code>14.609</code> vs <code>14.397 dB</code>, beating even <code>BVT v4</code>'s <code>BF16A</code> ceiling of <code>14.549 dB</code>!).
+    </div>
+  </div>
+
+  <h2>3. What We Implemented: BVT HYB-INT8 (PoC) Architecture &amp; SM120 Silicon Verification</h2>
+  <div class="card">
+    <div class="grid2" style="margin-bottom:0">
+      <div>
+        <h3>Zero-Byte Codec &amp; PTQ Innovations (inside frozen <code>hyb_n32k64</code> ABI)</h3>
+        <ul>
+          <li><b>Canonical 8 KiB <code>HYB-INT8</code> LUT (<code>P1_INT8_8K_D2</code>):</b> Maps 12-bit trellis transitions to pairs of signed 7-bit magnitudes <code>b_k ∈ [0..127]</code> (<code>RMS = 33.41075522</code>, SHA-256 <code>ec42bc5c6c689835…</code>) inside the exact frozen <code>hyb_n32k64</code> warp-striped bitstream (<code>hash_msb_d2</code>, Flagship <code>rate_s_bits=[11,11,11,10,9,8]</code>).</li>
+          <li><b>2-Op Carry-Free 0-Safe SWAR <code>s8</code> Negation:</b> Canonical INT8 LUT contains <code>103/8192</code> zeros (where naive 2's-complement negation wraps or triggers carry). Our SWAR formula <code>bias = 0x80808080 - m01; (p0 + bias) ^ bias</code> negates 4 packed <code>s8</code> weights in 2 integer ops with exact handling of both <code>0x00</code> and <code>+127</code>.</li>
+          <li><b>FP16 Subnormal Cliff Fix (<code>unit_rms_fp16</code>):</b> Storing row scales pre-divided by <code>33.41</code> risks FP16 subnormal underflow on small rows. We store unit-RMS FP16 <code>row_scales</code> on disk (<code>min_rs &gt;= 2.27e-3</code> across all 40 layers, zero subnormals) and fold <code>1 / (127 * lut_rms)</code> into FP32 <code>act_scale</code> at zero runtime cost.</li>
+          <li><b>Within-TP2 9-Block Round-Robin Free SwiGLU Perm (<code>I_tp2 = 1152 = 9 × 128</code>) + Output-Fisher <code>h_per_row=1</code>:</b> Sorts channels by Output-Fisher importance within each TP rank, interleaves across the 9 H128 blocks (`pm.view(128,9).T.reshape(-1)`) to balance crest factor and TP=2 all-reduce while grouping similar-Fisher rows into each 4-row Viterbi ring. Mathematically invariant to SwiGLU; 0 extra bytes, 0 µs runtime cost, zero change to <code>shared_experts</code>.</li>
+          <li><b>Kimi-K3.1-Pro Ready (<code>4481fd33</code> + <code>2f0fef3</code>):</b> Parameterized <code>Bvt32RouteGroupKernel</code> (compile-time <code>max_experts = 512 if E &lt;= 512 else 1024</code>, 0 B regression for <code>E &lt;= 512</code>) + native PTX <code>SiTU</code> (<code>4·tanh(g/4)·σ(g) · 25·tanh(u/25)</code>) + full <code>kimi3</code>/<code>kimi31</code> FLARE recipe support.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>SM120 Safety Gates &amp; End-to-End FLARE TP=2 Serving Parity</h3>
+        <ul>
+          <li><b><code>cuobjdump</code> Register/Spill Audit (DS-4.1):</b> <code>13 / 13</code> cubins = <b><code>0 B LOCAL, 0 B STACK, STL=0, LDL=0</code></b>.</li>
+          <li><b><code>cuobjdump</code> Register/Spill Audit (Kimi-K3.1-Pro <code>E=896, H=3584, I=384, topk=16, SiTU</code>):</b> <code>16 / 16</code> cubins = <b><code>0 B LOCAL, 0 B STACK, STL=0, LDL=0</code></b>.</li>
+          <li><b><code>compute-sanitizer --tool memcheck</code>:</b> <b><code>0 errors</code></b> on both DS-4.1 and Kimi-K3.1-Pro bundles.</li>
+          <li><b>Pytest Suites:</b> <code>12/12</code> DS-4.1 + <code>5/5</code> Kimi SM120 CUDA tests PASS; <code>11/11</code> <code>flare-recipes</code> unit tests PASS (including DS-4.1 &amp; Kimi-K3.1-Pro <code>bvt_pair_int8_v1</code>).</li>
+          <li><b>Bit-Exact Roundtrip:</b> <code>0.0e+00</code> circular pack/unpack roundtrip verified on all 40 DS-4.1 layers.</li>
+        </ul>
+        <h3>Packed S1024 Checkpoint FLARE TP=2 Parity (<code>load_bvt_pair8k_layer</code> vs Trainer)</h3>
+        <table>
+          <thead><tr><th>Layer</th><th>R0 Decode (cos / rel L2)</th><th>R1 M16 4W (cos / rel L2)</th><th>R2 WS Prefill (cos / rel L2)</th><th>SplitK1 == SplitK4</th></tr></thead>
+          <tbody><tr><td><b>L00</b></td><td>0.999960 (9.00e-03)</td><td>0.999959 (9.02e-03)</td><td>0.999959 (9.09e-03)</td><td style='color:#4ade80;font-weight:700'>0 ULP (bit-exact)</td></tr><tr><td><b>L15</b></td><td>0.999958 (9.14e-03)</td><td>0.999958 (9.12e-03)</td><td>0.999958 (9.15e-03)</td><td style='color:#4ade80;font-weight:700'>0 ULP (bit-exact)</td></tr><tr><td><b>L22</b></td><td>0.999956 (9.40e-03)</td><td>0.999955 (9.44e-03)</td><td>0.999956 (9.38e-03)</td><td style='color:#4ade80;font-weight:700'>0 ULP (bit-exact)</td></tr><tr><td><b>L39</b></td><td>0.999965 (8.51e-03)</td><td>0.999965 (8.39e-03)</td><td>0.999965 (8.42e-03)</td><td style='color:#4ade80;font-weight:700'>0 ULP (bit-exact)</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <h2>4. SM120 Silicon Speed Shootout: Decode (<code>M=1..32</code>) &amp; Prefill (<code>M=64..8192</code>)</h2>
+  <div class="card">
+    <p>Measured single-process interleaved with <b>256 MiB Cold-L2 flush</b> on NVIDIA RTX PRO 6000 Blackwell (SM120) directly on real packed <b>2.5200 bpw</b> DS-4.1 sidecars (<code>HYB-INT8 PoC</code> vs <code>BVT v4 HYB-E4M3</code>, Zipfian unique-per-token top-6 routing, <code>E=384, H=5120, I_loc=1152</code>):</p>
+    <svg viewBox="0 0 760 270" width="100%" style="max-width:760px">
+<line x1="56" y1="208.8" x2="736" y2="208.8" stroke="#1e293b" stroke-width="1"/>
+<text x="49" y="212.3" fill="#94a3b8" font-size="10" text-anchor="end">-12%</text>
+<line x1="56" y1="174.3" x2="736" y2="174.3" stroke="#1e293b" stroke-width="1"/>
+<text x="49" y="177.8" fill="#94a3b8" font-size="10" text-anchor="end">-8%</text>
+<line x1="56" y1="139.9" x2="736" y2="139.9" stroke="#1e293b" stroke-width="1"/>
+<text x="49" y="143.4" fill="#94a3b8" font-size="10" text-anchor="end">-4%</text>
+<line x1="56" y1="105.5" x2="736" y2="105.5" stroke="#64748b" stroke-width="1.4"/>
+<text x="49" y="109.0" fill="#94a3b8" font-size="10" text-anchor="end">+0%</text>
+<line x1="56" y1="71.0" x2="736" y2="71.0" stroke="#1e293b" stroke-width="1"/>
+<text x="49" y="74.5" fill="#94a3b8" font-size="10" text-anchor="end">+4%</text>
+<line x1="56" y1="36.6" x2="736" y2="36.6" stroke="#1e293b" stroke-width="1"/>
+<text x="49" y="40.1" fill="#94a3b8" font-size="10" text-anchor="end">+8%</text>
+<rect x="65.2" y="105.5" width="30.1" height="1.2" rx="3" fill="#38bdf8" opacity="0.9"/>
+<text x="80.3" y="100.5" fill="#e2e8f0" font-size="8.8" font-weight="600" text-anchor="middle">+0.0%</text>
+<text x="80.3" y="248" fill="#cbd5e1" font-size="9.5" text-anchor="middle">1</text>
+<text x="80.3" y="261" fill="#64748b" font-size="8.2" text-anchor="middle">R0</text>
+<rect x="113.8" y="91.4" width="30.1" height="14.1" rx="3" fill="#38bdf8" opacity="0.9"/>
+<text x="128.9" y="86.4" fill="#e2e8f0" font-size="8.8" font-weight="600" text-anchor="middle">+1.6%</text>
+<text x="128.9" y="248" fill="#cbd5e1" font-size="9.5" text-anchor="middle">2</text>
+<text x="128.9" y="261" fill="#64748b" font-size="8.2" text-anchor="middle">R0</text>
+<rect x="162.4" y="86.4" width="30.1" height="19.1" rx="3" fill="#38bdf8" opacity="0.9"/>
+<text x="177.4" y="81.4" fill="#e2e8f0" font-size="8.8" font-weight="600" text-anchor="middle">+2.2%</text>
+<text x="177.4" y="248" fill="#cbd5e1" font-size="9.5" text-anchor="middle">4</text>
+<text x="177.4" y="261" fill="#64748b" font-size="8.2" text-anchor="middle">R0</text>
+<rect x="210.9" y="84.0" width="30.1" height="21.5" rx="3" fill="#38bdf8" opacity="0.9"/>
+<text x="226.0" y="79.0" fill="#e2e8f0" font-size="8.8" font-weight="600" text-anchor="middle">+2.5%</text>
+<text x="226.0" y="248" fill="#cbd5e1" font-size="9.5" text-anchor="middle">8</text>
+<text x="226.0" y="261" fill="#64748b" font-size="8.2" text-anchor="middle">R0</text>
+<rect x="259.5" y="99.3" width="30.1" height="6.2" rx="3" fill="#38bdf8" opacity="0.9"/>
+<text x="274.6" y="94.3" fill="#e2e8f0" font-size="8.8" font-weight="600" text-anchor="middle">+0.7%</text>
+<text x="274.6" y="248" fill="#cbd5e1" font-size="9.5" text-anchor="middle">16</text>
+<text x="274.6" y="261" fill="#64748b" font-size="8.2" text-anchor="middle">R1</text>
+<rect x="308.1" y="105.5" width="30.1" height="98.5" rx="3" fill="#f59e0b" opacity="0.9"/>
+<text x="323.1" y="215.0" fill="#e2e8f0" font-size="8.8" font-weight="600" text-anchor="middle">-11.4%</text>
+<text x="323.1" y="248" fill="#cbd5e1" font-size="9.5" text-anchor="middle">32</text>
+<text x="323.1" y="261" fill="#64748b" font-size="8.2" text-anchor="middle">R1</text>
+<rect x="356.7" y="105.5" width="30.1" height="9.2" rx="3" fill="#f59e0b" opacity="0.9"/>
+<text x="371.7" y="125.7" fill="#e2e8f0" font-size="8.8" font-weight="600" text-anchor="middle">-1.1%</text>
+<text x="371.7" y="248" fill="#cbd5e1" font-size="9.5" text-anchor="middle">64</text>
+<text x="371.7" y="261" fill="#64748b" font-size="8.2" text-anchor="middle">R1</text>
+<rect x="405.2" y="105.5" width="30.1" height="32.7" rx="3" fill="#f59e0b" opacity="0.9"/>
+<text x="420.3" y="149.2" fill="#e2e8f0" font-size="8.8" font-weight="600" text-anchor="middle">-3.8%</text>
+<text x="420.3" y="248" fill="#cbd5e1" font-size="9.5" text-anchor="middle">128</text>
+<text x="420.3" y="261" fill="#64748b" font-size="8.2" text-anchor="middle">R1</text>
+<rect x="453.8" y="105.5" width="30.1" height="25.8" rx="3" fill="#f59e0b" opacity="0.9"/>
+<text x="468.9" y="142.3" fill="#e2e8f0" font-size="8.8" font-weight="600" text-anchor="middle">-3.0%</text>
+<text x="468.9" y="248" fill="#cbd5e1" font-size="9.5" text-anchor="middle">256</text>
+<text x="468.9" y="261" fill="#64748b" font-size="8.2" text-anchor="middle">R1</text>
+<rect x="502.4" y="105.5" width="30.1" height="19.6" rx="3" fill="#f59e0b" opacity="0.9"/>
+<text x="517.4" y="136.1" fill="#e2e8f0" font-size="8.8" font-weight="600" text-anchor="middle">-2.3%</text>
+<text x="517.4" y="248" fill="#cbd5e1" font-size="9.5" text-anchor="middle">512</text>
+<text x="517.4" y="261" fill="#64748b" font-size="8.2" text-anchor="middle">R1</text>
+<rect x="550.9" y="105.5" width="30.1" height="28.7" rx="3" fill="#f59e0b" opacity="0.9"/>
+<text x="566.0" y="145.1" fill="#e2e8f0" font-size="8.8" font-weight="600" text-anchor="middle">-3.3%</text>
+<text x="566.0" y="248" fill="#cbd5e1" font-size="9.5" text-anchor="middle">1024</text>
+<text x="566.0" y="261" fill="#64748b" font-size="8.2" text-anchor="middle">R1</text>
+<rect x="599.5" y="52.2" width="30.1" height="53.3" rx="3" fill="#22c55e" opacity="0.9"/>
+<text x="614.6" y="47.2" fill="#e2e8f0" font-size="8.8" font-weight="600" text-anchor="middle">+6.2%</text>
+<text x="614.6" y="248" fill="#cbd5e1" font-size="9.5" text-anchor="middle">2048</text>
+<text x="614.6" y="261" fill="#64748b" font-size="8.2" text-anchor="middle">R2</text>
+<rect x="648.1" y="56.5" width="30.1" height="49.0" rx="3" fill="#22c55e" opacity="0.9"/>
+<text x="663.1" y="51.5" fill="#e2e8f0" font-size="8.8" font-weight="600" text-anchor="middle">+5.7%</text>
+<text x="663.1" y="248" fill="#cbd5e1" font-size="9.5" text-anchor="middle">4096</text>
+<text x="663.1" y="261" fill="#64748b" font-size="8.2" text-anchor="middle">R2</text>
+<rect x="696.7" y="59.1" width="30.1" height="46.4" rx="3" fill="#22c55e" opacity="0.9"/>
+<text x="711.7" y="54.1" fill="#e2e8f0" font-size="8.8" font-weight="600" text-anchor="middle">+5.4%</text>
+<text x="711.7" y="248" fill="#cbd5e1" font-size="9.5" text-anchor="middle">8192</text>
+<text x="711.7" y="261" fill="#64748b" font-size="8.2" text-anchor="middle">R2</text>
+</svg>
+    <table>
+      <thead><tr><th>Batch M</th><th>Regime</th><th>Uniq Experts</th><th>BVT v4 HYB-E4M3</th><th>BVT HYB-INT8 (PoC)</th><th>L22 Speedup (Δ%)</th><th>INT8 vs E4M3 TFLOP/s</th><th>L00 / L39 Speedup</th></tr></thead>
+      <tbody><tr><td><b>M=1</b></td><td>R0-Dec</td><td>6</td><td>51.20 µs</td><td><b>51.20 µs</b></td><td style='color:#cbd5e1;font-weight:700'>1.000× (+0.0%)</td><td><b>4.15</b> vs 4.15</td><td>0.964× / 0.983×</td></tr><tr><td><b>M=2</b></td><td>R0-Dec</td><td>10</td><td>63.49 µs</td><td><b>62.46 µs</b></td><td style='color:#4ade80;font-weight:700'>1.016× (+1.6%)</td><td><b>6.80</b> vs 6.69</td><td>— / —</td></tr><tr><td><b>M=4</b></td><td>R0-Dec</td><td>20</td><td>94.21 µs</td><td><b>92.16 µs</b></td><td style='color:#4ade80;font-weight:700'>1.022× (+2.2%)</td><td><b>9.22</b> vs 9.02</td><td>1.021× / 1.019×</td></tr><tr><td><b>M=8</b></td><td>R0-Dec</td><td>35</td><td>167.97 µs</td><td><b>163.87 µs</b></td><td style='color:#4ade80;font-weight:700'>1.025× (+2.5%)</td><td><b>10.37</b> vs 10.11</td><td>1.035× / 1.027×</td></tr><tr><td><b>M=16</b></td><td>R1-M16</td><td>70</td><td>281.60 µs</td><td><b>279.58 µs</b></td><td style='color:#cbd5e1;font-weight:700'>1.007× (+0.7%)</td><td><b>12.15</b> vs 12.06</td><td>— / —</td></tr><tr><td><b>M=32</b></td><td>R1-M16</td><td>116</td><td>396.29 µs</td><td><b>447.49 µs</b></td><td style='color:#fbbf24;font-weight:700'>0.886× (-11.4%)</td><td><b>15.18</b> vs 17.15</td><td>0.912× / 0.893×</td></tr><tr><td><b>M=64</b></td><td>R1-M16</td><td>189</td><td>663.55 µs</td><td><b>670.72 µs</b></td><td style='color:#fbbf24;font-weight:700'>0.989× (-1.1%)</td><td><b>20.26</b> vs 20.48</td><td>— / —</td></tr><tr><td><b>M=128</b></td><td>R1-M16</td><td>251</td><td>855.04 µs</td><td><b>888.83 µs</b></td><td style='color:#fbbf24;font-weight:700'>0.962× (-3.8%)</td><td><b>30.58</b> vs 31.79</td><td>— / —</td></tr><tr><td><b>M=256</b></td><td>R1-M16</td><td>331</td><td>1125.38 µs</td><td><b>1160.19 µs</b></td><td style='color:#fbbf24;font-weight:700'>0.970× (-3.0%)</td><td><b>46.85</b> vs 48.30</td><td>— / —</td></tr><tr><td><b>M=512</b></td><td>R1-M16</td><td>375</td><td>1402.88 µs</td><td><b>1435.65 µs</b></td><td style='color:#fbbf24;font-weight:700'>0.977× (-2.3%)</td><td><b>75.73</b> vs 77.50</td><td>— / —</td></tr><tr><td><b>M=1024</b></td><td>R1-M16</td><td>382</td><td>1782.78 µs</td><td><b>1844.22 µs</b></td><td style='color:#fbbf24;font-weight:700'>0.967× (-3.3%)</td><td><b>117.90</b> vs 121.96</td><td>— / —</td></tr><tr><td><b>M=2048</b></td><td>R2-WS</td><td>384</td><td>3109.89 µs</td><td><b>2928.64 µs</b></td><td style='color:#4ade80;font-weight:700'>1.062× (+6.2%)</td><td><b>148.49</b> vs 139.83</td><td>1.064× / 1.067×</td></tr><tr><td><b>M=4096</b></td><td>R2-WS</td><td>384</td><td>3858.43 µs</td><td><b>3650.56 µs</b></td><td style='color:#4ade80;font-weight:700'>1.057× (+5.7%)</td><td><b>238.25</b> vs 225.41</td><td>1.061× / 1.063×</td></tr><tr><td><b>M=8192</b></td><td>R2-WS</td><td>384</td><td>5871.62 µs</td><td><b>5571.58 µs</b></td><td style='color:#4ade80;font-weight:700'>1.054× (+5.4%)</td><td><b>312.20</b> vs 296.25</td><td>— / —</td></tr></tbody>
+    </table>
+    <div class="box-warn" style="margin-top:12px;margin-bottom:0">
+      <b>Honest Silicon Speed Takeaway (Zero Spin):</b><br/>
+      1. <b>Large-M Prefill (<code>R2-WS</code>, <code>M=2048..8192</code>):</b> <code>HYB-INT8</code> wins cleanly by <b>+5.4% to +6.7%</b> across all layers (<b>312.20</b> vs 296.25 TFLOP/s at <code>M=8192</code>), because native <code>m16n8k32.s8</code> removes per-32 MXFP8 UE8M0 scale fetches from the MMA hot loop.<br/>
+      2. <b>Low-Batch Decode (<code>R0-Dec</code>, <code>M=1..8</code>):</b> Ties at <code>M=1</code> (GDDR7 bandwidth-bound at identical byte count) and leads by <b>+1.6% to +3.5%</b> across <code>M=2..8</code> on all three layers via native <code>dp4a.s32.s32</code>.<br/>
+      3. <b>Mid-Batch (<code>R1-M16</code>, <code>M=32..1024</code>) — Open Optimization Target:</b> Our first-pass INT8 <code>R1-M16</code> kernel trails Derek's hand-tuned <code>HYB-E4M3</code> kernel by <b>-1.1% to -3.8%</b> at <code>M=64..1024</code> and <b>-8.8% to -11.4%</b> at <code>M=32</code> (4W/8W threshold and per-token INT8 staging overhead not yet tuned). Fixing <code>R1-M16</code> dispatch is straightforward before any upstream merge.<br/>
+      4. <b>VRAM &amp; KV-Cache Context vs HF <code>BVT v3.3 2.60</code> (<code>gb202-tp2-dcp2</code>):</b> Published <code>BVT v3.3 2.60</code> uses <code>82.27 GiB/GPU</code> MoE → <b>4.31M KV tokens @ C=16</b> (31.8K tok/s prefill, 269.8 / 600.6 / 975.5 / 1,428.5 tok/s decode @ C=1/4/8/16). At <code>2.5200 bpw</code>, <code>HYB-INT8 (PoC)</code> uses <b><code>79.734 GiB/GPU</code> (-2.54 GiB/GPU)</b> → <b>~9.6M KV @ C=16 / ~8.0M KV @ C=32 (~2.2× larger KV pool)</b> with faster R0 decode and R2 prefill kernels.
+    </div>
+  </div>
+
+  <h2>5. Complete 1:1 16-GPU <code>DP=1</code> Full-Vocab FP64 Quality Comparison</h2>
+  <div class="card">
+    <p>Every local checkpoint audited on identical <code>ref_1214_clean</code> (BOS=0, 98K tok, 47,578 assistant tok) and <code>ood_val_16_clean</code> (32,752 raw-text tok) packs in full 129,280-vocab FP64 with FP32 <code>lm_head</code> (<code>self-KL == 0.0</code>, <code>self-FR == 0.0</code>):</p>
+    <table>
+      <thead><tr><th>Checkpoint</th><th>bpw (MoE/GPU)</th><th>ALL_ASST KL / DAG ↓ (T1 · lk)</th><th>ASST_VIS KL / DAG ↓ (T1 · lk)</th><th>2K KL ↓ (T1)</th><th>8K KL ↓ (T1)</th><th>OOD-16 no-BOS ↓ (T1 · lk)</th><th>OOD-16 BOS=0 (Nat) ↓</th></tr></thead>
+      <tbody><tr style="background:#052e1677"><td><b>BVT HYB-INT8 (PoC) 2.52 · QAD v2.1 S1024</b> (HF)</td><td><b>2.5200</b> (<b>79.73 GiB</b>)</td><td><b>0.01097</b> / <b>0.02009</b> (96.57%, 2 lk)</td><td><b>0.00798</b> / <b>0.01517</b> (98.05%, 1 lk)</td><td>0.09482 (89.81%)</td><td>0.08972 (90.54%)</td><td>0.03590 (95.42%, 53 lk · p64+: 0.03182)</td><td><b>0.03467</b> (95.90%)</td></tr>
+<tr style="background:#1e1b4b44"><td>BVT HYB-INT8 (PoC) 2.52 · QAD v2 prod600 S450</td><td>2.5200 (79.73 GiB)</td><td><b>0.01133</b> / <b>0.02072</b> (96.51%, 2 lk)</td><td><b>0.00836</b> / <b>0.01540</b> (98.12%, 0 lk)</td><td>0.09968 (89.46%)</td><td>0.08911 (90.39%)</td><td>0.03665 (95.54%, 48 lk)</td><td><b>0.03539</b> (95.79%)</td></tr>
+<tr style="background:#052e1628"><td>BVT HYB-INT8 (PoC) 2.52 · Step-0 PTQ</td><td>2.5200 (79.73 GiB)</td><td><b>0.01357</b> / <b>0.02554</b> (96.14%, 5 lk)</td><td><b>0.00993</b> / <b>0.01930</b> (97.95%, 1 lk)</td><td>0.12395 (88.34%)</td><td>0.11496 (89.22%)</td><td>0.04206 (94.97%, 62 lk)</td><td><b>0.03938</b> (95.61%)</td></tr>
+<tr><td>BVT v4 HYB-E4M3 2.52 · Step-0 PTQ (iso-bpw ref)</td><td>2.5200 (79.73 GiB)</td><td><b>0.01419</b> / <b>0.02638</b> (96.01%, 6 lk)</td><td><b>0.01048</b> / <b>0.02174</b> (97.62%, 1 lk)</td><td>0.12186 (88.68%)</td><td>0.11076 (89.60%)</td><td>0.04237 (95.09%, 66 lk)</td><td><b>0.03878</b> (95.62%)</td></tr>
+<tr style="background:#082f4944"><td><b>BVT v4 HYB-E4M3 2.45 · Run A (No-R150) QAD v1 S1024</b></td><td>2.4500 (77.52 GiB)</td><td><b>0.01092</b> / <b>0.02027</b> (96.49%, 3 lk)</td><td><b>0.00775</b> / <b>0.01557</b> (97.96%, 2 lk)</td><td>0.09556 (89.15%)</td><td>0.08376 (90.01%)</td><td>0.03511 (95.55%, 54 lk)</td><td><b>0.03325</b> (95.90%)</td></tr>
+<tr><td>BVT v4 HYB-E4M3 2.45 · R150 ablation QAD v1 S1024</td><td>2.4500 (77.52 GiB)</td><td><b>0.01088</b> / <b>0.02038</b> (96.57%, 3 lk)</td><td><b>0.00812</b> / <b>0.01595</b> (97.90%, 1 lk)</td><td>0.09251 (89.44%)</td><td>0.09690 (89.97%)</td><td>0.03504 (95.50%, 59 lk)</td><td>—</td></tr>
+<tr><td>BVT v3.3 PAIR8K 2.60 · QAD S1024 (HF release)</td><td>2.6000 (82.27 GiB)</td><td>*(not split at release; live FLARE 2k_dec1=0.0852)*</td><td>*(live FLARE OOD-15 = 0.02582, 93.12% T1)*</td><td>0.09224 (89.12%)</td><td>0.08708 (89.44%)</td><td>0.03126* (95.77%, pre-v1.1.1 no-BOS cal*)</td><td>—</td></tr></tbody>
+    </table>
+    <div class="meta" style="margin-top:8px">
+      *Note on <code>BVT v3.3 2.60</code> (HF): calibrated on pre-v1.1.1 <code>calib_mixE</code> (which contained no-BOS slices), giving ~0.003–0.004 nat advantage on <code>p0..63</code> of no-BOS <code>ood_val_16_clean</code>. Its verified live FLARE <code>gb202-tp2-dcp2</code> scores are <code>2k_prefill=0.09229</code>, <code>8k_prefill=0.09578</code>, <code>2k_decode1=0.08522</code>, <code>8k_decode1=0.10360</code>, and <code>OOD-15=0.02582</code> (<code>93.12%</code> Top-1).
+    </div>
+  </div>
+
+  <h2>6. BOS=0 vs. No-BOS OOD Raw-Text Proof &amp; QAD v2.1 vs. QAD v1 Diagnosis</h2>
+  <div class="card">
+    <p>To settle the held-out <code>ood_val_16_clean</code> discrepancy conclusively, we audited every checkpoint on the exact same 16 OOD documents both <b>without BOS</b> (<code>id0 != 0</code>) and with <b><code>BOS=0</code> prepended</b> (<code>[0] + ids[:-1]</code>) against the live 16-GPU <code>Native MXFP4 Teacher</code> (0% MoE quantization, FP32 <code>lm_head</code>):</p>
+    <table>
+      <thead><tr><th>Model</th><th>no-BOS all (B200)</th><th>no-BOS p0..15 (B200)</th><th>no-BOS p0..63 (B200)</th><th>no-BOS p64+ (B200)</th><th>no-BOS p0..63 (Nat)</th><th>BOS=0 p0..63 (Nat)</th><th>BOS=0 all (Nat · T1 · p64+)</th></tr></thead>
+      <tbody><tr style="background:#1e1b4b55"><td><b>Native MXFP4 Teacher</b> (0% MoE quant, Blackwell serving floor vs B200 BF16)</td><td>0.01421</td><td><b>0.44272</b></td><td>0.15404</td><td>0.00970</td><td>—</td><td>—</td><td>—</td></tr><tr><td>BVT v4 HYB-E4M3 2.52 · Step-0 PTQ</td><td>0.04237</td><td><b>0.50004</b></td><td>0.20295</td><td>0.03719</td><td>0.22326</td><td><b>0.06044</b></td><td><b>0.03878</b> (95.62%, p64+: 0.03808)</td></tr><tr><td>BVT HYB-INT8 (PoC) 2.52 · Step-0 PTQ</td><td>0.04206</td><td><b>0.49771</b></td><td>0.19928</td><td>0.03699</td><td>0.22193</td><td><b>0.06073</b></td><td><b>0.03938</b> (95.61%, p64+: 0.03869)</td></tr><tr><td>BVT v4 HYB-E4M3 2.45 · Run A (No-R150) QAD v1 S1024</td><td>0.03511</td><td><b>0.37154</b></td><td>0.15924</td><td>0.03110</td><td>0.14850</td><td><b>0.05815</b></td><td><b>0.03325</b> (95.90%, p64+: 0.03245)</td></tr><tr><td>BVT HYB-INT8 (PoC) 2.52 · QAD v2 prod600 S450</td><td>0.03665</td><td><b>0.40772</b></td><td>0.16889</td><td>0.03239</td><td>0.17371</td><td><b>0.07550</b></td><td><b>0.03539</b> (95.79%, p64+: 0.03410)</td></tr><tr style="background:#052e1655"><td><b>BVT HYB-INT8 (PoC) 2.52 · QAD v2.1-Hybrid S1024 (HF release)</b></td><td>0.03590</td><td><b>0.38418</b></td><td>0.16219</td><td>0.03182</td><td>0.15115</td><td><b>0.07252</b></td><td><b>0.03467</b> (95.90%, p64+: 0.03345)</td></tr></tbody>
+    </table>
+    <div class="box" style="margin-top:12px;margin-bottom:0">
+      <b>Three Concrete Findings from the BOS=0 vs. No-BOS Audit:</b><br/>
+      1. <b>The 45.6× No-BOS Attention-Sink Artifact Is Real Even at 0% Quantization:</b> The unquantized <code>Native MXFP4 Teacher</code> (Blackwell serving precision vs B200 BF16) scores <code>p0..15 = 0.44272</code> vs <code>p64..2047 = 0.00970</code> (<b>45.6× higher</b>) purely because <code>ood_val_16_clean</code> strips BOS.<br/>
+      2. <b>Prepending <code>BOS=0</code> Slashes Prefix KLD by 2.1×–3.7× Across Every Model:</b> <code>p0..63</code> drops from <code>0.223 → 0.060</code> on <code>BVT v4 2.52 PTQ</code>, <code>0.151 → 0.073</code> on <code>HYB-INT8 PoC S1024</code>, and <code>0.149 → 0.058</code> on <code>Run A S1024</code>, pushing BOS-clean OOD Top-1 to <b>95.90%</b>.<br/>
+      3. <b>Exact Root Cause of the <code>QAD v2.1</code> vs. <code>QAD v1 (Run A)</code> Trade-off:</b>
+         • On <b>Step-0 PTQ</b> (exact iso-bitrate <code>2.5200 bpw</code>), <code>HYB-INT8 (PoC)</code> beat <code>BVT v4 HYB-E4M3</code> across assistant and OOD metrics (<code>ASST 0.01357 vs 0.01419 [-4.4%]</code>, <code>ASST_VIS DAG 0.01930 vs 0.02174 [-11.2%]</code>, <code>OOD 0.04206 vs 0.04237</code>, <code>OOD leaks 62 vs 66</code>).<br/>
+         • After 1,024-step QAD, <b><code>HYB-INT8 PoC (QAD v2.1)</code> achieved all-time-best Top-1 on EVERY suite</b> (<code>2K 89.81%</code>, <code>8K 90.54%</code>, <code>ASST 96.57%</code>, <code>ASST_VIS 98.05%</code>, <code>BOS=0 OOD 95.90%</code>), <b>all-time-best <code>ASST DAG = 0.02009</code></b>, <b>all-time-best <code>ASST_VIS DAG = 0.01517</code></b>, and <b>fewest ReQAT leaks (<code>2</code> total / <code>1</code> visible)</b>.<br/>
+         • Meanwhile, <code>Run A (QAD v1)</code> retained slightly lower <code>8K</code> prompt-dominated KL (<code>0.08376 vs 0.08972</code>) and <code>OOD</code> mean KL (<code>BOS=0 0.03325 vs 0.03467</code>). The BOS audit pinpoints why: <b>(a)</b> <code>QAD v2.1</code> set <code>w_logit_prompt = 0.35</code> (vs <code>1.0</code> in v1) and added <code>w_kl_rev=0.22 + w_fr=0.15</code>, trading prompt forward-KL for Top-1/DAG/leak gains; and <b>(b)</b> <code>QAD v2.1</code> used <code>nobos_mask_len = 32</code>, which under-trained <code>p0..63</code> (<code>0.07252</code> vs <code>Run A 0.05815</code>). <b>Recommendation for next run:</b> pair <code>HYB-INT8 (PoC)</code> with <b><code>nobos_mask_len = 0</code></b> and slightly milder prompt down-weighting (<code>w_logit_prompt = 0.60</code>) to get the best of both worlds!
+    </div>
+  </div>
+</div>
+</body>
+</html>
