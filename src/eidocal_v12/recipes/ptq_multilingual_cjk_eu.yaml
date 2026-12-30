@@ -1,0 +1,98 @@
+# EidoCal-PTQ v1.2.0 — Multilingual CJK + European MoE PTQ Recipe
+# Recommended for bilingual/multilingual MoE deployments (Qwen, GLM, DeepSeek in CJK/EU).
+# Top-level `languages:` sums to 90%, auto-distributing the remaining 10% across the other 9 languages.
+
+schema: eidocal.mix.v2
+name: ptq_multilingual_cjk_eu
+tokens: 4M
+budget_basis: non_pad_tokens
+seq_len: 8192
+pack_raw_text: true
+pack_group_by: [domain, language, programming_language]
+drop_last_partial_block: false
+seed: 20261230
+on_shortfall: cap_and_redistribute
+allow_single_row_above_budget: true
+cell_overshoot_tolerance: 1.25
+trace_effort:
+  chat: none
+  multiturn: high
+language_scope: per_domain
+languages:
+  english: 40
+  chinese: 15
+  japanese: 10
+  korean: 10
+  german: 5
+  french: 5
+  spanish: 5
+
+domains:
+  code:
+    pct: 20
+    format:
+      raw_text:
+        pct: 55
+        programming_languages:
+          python: 14
+          rust: 14
+          java: 14
+          cpp: 14
+          go: 13
+          typescript: 13
+      chat:
+        pct: 20
+        programming_languages:
+          python: 18
+          rust: 17
+          java: 17
+          cpp: 16
+          go: 16
+          typescript: 16
+      multiturn:
+        pct: 25
+        programming_languages:
+          python: 18
+          rust: 17
+          java: 17
+          cpp: 16
+          go: 16
+          typescript: 16
+  general_prose:
+    pct: 18
+    format:
+      raw_text: 100
+  grounded_chat:
+    pct: 16
+    format:
+      chat: 55
+      multiturn: 45
+  math:
+    pct: 12
+    format:
+      raw_text: 35
+      chat:
+        pct: 65
+        effort:
+          none: 30
+          high: 70
+  structured_tools:
+    pct: 10
+    format:
+      raw_text: 25
+      chat: 20
+      multiturn: 55
+  science:
+    pct: 10
+    format:
+      raw_text: 60
+      chat: 40
+  legal:
+    pct: 8
+    format:
+      raw_text: 100
+  tech_docs:
+    pct: 6
+    format:
+      raw_text: 75
+      chat: 25

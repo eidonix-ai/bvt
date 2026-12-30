@@ -13,16 +13,20 @@ repository hashes, and 128-permutation MinHash signatures. Covers:
 """
 from __future__ import annotations
 
+import array
 import hashlib
 import json
+import multiprocessing as mp
+import os
 import re
 import struct
+import sys
 import unicodedata
 import urllib.parse
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 try:
     import numpy as _np  # type: ignore
@@ -224,20 +228,31 @@ def normalize_spaced_words(text: str) -> List[str]:
     return out
 
 
-def spaced_8gram_hashes(text: str) -> Set[int]:
-    words = normalize_spaced_words(text)
-    if len(words) < 8:
+def _spaced_ngram_hashes_from_words(words: Sequence[str], n: int, *, min_alpha: int, min_unique: int, stride: int = 1) -> Set[int]:
+    if len(words) < n:
         return set()
     out: Set[int] = set()
-    for i in range(len(words) - 7):
-        w = words[i : i + 8]
-        # Skip trivial all-numeric / low-entropy windows (e.g. "1 2 3 4 5 6 7 8")
-        if sum(1 for tok in w if any(ch.isalpha() for ch in tok)) < 3:
+    for i in range(0, len(words) - n + 1, stride):
+        w = words[i : i + n]
+        if sum(1 for tok in w if any(ch.isalpha() for ch in tok)) < min_alpha:
             continue
-        if len(set(w)) < 3:
+        if len(set(w)) < min_unique:
             continue
         out.add(_u64(" ".join(w).encode("utf-8")))
     return out
+
+
+def spaced_8gram_hashes(text: str) -> Set[int]:
+    return _spaced_ngram_hashes_from_words(normalize_spaced_words(text), 8, min_alpha=3, min_unique=3, stride=1)
+
+
+def spaced_13gram_hashes(text: str, *, stride: int = 1) -> Set[int]:
+    """13-gram word hashes for long document-to-document cross-split decontamination.
+
+    Indexing eval documents with `stride=4` while probing candidates with `stride=1` mathematically
+    guarantees 100% recall on any >=16-word copied span at 4x lower memory/disk footprint.
+    """
+    return _spaced_ngram_hashes_from_words(normalize_spaced_words(text), 13, min_alpha=4, min_unique=4, stride=stride)
 
 
 def cjk_16char_hashes(text: str) -> Set[int]:
@@ -420,8 +435,9 @@ def extract_github_repos(text: str) -> Set[str]:
 class DecontamIndex:
     """Hash-only multi-channel decontamination index (serializable to `decontam_index.bin`)."""
 
-    version: str = "eidocal.decontam.v1.2.2"
+    version: str = "eidocal.decontam.v1.2.3"
     spaced_8grams: Set[int] = field(default_factory=set)
+    eval_13grams: Set[int] = field(default_factory=set)
     cjk_16chars: Set[int] = field(default_factory=set)
     code_12grams: Set[int] = field(default_factory=set)
     blocked_repo_hashes: Set[int] = field(default_factory=set)
@@ -458,14 +474,27 @@ class DecontamIndex:
         is_code: bool = False,
         source_url: Optional[str] = None,
         precomputed_sig: Optional[Tuple[int, ...]] = None,
+        prompt_text: Optional[str] = None,
     ) -> None:
-        """Register an eval split row so `stream_upstream` & `pool/` can never leak held-out eval."""
+        """Register an eval split row so `stream_upstream` & `pool/` can never leak held-out eval.
+
+        Uses strict 8-gram matching on short user prompts (`prompt_text`, e.g. math/code problem
+        statements) and 13-gram document matching (`eval_13grams`) + CJK 16-char + AST 12-gram +
+        20x6 MinHash LSH + SHA/lineage/domain on full eval documents, preventing 40K-char OOD
+        reasoning monologues from false-positiving on generic 8-word CoT transitions.
+        """
         self.eval_lineage_hashes.add(_u64(lineage_group.strip().lower().encode("utf-8")))
         self.eval_content_hashes.add(_u64(content_sha256.strip().lower().encode("utf-8")))
         dom = extract_registered_domain(source_url)
         if dom and dom not in _SHARED_HOST_DOMAINS:
             self.eval_domain_hashes.add(_u64(dom.encode("utf-8")))
-        self.add_benchmark_text(text, is_code=is_code)
+        if prompt_text:
+            self.spaced_8grams.update(spaced_8gram_hashes(prompt_text) - self.boilerplate_8grams)
+        # Stride-4 eval 13-grams guarantee 100% recall on any >=16-word overlap at 4x smaller index!
+        self.eval_13grams.update(spaced_13gram_hashes(text, stride=4))
+        self.cjk_16chars.update(cjk_16char_hashes(text))
+        if is_code:
+            self.code_12grams.update(code_ast_12gram_hashes(text))
         sig = precomputed_sig if precomputed_sig is not None else compute_minhash_sig(text)
         idx = len(self.eval_minhash_sigs)
         self.eval_minhash_sigs.append(sig)
@@ -501,9 +530,14 @@ class DecontamIndex:
             if _u64(normalize_repo_slug(lineage_group).encode("utf-8")) in self.blocked_repo_hashes:
                 return f"blocked_eval_repo:{normalize_repo_slug(lineage_group)}"
 
-        s8 = spaced_8gram_hashes(text) - self.boilerplate_8grams
+        words = normalize_spaced_words(text)
+        s8 = _spaced_ngram_hashes_from_words(words, 8, min_alpha=3, min_unique=3, stride=1) - self.boilerplate_8grams
         if s8 & self.spaced_8grams:
             return "spaced_8gram_hit"
+        if self.eval_13grams:
+            s13 = _spaced_ngram_hashes_from_words(words, 13, min_alpha=4, min_unique=4, stride=1)
+            if s13 & self.eval_13grams:
+                return "eval_13gram_hit"
         c16 = cjk_16char_hashes(text)
         if c16 & self.cjk_16chars:
             return "cjk_16char_hit"
@@ -523,22 +557,79 @@ class DecontamIndex:
                         return "eval_minhash_lsh_hit"
         return None
 
+    def check_candidates_parallel(
+        self,
+        items: Sequence[Tuple[str, bool, Optional[str], Optional[str], Optional[str], Optional[Tuple[int, ...]]]],
+        *,
+        minhash_threshold: float = 0.70,
+        workers: int = 16,
+    ) -> List[Optional[str]]:
+        """Batch-check candidates in deterministic order across CPU cores via copy-on-write fork (POSIX)."""
+        if not items:
+            return []
+        eff_w = max(1, min(int(workers), os.cpu_count() or 1, len(items)))
+        use_fork = (eff_w > 1 and len(items) >= 256 and sys.platform.startswith("linux"))
+        if not use_fork:
+            return [
+                self.check_candidate(
+                    text=t, is_code=ic, repo_or_url=ru, lineage_group=lg,
+                    content_sha256=sha, minhash_threshold=minhash_threshold, precomputed_sig=sig,
+                )
+                for (t, ic, ru, lg, sha, sig) in items
+            ]
+        global _FORK_DECONTAM_INDEX, _FORK_DECONTAM_THRESH
+        _FORK_DECONTAM_INDEX = self
+        _FORK_DECONTAM_THRESH = float(minhash_threshold)
+        chunk_sz = max(64, (len(items) + eff_w * 4 - 1) // (eff_w * 4))
+        chunks = [items[i : i + chunk_sz] for i in range(0, len(items), chunk_sz)]
+        ctx = mp.get_context("fork")
+        out: List[Optional[str]] = []
+        try:
+            with ctx.Pool(processes=eff_w) as pool:
+                for res in pool.map(_fork_check_chunk, chunks):
+                    out.extend(res)
+        finally:
+            _FORK_DECONTAM_INDEX = None
+        return out
+
     def save(self, path: Path) -> str:
-        """Serialize strictly as compressed hash-only binary (`decontam_index.bin`) and return SHA-256."""
-        payload = {
+        """Serialize strictly as compact binary hash-only `decontam_index.bin` and return SHA-256."""
+        def _pack_u64(vals: Iterable[int]) -> bytes:
+            arr = array.array("Q", sorted(vals))
+            if sys.byteorder != "little":
+                arr.byteswap()
+            return arr.tobytes()
+
+        set_fields = [
+            ("spaced_8grams", self.spaced_8grams),
+            ("eval_13grams", self.eval_13grams),
+            ("cjk_16chars", self.cjk_16chars),
+            ("code_12grams", self.code_12grams),
+            ("blocked_repo_hashes", self.blocked_repo_hashes),
+            ("eval_lineage_hashes", self.eval_lineage_hashes),
+            ("eval_content_hashes", self.eval_content_hashes),
+            ("eval_domain_hashes", self.eval_domain_hashes),
+            ("boilerplate_8grams", self.boilerplate_8grams),
+        ]
+        # Pack binary header + raw uint64 arrays + compact LSH metadata
+        meta = {
             "version": self.version,
-            "spaced_8grams": sorted(self.spaced_8grams),
-            "cjk_16chars": sorted(self.cjk_16chars),
-            "code_12grams": sorted(self.code_12grams),
-            "blocked_repo_hashes": sorted(self.blocked_repo_hashes),
-            "eval_lineage_hashes": sorted(self.eval_lineage_hashes),
-            "eval_content_hashes": sorted(self.eval_content_hashes),
-            "eval_domain_hashes": sorted(self.eval_domain_hashes),
-            "boilerplate_8grams": sorted(self.boilerplate_8grams),
-            "eval_minhash_sigs": [list(s) for s in self.eval_minhash_sigs],
+            "counts": {k: len(v) for k, v in set_fields},
+            "n_sigs": len(self.eval_minhash_sigs),
+            "sig_len": _MINHASH_PERMS,
             "eval_minhash_bands": {str(k): v for k, v in self.eval_minhash_bands.items()},
         }
-        raw = zlib.compress(json.dumps(payload, separators=(",", ":")).encode("utf-8"), level=6)
+        meta_bytes = json.dumps(meta, separators=(",", ":")).encode("utf-8")
+        parts: List[bytes] = [b"ECDC2", struct.pack("<I", len(meta_bytes)), meta_bytes]
+        for _k, s in set_fields:
+            parts.append(_pack_u64(s))
+        flat_sigs = array.array("Q")
+        for sig in self.eval_minhash_sigs:
+            flat_sigs.extend(sig)
+        if sys.byteorder != "little":
+            flat_sigs.byteswap()
+        parts.append(flat_sigs.tobytes())
+        raw = zlib.compress(b"".join(parts), level=4)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(raw)
         return hashlib.sha256(raw).hexdigest()
@@ -546,12 +637,63 @@ class DecontamIndex:
     @classmethod
     def load(cls, path: Path) -> "DecontamIndex":
         raw = zlib.decompress(path.read_bytes())
+        if raw.startswith(b"ECDC2"):
+            meta_len = struct.unpack_from("<I", raw, 5)[0]
+            pos = 9
+            meta = json.loads(raw[pos : pos + meta_len].decode("utf-8"))
+            pos += meta_len
+
+            def _unpack_u64(n: int) -> Set[int]:
+                nonlocal pos
+                nbytes = n * 8
+                arr = array.array("Q")
+                arr.frombytes(raw[pos : pos + nbytes])
+                if sys.byteorder != "little":
+                    arr.byteswap()
+                pos += nbytes
+                return set(arr)
+
+            counts = meta["counts"]
+            spaced_8grams = _unpack_u64(counts["spaced_8grams"])
+            eval_13grams = _unpack_u64(counts["eval_13grams"])
+            cjk_16chars = _unpack_u64(counts["cjk_16chars"])
+            code_12grams = _unpack_u64(counts["code_12grams"])
+            blocked_repo_hashes = _unpack_u64(counts["blocked_repo_hashes"])
+            eval_lineage_hashes = _unpack_u64(counts["eval_lineage_hashes"])
+            eval_content_hashes = _unpack_u64(counts["eval_content_hashes"])
+            eval_domain_hashes = _unpack_u64(counts["eval_domain_hashes"])
+            boilerplate_8grams = _unpack_u64(counts["boilerplate_8grams"])
+
+            n_sigs = int(meta["n_sigs"])
+            sig_len = int(meta["sig_len"])
+            flat_arr = array.array("Q")
+            flat_arr.frombytes(raw[pos : pos + n_sigs * sig_len * 8])
+            if sys.byteorder != "little":
+                flat_arr.byteswap()
+            sigs = [tuple(flat_arr[i * sig_len : (i + 1) * sig_len]) for i in range(n_sigs)]
+            bands = {int(k): list(v) for k, v in meta.get("eval_minhash_bands", {}).items()}
+            return cls(
+                version=meta["version"],
+                spaced_8grams=spaced_8grams,
+                eval_13grams=eval_13grams,
+                cjk_16chars=cjk_16chars,
+                code_12grams=code_12grams,
+                blocked_repo_hashes=blocked_repo_hashes,
+                eval_lineage_hashes=eval_lineage_hashes,
+                eval_content_hashes=eval_content_hashes,
+                eval_domain_hashes=eval_domain_hashes,
+                boilerplate_8grams=boilerplate_8grams,
+                eval_minhash_sigs=sigs,
+                eval_minhash_bands=bands,
+            )
+
         d = json.loads(raw.decode("utf-8"))
         sigs = [tuple(s) for s in d.get("eval_minhash_sigs", [])]
         bands = {int(k): list(v) for k, v in d.get("eval_minhash_bands", {}).items()}
         return cls(
             version=d["version"],
             spaced_8grams=set(d["spaced_8grams"]),
+            eval_13grams=set(d.get("eval_13grams", [])),
             cjk_16chars=set(d["cjk_16chars"]),
             code_12grams=set(d["code_12grams"]),
             blocked_repo_hashes=set(d["blocked_repo_hashes"]),
@@ -562,3 +704,22 @@ class DecontamIndex:
             eval_minhash_sigs=sigs,
             eval_minhash_bands=bands,
         )
+
+
+_FORK_DECONTAM_INDEX: Optional[DecontamIndex] = None
+_FORK_DECONTAM_THRESH: float = 0.70
+
+
+def _fork_check_chunk(
+    chunk: Sequence[Tuple[str, bool, Optional[str], Optional[str], Optional[str], Optional[Tuple[int, ...]]]],
+) -> List[Optional[str]]:
+    idx = _FORK_DECONTAM_INDEX
+    assert idx is not None
+    thresh = _FORK_DECONTAM_THRESH
+    return [
+        idx.check_candidate(
+            text=t, is_code=ic, repo_or_url=ru, lineage_group=lg,
+            content_sha256=sha, minhash_threshold=thresh, precomputed_sig=sig,
+        )
+        for (t, ic, ru, lg, sha, sig) in chunk
+    ]

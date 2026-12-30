@@ -681,6 +681,118 @@ def test_prefix160_harness_safe_and_parallel_sigs() -> None:
     assert acc_raw.dropped["prefix160_cap"] == 4
 
 
+def test_nan_lineage_guard_eval_13gram_and_stage_cache() -> None:
+    import math
+    from eidocal_v12.ingest_hf_pantry import (
+        PantryAccumulator,
+        _clean_id,
+        _run_cached_stage,
+        _split_assign_by_lineage,
+    )
+
+    # NaN / None / string-"nan" IDs must fall back cleanly and never collide as "openr1math:nan"
+    assert _clean_id(float("nan"), 42) == "42"
+    assert _clean_id("nan", 42) == "42"
+    assert _clean_id("None", "fallback") == "fallback"
+    assert _clean_id(None, 7) == "7"
+    assert _clean_id("abc-123", 0) == "abc-123"
+
+    # Deterministic lineage-hashed split assignment guarantees identical lineage -> identical split
+    sp1 = _split_assign_by_lineage("openr1math:uuid-999")
+    assert sp1 in ("eval_dev_384", "eval_confirm_1152", "eval_diagnostics")
+    assert _split_assign_by_lineage("OPENR1MATH:UUID-999") == sp1
+
+    # DecontamIndex: eval OOD assistant <think> generic 8-word CoT phrase must NOT false-positive on distinct pool math,
+    # while identical user problem statement (8-gram) AND copied 13-word passage MUST still be blocked!
+    idx = DecontamIndex()
+    eval_math = _make_sample_row(
+        split="eval_confirm_1152",
+        source_tier="ood_only",
+        domain="math",
+        fmt="chat",
+        lang="english",
+        plang=None,
+        est_tokens=200,
+        messages=[
+            {"role": "user", "content": "Find all prime numbers p such that p squared plus eleven has exactly six divisors."},
+            {
+                "role": "assistant",
+                "content": (
+                    "Okay let us see I need to find the answer carefully. Let us break it down step by step. "
+                    "Specifically, we evaluate modular residues modulo twelve to prove that only p equals three works "
+                    "for every candidate integer larger than three in this unique olympiad proof."
+                ),
+            },
+        ],
+        source_dataset="open-r1/OpenR1-Math-220k",
+        lineage_group="openr1math:1",
+    )
+    eval_acc = PantryAccumulator(idx, is_eval=True)
+    assert eval_acc.try_add(eval_math)
+    eval_acc.register_all_into_decontam()
+
+    # 1) Distinct pool math problem sharing generic 8-word CoT transition ("Okay let us see I need to find") -> CLEAN!
+    distinct_pool = _make_sample_row(
+        domain="math",
+        fmt="chat",
+        lang="english",
+        plang=None,
+        est_tokens=200,
+        messages=[
+            {"role": "user", "content": "Compute the determinant of a four by four Vandermonde matrix with entries two, three, five, seven."},
+            {"role": "assistant", "content": "Okay let us see I need to find the pairwise differences between two, three, five, and seven and multiply them."},
+        ],
+        source_dataset="nvidia/OpenMathReasoning",
+        lineage_group="omr:1",
+    )
+    assert idx.check_candidate(text=canonical_decontam_text(distinct_pool), lineage_group="omr:1") is None
+
+    # 2) Same math problem statement in user turn -> BLOCKED by strict prompt 8-gram!
+    same_prob = _make_sample_row(
+        domain="math",
+        fmt="chat",
+        lang="english",
+        plang=None,
+        est_tokens=200,
+        messages=[
+            {"role": "user", "content": "Find all prime numbers p such that p squared plus eleven has exactly six divisors."},
+            {"role": "assistant", "content": "By testing small primes, p=3 gives 20 which has 6 divisors."},
+        ],
+        source_dataset="nvidia/OpenMathReasoning",
+        lineage_group="omr:2",
+    )
+    assert idx.check_candidate(text=canonical_decontam_text(same_prob), lineage_group="omr:2") == "spaced_8gram_hit"
+
+    # 3) Copied 13-word passage from eval solution -> BLOCKED by eval_13gram_hit!
+    copied_sol = _make_sample_row(
+        domain="math",
+        fmt="chat",
+        lang="english",
+        plang=None,
+        est_tokens=200,
+        messages=[
+            {"role": "user", "content": "Explain modular arithmetic residues for primes above three."},
+            {
+                "role": "assistant",
+                "content": "Specifically, we evaluate modular residues modulo twelve to prove that only p equals three works for every candidate.",
+            },
+        ],
+        source_dataset="nvidia/OpenMathReasoning",
+        lineage_group="omr:3",
+    )
+    assert idx.check_candidate(text=canonical_decontam_text(copied_sol), lineage_group="omr:3") == "eval_13gram_hit"
+
+    # Atomic stage cache resumes instantly on second call without re-invoking fetcher
+    with tempfile.TemporaryDirectory() as td:
+        calls = {"n": 0}
+        def _fetch() -> List[Dict[str, Any]]:
+            calls["n"] += 1
+            return [{"row_id": "r1", "val": 123}]
+        r1 = _run_cached_stage(Path(td), "stage_test", _fetch)
+        r2 = _run_cached_stage(Path(td), "stage_test", _fetch)
+        assert calls["n"] == 1 and r1 == r2 == [{"row_id": "r1", "val": 123}]
+
+
 if __name__ == "__main__":
     for fn in [
         test_default_recipe_exact_arithmetic,
@@ -695,6 +807,7 @@ if __name__ == "__main__":
         test_thinking_adapter_and_clean_start_stop_tokens,
         test_clean_room_qa_hardening_regressions,
         test_prefix160_harness_safe_and_parallel_sigs,
+        test_nan_lineage_guard_eval_13gram_and_stage_cache,
     ]:
         fn()
         print(f"PASS: {fn.__name__}")

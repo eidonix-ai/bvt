@@ -28,6 +28,7 @@ import collections
 import hashlib
 import json
 import math
+import multiprocessing as mp
 import os
 import random
 import re
@@ -114,7 +115,118 @@ def _load_all_rows(pantry_dir: Path) -> Tuple[List[Dict[str, Any]], List[Dict[st
     return pool_rows, eval_rows
 
 
-def audit_pantry(pantry_dir: Path, *, sample_seed: int = 20261230) -> Dict[str, Any]:
+def _scan_row_chunk(
+    args: Tuple[List[Dict[str, Any]], set[str], set[str]],
+) -> Dict[str, Any]:
+    rows, eval_shas, eval_norm_shas = args
+    flags: collections.Counter[str] = collections.Counter()
+    flag_examples: Dict[str, List[str]] = collections.defaultdict(list)
+    script_totals: collections.Counter[str] = collections.Counter()
+    script_fails: collections.Counter[str] = collections.Counter()
+    norm_shas: collections.Counter[str] = collections.Counter()
+    prefix160_counts: collections.Counter[str] = collections.Counter()
+    prefix160_src: Dict[str, str] = {}
+
+    def record_flag(name: str, detail: str) -> None:
+        flags[name] += 1
+        if len(flag_examples[name]) < 8:
+            flag_examples[name].append(detail)
+
+    for r in rows:
+        rid = str(r.get("row_id") or "")
+        src = str(r.get("source_dataset") or "")
+        dom = str(r.get("domain") or "")
+        fmt = str(r.get("format") or "")
+        plang = r.get("programming_language")
+        lang = r.get("language")
+        sha = str(r.get("sha256") or "")
+
+        txt = _payload_text(r)
+        ntxt = _norm_text(txt)
+        nsha = hashlib.sha256(ntxt.encode("utf-8")).hexdigest()
+        norm_shas[nsha] += 1
+
+        if sha in eval_shas:
+            record_flag("cross_split_exact_sha_leak", f"{rid} ({src})")
+        if nsha in eval_norm_shas:
+            record_flag("cross_split_norm_text_leak", f"{rid} ({src})")
+
+        if len(ntxt) >= 80:
+            pref = ntxt[:160]
+            prefix160_counts[pref] += 1
+            prefix160_src.setdefault(pref, src)
+
+        if lang in _SCRIPT_RE and dom != "code" and len(txt) >= 80:
+            script_totals[str(lang)] += 1
+            non_ws = [ch for ch in txt if not ch.isspace()]
+            hits = len(_SCRIPT_RE[str(lang)].findall(txt))
+            ratio = hits / max(len(non_ws), 1)
+            if ratio < 0.15:
+                script_fails[str(lang)] += 1
+                record_flag(f"script_mismatch_{lang}", f"{rid} ({src}) ratio={ratio:.2f} sample={ntxt[:90]!r}")
+
+        if dom == "code" and fmt == "raw_text":
+            url = str(r.get("source_url") or "")
+            if url and _LOCKFILE_URL_RE.search(url):
+                record_flag("code_lockfile", f"{rid} ({url})")
+            lines = txt.splitlines()
+            if lines:
+                max_ll = max(len(ln) for ln in lines)
+                mean_ll = len(txt) / max(len(lines), 1)
+                if max_ll > 2500 or (len(lines) <= 3 and len(txt) > 1500) or mean_ll > 400:
+                    record_flag("code_minified_or_blob", f"{rid} ({plang}, {src}) lines={len(lines)} max_ll={max_ll}")
+            if _BASE64_BLOB_RE.search(txt):
+                record_flag("code_base64_blob", f"{rid} ({plang}, {src})")
+
+        if fmt == "raw_text":
+            lines = [ln.strip() for ln in txt.splitlines() if len(ln.strip()) >= 20]
+            if len(lines) >= 12:
+                uniq_ratio = len(set(lines)) / len(lines)
+                if uniq_ratio < 0.45:
+                    record_flag("raw_text_repetitive_lines", f"{rid} ({dom}, {src}) uniq={uniq_ratio:.2f} ({len(lines)} lines)")
+
+        if fmt != "raw_text":
+            msgs = parse_messages_field(r.get("messages")) or []
+            asst_msgs = [m for m in msgs if isinstance(m, dict) and m.get("role") == "assistant"]
+            if not asst_msgs:
+                record_flag("chat_missing_assistant", f"{rid} ({src})")
+            else:
+                last_a = asst_msgs[-1]
+                last_c = str(last_a.get("content") or "").strip()
+                if not last_c and not last_a.get("tool_calls"):
+                    record_flag("chat_empty_final_assistant", f"{rid} ({src})")
+            for m in asst_msgs:
+                mc = str(m.get("content") or "")
+                n_open = mc.count("<think>")
+                n_close = mc.count("</think>")
+                if n_open != n_close:
+                    record_flag("unbalanced_think_tags", f"{rid} ({src}) open={n_open} close={n_close}")
+                    break
+
+        if _COPYLEFT_HEADER_RE.search(txt):
+            record_flag("copyleft_header_hit", f"{rid} ({src})")
+        if _LEAKED_CONTROL_RE.search(txt):
+            record_flag("leaked_control_token", f"{rid} ({src})")
+        for pname, pat in _PII_PATTERNS:
+            if pat.search(txt):
+                record_flag(f"pii_{pname}", f"{rid} ({src})")
+        for em in _EMAIL_RE.finditer(txt):
+            if em.group(1).lower() not in _SAFE_EMAIL_DOMAINS:
+                record_flag("personal_email_present", f"{rid} ({src}) @{em.group(1)}")
+                break
+
+    return {
+        "flags": flags,
+        "flag_examples": dict(flag_examples),
+        "script_totals": script_totals,
+        "script_fails": script_fails,
+        "norm_shas": norm_shas,
+        "prefix160_counts": prefix160_counts,
+        "prefix160_src": prefix160_src,
+    }
+
+
+def audit_pantry(pantry_dir: Path, *, sample_seed: int = 20261230, workers: int = 16) -> Dict[str, Any]:
     pool_rows, eval_rows = _load_all_rows(pantry_dir)
 
     src_rows: collections.Counter[str] = collections.Counter()
@@ -193,84 +305,29 @@ def audit_pantry(pantry_dir: Path, *, sample_seed: int = 20261230) -> Dict[str, 
             domain_counts[rdom] += 1
 
         pool_shas[sha] += 1
-        txt = _payload_text(r)
-        ntxt = _norm_text(txt)
-        nsha = hashlib.sha256(ntxt.encode("utf-8")).hexdigest()
-        pool_norm_shas[nsha] += 1
 
-        if sha in eval_shas:
-            record_flag("cross_split_exact_sha_leak", f"{rid} ({src})")
-        if nsha in eval_norm_shas:
-            record_flag("cross_split_norm_text_leak", f"{rid} ({src})")
+    eff_w = max(1, min(int(workers), os.cpu_count() or 1, max(1, len(pool_rows) // 256)))
+    chunk_sz = max(256, (len(pool_rows) + eff_w * 4 - 1) // (eff_w * 4))
+    chunks = [(pool_rows[i : i + chunk_sz], eval_shas, eval_norm_shas) for i in range(0, len(pool_rows), chunk_sz)]
+    if eff_w > 1 and len(chunks) > 1 and sys.platform.startswith("linux"):
+        ctx = mp.get_context("fork")
+        with ctx.Pool(processes=eff_w) as pool:
+            part_results = pool.map(_scan_row_chunk, chunks)
+    else:
+        part_results = [_scan_row_chunk(c) for c in chunks]
 
-        if len(ntxt) >= 80:
-            pref = ntxt[:160]
-            prefix160_counts[pref] += 1
+    for pr in part_results:
+        flags.update(pr["flags"])
+        for k, exs in pr["flag_examples"].items():
+            for d_str in exs:
+                if len(flag_examples[k]) < 8:
+                    flag_examples[k].append(d_str)
+        script_totals.update(pr["script_totals"])
+        script_fails.update(pr["script_fails"])
+        pool_norm_shas.update(pr["norm_shas"])
+        prefix160_counts.update(pr["prefix160_counts"])
+        for pref, src in pr["prefix160_src"].items():
             prefix160_src.setdefault(pref, src)
-
-        # Script-purity check for non-Latin human languages (non-code rows)
-        if lang in _SCRIPT_RE and dom != "code" and len(txt) >= 80:
-            script_totals[str(lang)] += 1
-            non_ws = [ch for ch in txt if not ch.isspace()]
-            hits = len(_SCRIPT_RE[str(lang)].findall(txt))
-            ratio = hits / max(len(non_ws), 1)
-            if ratio < 0.15:
-                script_fails[str(lang)] += 1
-                record_flag(f"script_mismatch_{lang}", f"{rid} ({src}) ratio={ratio:.2f} sample={ntxt[:90]!r}")
-
-        # Code GIGO checks: lockfiles, minified lines, base64 dumps
-        if dom == "code" and fmt == "raw_text":
-            url = str(r.get("source_url") or "")
-            if url and _LOCKFILE_URL_RE.search(url):
-                record_flag("code_lockfile", f"{rid} ({url})")
-            lines = txt.splitlines()
-            if lines:
-                max_ll = max(len(ln) for ln in lines)
-                mean_ll = len(txt) / max(len(lines), 1)
-                if max_ll > 2500 or (len(lines) <= 3 and len(txt) > 1500) or mean_ll > 400:
-                    record_flag("code_minified_or_blob", f"{rid} ({plang}, {src}) lines={len(lines)} max_ll={max_ll}")
-            if _BASE64_BLOB_RE.search(txt):
-                record_flag("code_base64_blob", f"{rid} ({plang}, {src})")
-
-        # Line repetition / scrape boilerplate check (any raw_text)
-        if fmt == "raw_text":
-            lines = [ln.strip() for ln in txt.splitlines() if len(ln.strip()) >= 20]
-            if len(lines) >= 12:
-                uniq_ratio = len(set(lines)) / len(lines)
-                if uniq_ratio < 0.45:
-                    record_flag("raw_text_repetitive_lines", f"{rid} ({dom}, {src}) uniq={uniq_ratio:.2f} ({len(lines)} lines)")
-
-        # Chat / multiturn / tool structural checks
-        if fmt != "raw_text":
-            msgs = parse_messages_field(r.get("messages")) or []
-            asst_msgs = [m for m in msgs if isinstance(m, dict) and m.get("role") == "assistant"]
-            if not asst_msgs:
-                record_flag("chat_missing_assistant", f"{rid} ({src})")
-            else:
-                last_a = asst_msgs[-1]
-                last_c = str(last_a.get("content") or "").strip()
-                if not last_c and not last_a.get("tool_calls"):
-                    record_flag("chat_empty_final_assistant", f"{rid} ({src})")
-            for m in asst_msgs:
-                mc = str(m.get("content") or "")
-                n_open = mc.count("<think>")
-                n_close = mc.count("</think>")
-                if n_open != n_close:
-                    record_flag("unbalanced_think_tags", f"{rid} ({src}) open={n_open} close={n_close}")
-                    break
-
-        # Re-verify copyleft / PII / leaked control / personal email rates
-        if _COPYLEFT_HEADER_RE.search(txt):
-            record_flag("copyleft_header_hit", f"{rid} ({src})")
-        if _LEAKED_CONTROL_RE.search(txt):
-            record_flag("leaked_control_token", f"{rid} ({src})")
-        for pname, pat in _PII_PATTERNS:
-            if pat.search(txt):
-                record_flag(f"pii_{pname}", f"{rid} ({src})")
-        for em in _EMAIL_RE.finditer(txt):
-            if em.group(1).lower() not in _SAFE_EMAIL_DOMAINS:
-                record_flag("personal_email_present", f"{rid} ({src}) @{em.group(1)}")
-                break
 
     exact_dup_shas = sum(c - 1 for c in pool_shas.values() if c > 1)
     norm_dup_rows = sum(c - 1 for c in pool_norm_shas.values() if c > 1)

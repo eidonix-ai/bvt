@@ -400,7 +400,8 @@ def verify_cross_split_and_ood_invariants(
     if pool_sources & ood_sources:
         _fail(f"ood_only source_dataset leaked into pool/: {sorted(pool_sources & ood_sources)}")
 
-    # Single-pass MinHash LSH + web-domain + decontam_index check across pool rows (unified canonical text!)
+    # Single-pass MinHash LSH + web-domain + parallel independent decontam_index check across pool rows
+    dc_batch: List[Tuple[str, bool, Optional[str], Optional[str], Optional[str], Optional[Tuple[int, ...]]]] = []
     for idx, r in enumerate(pool_rows):
         dom = extract_registered_domain(r.get("source_url"))
         if dom and dom in eval_domains:
@@ -419,15 +420,15 @@ def verify_cross_split_and_ood_invariants(
                     _fail(f"MinHash LSH near-duplicate ({jac:.2f}) between pool {r['row_id']} and eval {erid}")
         if decontam_index is not None:
             is_code_raw = (r["domain"] == "code" and r["format"] == "raw_text")
-            hit = decontam_index.check_candidate(
-                text=dec_txt,
-                is_code=is_code_raw,
-                repo_or_url=r.get("source_url"),
-                lineage_group=r.get("lineage_group"),
-                content_sha256=r.get("sha256"),
-                minhash_threshold=minhash_threshold,
-                precomputed_sig=sig,
-            )
+            dc_batch.append((dec_txt, is_code_raw, r.get("source_url"), r.get("lineage_group"), r.get("sha256"), sig))
+    if decontam_index is not None and dc_batch:
+        import os as _os
+        hits = decontam_index.check_candidates_parallel(
+            dc_batch,
+            minhash_threshold=minhash_threshold,
+            workers=min(20, _os.cpu_count() or 4),
+        )
+        for r, hit in zip(pool_rows, hits):
             if hit is not None:
                 _fail(f"Decontamination hit ({hit}) on pool row {r['row_id']}")
 

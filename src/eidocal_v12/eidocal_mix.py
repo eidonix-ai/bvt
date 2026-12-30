@@ -840,9 +840,63 @@ def _load_yaml_or_json(path: Path) -> Dict[str, Any]:
         raise RuntimeError("PyYAML is required to load .yaml recipes (`pip install pyyaml`)") from e
 
 
+def _load_pool_parquet(pantry_dir: Path) -> List[Dict[str, Any]]:
+    import pyarrow.parquet as pq  # type: ignore
+
+    rows: List[Dict[str, Any]] = []
+    for pf in sorted((pantry_dir / "pool").rglob("*.parquet")):
+        tbl = pq.read_table(pf)
+        for rec in tbl.to_pylist():
+            if isinstance(rec.get("messages"), str):
+                try:
+                    rec["messages"] = json.loads(rec["messages"])
+                except Exception:
+                    pass
+            rows.append(rec)
+    return rows
+
+
+def _load_sidecar_dir(sidecar_dir: Path) -> Dict[str, Dict[str, Dict[str, Any]]]:
+    import pyarrow.parquet as pq  # type: ignore
+
+    out: Dict[str, Dict[str, Dict[str, Any]]] = defaultdict(dict)
+    for pf in sorted(sidecar_dir.rglob("*.parquet")):
+        eff = "none"
+        for part in pf.parts:
+            if part.startswith("effort="):
+                eff = part.split("=", 1)[1]
+                break
+        tbl = pq.read_table(pf)
+        for rec in tbl.to_pylist():
+            rid = str(rec.get("row_id") or "")
+            if rid:
+                out[eff][rid] = rec
+    for jf in sorted(sidecar_dir.rglob("*.jsonl")):
+        eff = "none"
+        for part in jf.parts:
+            if part.startswith("effort="):
+                eff = part.split("=", 1)[1]
+                break
+        with jf.open("r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                rec = json.loads(line)
+                rid = str(rec.get("row_id") or "")
+                if rid:
+                    out[eff][rid] = rec
+    return dict(out)
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="EidoCal-PTQ v1.2.0 sidecar-aware token-budgeted mixer")
     ap.add_argument("--recipe", type=Path, default=None, help="YAML/JSON recipe (omitted -> built-in PTQ 55/20/25 default)")
+    ap.add_argument("--pantry", type=Path, default=None, help="Local EidoCal-PTQ v1.2.0 pantry directory (contains pool/**/*.parquet)")
+    ap.add_argument("--out", type=Path, default=None, help="Output JSONL path for materialized calibration/QAD slice")
+    ap.add_argument("--receipt-out", type=Path, default=None, help="Optional JSON receipt output path (default: <out>.receipt.json)")
+    ap.add_argument("--sidecar-dir", type=Path, default=None, help="Optional on-policy trace sidecar root (effort=<tier>/pool/*.parquet)")
+    ap.add_argument("--trace-policy", choices=["require", "prefer", "reference_only"], default="prefer")
     ap.add_argument("--tokens", type=str, default=None, help="Override token budget (e.g. 1M, 4M, 256M)")
     ap.add_argument("--effort", type=str, default=None, help="Override effort (e.g. chat=none,multiturn=high)")
     ap.add_argument("--budget-basis", type=str, default=None, choices=BUDGET_BASES)
@@ -864,6 +918,46 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print(f"  Regime split (%): {rec.regime_summary()}")
     for lf in rec.leaves:
         print(f"  {lf.domain:18s} | {lf.fmt:9s} | effort={str(lf.effort):6s} | {lf.frac*100:6.2f}% ({int(round(rec.tokens*lf.frac)):>9,d} tok)")
+
+    if args.dry_run or args.pantry is None:
+        return 0
+
+    pool_rows = _load_pool_parquet(args.pantry)
+    sidecar = _load_sidecar_dir(args.sidecar_dir) if args.sidecar_dir is not None else None
+    res = run_mix(
+        pool_rows,
+        raw,
+        sidecar_by_effort=sidecar,
+        trace_policy=args.trace_policy,
+        cli_tokens=args.tokens,
+        cli_effort=args.effort,
+        cli_budget_basis=args.budget_basis,
+        cli_on_shortfall=args.on_shortfall,
+    )
+    receipt = res["receipt"]
+    print(
+        f"=== Realized Mix: {receipt['n_rows']:,} rows | "
+        f"non_pad_tokens={receipt['realized_non_pad_tokens']:,} | "
+        f"loss_tokens={receipt['realized_loss_tokens']:,} ==="
+    )
+    for w in receipt.get("warnings") or []:
+        print(f"  [WARN] {w}")
+    for s in receipt.get("shortfalls") or []:
+        print(f"  [SHORTFALL] {s}")
+
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        with args.out.open("w", encoding="utf-8") as f:
+            for item in res["selected"]:
+                out_row = dict(item["row"])
+                out_row["target_effort"] = item["target_effort"]
+                out_row["on_policy"] = item["on_policy"]
+                if item["trace"] is not None:
+                    out_row["on_policy_trace"] = item["trace"]
+                f.write(json.dumps(out_row, ensure_ascii=False) + "\n")
+        rec_p = args.receipt_out or args.out.with_suffix(args.out.suffix + ".receipt.json")
+        rec_p.write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"Wrote {args.out} ({receipt['n_rows']:,} rows) + {rec_p}")
     return 0
 
 
