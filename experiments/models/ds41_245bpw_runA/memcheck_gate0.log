@@ -1,0 +1,47 @@
+========= COMPUTE-SANITIZER
+Canonical P1_8K_D2 verified: sha256=40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49 rms=15.998380
+========= CUDA API Warning: Selective device code recompilation in progress.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame:  [0x3a2ce] in libcudart.so.13
+=========         Host Frame:  [0x7bda7] in libcudart.so.13
+=========         Host Frame:  [0x24d8f] in libcudart.so.13
+=========         Host Frame:  [0x26bbe] in libcudart.so.13
+=========         Host Frame:  [0x27340] in libcudart.so.13
+=========         Host Frame:  [0x2741d] in libcudart.so.13
+=========         Host Frame: __cudaGetKernel [0x2292a] in libcudart.so.13
+=========         Host Frame: void at::native::(anonymous namespace)::parallel_cat<at::native::(anonymous namespace)::OpaqueType<4u>, 128, 1>(at::Tensor const&, std::vector<std::reference_wrapper<at::Tensor const>, std::allocator<std::reference_wrapper<at::Tensor const> > > const&, long, int, c10::MemoryFormat) [0x29f18a6] in libtorch_cuda.so
+=========         Host Frame: at::native::structured_cat_out_cuda::impl(c10::IListRef<at::Tensor> const&, long, long, bool, bool, bool, c10::MemoryFormat, at::Tensor const&) [0x29e2c7a] in libtorch_cuda.so
+=========         Host Frame: c10::impl::wrap_kernel_functor_unboxed_<c10::impl::detail::WrapFunctionIntoFunctor_<c10::CompileTimeFunctionPointer<at::Tensor (c10::IListRef<at::Tensor> const&, long), &at::(anonymous namespace)::wrapper_CUDA_cat>, at::Tensor, c10::guts::typelist::typelist<c10::IListRef<at::Tensor> const&, long> >, at::Tensor (c10::IListRef<at::Tensor> const&, long)>::call(c10::OperatorKernel*, c10::DispatchKeySet, c10::IListRef<at::Tensor> const&, long) [0x38c1850] in libtorch_cuda.so
+=========         Host Frame: at::_ops::cat::call(c10::IListRef<at::Tensor> const&, long) [0x260fabf] in libtorch_cpu.so
+=========         Host Frame: at::native::stack(c10::ArrayRef<at::Tensor>, long) [0x20ab629] in libtorch_cpu.so
+=========         Host Frame: c10::impl::wrap_kernel_functor_unboxed_<c10::impl::detail::WrapFunctionIntoFunctor_<c10::CompileTimeFunctionPointer<at::Tensor (c10::ArrayRef<at::Tensor>, long), &at::(anonymous namespace)::(anonymous namespace)::wrapper_CompositeExplicitAutograd__stack>, at::Tensor, c10::guts::typelist::typelist<c10::ArrayRef<at::Tensor>, long> >, at::Tensor (c10::ArrayRef<at::Tensor>, long)>::call(c10::OperatorKernel*, c10::DispatchKeySet, c10::ArrayRef<at::Tensor>, long) [0x2f9bf61] in libtorch_cpu.so
+=========         Host Frame: at::_ops::stack::redispatch(c10::DispatchKeySet, c10::ArrayRef<at::Tensor>, long) [0x2727963] in libtorch_cpu.so
+=========         Host Frame: torch::autograd::VariableType::(anonymous namespace)::stack(c10::DispatchKeySet, c10::ArrayRef<at::Tensor>, long) [0x52cc583] in libtorch_cpu.so
+=========         Host Frame: c10::impl::wrap_kernel_functor_unboxed_<c10::impl::detail::WrapFunctionIntoFunctor_<c10::CompileTimeFunctionPointer<at::Tensor (c10::DispatchKeySet, c10::ArrayRef<at::Tensor>, long), &torch::autograd::VariableType::(anonymous namespace)::stack>, at::Tensor, c10::guts::typelist::typelist<c10::DispatchKeySet, c10::ArrayRef<at::Tensor>, long> >, at::Tensor (c10::DispatchKeySet, c10::ArrayRef<at::Tensor>, long)>::call(c10::OperatorKernel*, c10::DispatchKeySet, c10::ArrayRef<at::Tensor>, long) [0x52ccae4] in libtorch_cpu.so
+=========         Host Frame: at::_ops::stack::call(c10::ArrayRef<at::Tensor>, long) [0x27c8b24] in libtorch_cpu.so
+=========         Host Frame: torch::autograd::THPVariable_stack(_object*, _object*, _object*) [0x580c2e] in libtorch_python.so
+=========         Host Frame:  [0x17fe8e] in python
+=========         Host Frame: _PyObject_MakeTpCall [0x147cbd] in python
+=========         Host Frame: _PyEval_EvalFrameDefault [0x1d3c68] in python
+=========         Host Frame: PyEval_EvalCode [0x1d219a] in python
+=========         Host Frame:  [0x205061] in python
+=========         Host Frame:  [0x2b25d2] in python
+=========         Host Frame: _PyRun_SimpleFileObject [0x2b2339] in python
+=========         Host Frame: _PyRun_AnyFileObject [0x2b216e] in python
+=========         Host Frame: Py_RunMain [0x2ba225] in python
+=========         Host Frame: Py_BytesMain [0x2b9cdc] in python
+=========         Host Frame: __libc_start_call_main in libc_start_call_main.h:58 [0x2a1c9] in libc.so.6
+=========         Host Frame: __libc_start_main in libc-start.c:360 [0x2a28a] in libc.so.6
+=========         Host Frame: _start [0x253d04] in python
+=========         Host Frame: fwht128_torch in bvt4_codec.py:168
+=========         Host Frame: main in test_bvt4_gate0.py:40
+========= 
+  PASS HYB_E4M3_R150_S2048 : bytes=  24576 rt_err=0.0e+00 inhomog_gemm_rel=2.47e-07 sqnr=8.587 dB (2157.4 ms)
+  PASS HYB_E4M3_R200_S2048 : bytes=  32768 rt_err=0.0e+00 inhomog_gemm_rel=2.47e-07 sqnr=11.552 dB (3471.1 ms)
+  PASS HYB_E4M3_R250_S2048 : bytes=  40960 rt_err=0.0e+00 inhomog_gemm_rel=2.49e-07 sqnr=14.531 dB (6121.5 ms)
+  PASS HYB_E4M3_R250_S1024 : bytes=  40960 rt_err=0.0e+00 inhomog_gemm_rel=2.48e-07 sqnr=14.452 dB (5636.8 ms)
+  PASS HYB_E4M3_R300_S1024 : bytes=  49152 rt_err=0.0e+00 inhomog_gemm_rel=2.48e-07 sqnr=17.459 dB (10771.4 ms)
+  PASS HYB_E4M3_R350_S512  : bytes=  57344 rt_err=0.0e+00 inhomog_gemm_rel=2.49e-07 sqnr=20.306 dB (10512.2 ms)
+  PASS HYB_E4M3_R400_S256  : bytes=  65536 rt_err=0.0e+00 inhomog_gemm_rel=2.46e-07 sqnr=23.099 dB (5424.5 ms)
+ALL GATE 0 BVT v4 (N32, K64) CHECKS 100% PASS -> /data/bvt4_ds41_245bpw/eval_tier2/gate0_n32k64_verify.json
+========= ERROR SUMMARY: 1 error

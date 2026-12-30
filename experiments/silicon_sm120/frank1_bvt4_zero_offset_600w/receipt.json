@@ -1,0 +1,255 @@
+{
+  "schema_version": "bvt.receipt.v1",
+  "tier": "tier2_paper",
+  "timestamp_utc": "2026-12-30T18:27:31Z",
+  "git_commit": "eidonix-ai/bvt@7d91a51; eidonix-ai/flashinfer@6472259b; eidonix-ai/flare-recipes@fcb26b4",
+  "model": {
+    "name": "DeepSeek-V4.1-Flash-1214 Standalone SM120 + Single-Launch 384E Zipf MoE (frank1 Zero-Offset)",
+    "revision": "dev/v4-frozen-abi",
+    "bpw_resident": 2.4567,
+    "calibration_dataset": "Synthetic random-weight silicon kernel microbenchmark (256 MiB Cold-L2)",
+    "qad_stage": "ptq_step0",
+    "teacher_engine": "same_engine_bf16"
+  },
+  "codec": {
+    "token": "HYB-E4M3",
+    "tile_layout": "hyb_n32k64",
+    "sign_xor_mode": "hash_msb_d2",
+    "rate_ids": [
+      0,
+      1,
+      3,
+      5,
+      6,
+      7
+    ],
+    "rate_s_bits": [
+      11,
+      11,
+      11,
+      10,
+      9,
+      8
+    ],
+    "lut_plane1_sha256": "40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49",
+    "lut_plane2_sha256": null,
+    "vernier_delta": 3
+  },
+  "hardware": {
+    "gpu_sku": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+    "gpu_count": 1,
+    "memory_architecture": "discrete_vram",
+    "driver": "615.71.10",
+    "cuda": "13.0",
+    "clocks_mem_max_mhz": 14001,
+    "clocks_mem_active_mhz": 13365,
+    "nvml_mem_vf_offset": 0,
+    "nvml_gpc_vf_offset": 0,
+    "power_limit_w": 600.0,
+    "power_default_limit_w": 600.0,
+    "zero_offset_verified": true,
+    "cold_l2_flush_mib": 256,
+    "notes": "True zero-offset stock 14,001 MHz / 600 W run on frank1 GPU 2 via pure pynvml (nvml_mem_vf_offset=0, nvml_gpc_vf_offset=0 verified on all 8/8 1 Hz NVML samples; median active mem clock 13365 MHz; peak draw 600.07 W; sw_power_cap_ticks=4). Supersedes prior frank1 Module-B run that ran under +6000 MHz VRAM VF offset."
+  },
+  "safety": {
+    "memcheck_errors": 0,
+    "max_local_bytes": 0,
+    "max_stl_ldl": 28,
+    "inhomog_row_scale_rel_err": 3.5e-07,
+    "pytest_passed": "35/35 inhomogeneous row_scale [0.02..2.50] parity PASS (max_gemm_rel=3.50e-07); compute-sanitizer memcheck 0 errors; all 68 standalone decode/prefill/Vernier kernels 0 B stack / 0 B local (fused_zipf384_moe_ldg128_kernel reports 40 B stack / 28 STL+LDL, 0 B local)."
+  },
+  "metrics": {
+    "silicon": {
+      "saturated_decode_188sm_hyb8k_d2": {
+        "R150_S1024": {
+          "us": 104.45,
+          "us_sk1": 114.69,
+          "us_sk2": 104.45,
+          "GBs": 679.1,
+          "pct_1792": 37.9
+        },
+        "R150_S2048": {
+          "us": 104.45,
+          "us_sk1": 114.69,
+          "us_sk2": 104.45,
+          "GBs": 679.1,
+          "pct_1792": 37.9
+        },
+        "R200_S1024": {
+          "us": 106.46,
+          "us_sk1": 120.83,
+          "us_sk2": 106.46,
+          "GBs": 887.8,
+          "pct_1792": 49.5
+        },
+        "R200_S2048": {
+          "us": 105.47,
+          "us_sk1": 122.85,
+          "us_sk2": 105.47,
+          "GBs": 896.2,
+          "pct_1792": 50.0
+        },
+        "R250_S1024": {
+          "us": 110.59,
+          "us_sk1": 122.88,
+          "us_sk2": 110.59,
+          "GBs": 1068.0,
+          "pct_1792": 59.6
+        },
+        "R250_S2048": {
+          "us": 110.59,
+          "us_sk1": 122.88,
+          "us_sk2": 110.59,
+          "GBs": 1068.0,
+          "pct_1792": 59.6
+        },
+        "R300_S1024": {
+          "us": 118.78,
+          "us_sk1": 133.12,
+          "us_sk2": 118.78,
+          "GBs": 1193.0,
+          "pct_1792": 66.6
+        },
+        "R350_S512": {
+          "us": 133.12,
+          "us_sk1": 143.36,
+          "us_sk2": 133.12,
+          "GBs": 1241.7,
+          "pct_1792": 69.3
+        },
+        "R400_S256": {
+          "us": 151.55,
+          "us_sk1": 157.7,
+          "us_sk2": 151.55,
+          "GBs": 1246.4,
+          "pct_1792": 69.5
+        }
+      },
+      "prefill_600w_fc1_hyb8k_d2_m8192_tf": {
+        "R150_S2048": 400.7,
+        "R200_S2048": 407.7,
+        "R250_S1024": 393.2,
+        "R300_S1024": 397.4,
+        "R400_S256": 390.0
+      },
+      "prefill_600w_fc2_hyb8k_d2_m8192_tf": {
+        "R150_S2048": 374.5,
+        "R200_S2048": 382.1,
+        "R250_S1024": 368.6,
+        "R300_S1024": 373.0,
+        "R400_S256": 368.6
+      },
+      "fused_zipf384_moe": {
+        "FC1_4608x5120": {
+          "M4096": {
+            "A_SinglePlane_245": {
+              "us": 8103.4,
+              "num_tiles": 18576,
+              "tax_pct": 0.0
+            },
+            "B_ColdVern50_20pct": {
+              "us": 9154.6,
+              "num_tiles": 18576,
+              "tax_pct": 12.97
+            },
+            "C_HotVern50_5pct": {
+              "us": 9852.4,
+              "num_tiles": 18576,
+              "tax_pct": 21.58
+            },
+            "D_HotVern60_5pct": {
+              "us": 10011.6,
+              "num_tiles": 18576,
+              "tax_pct": 23.55
+            },
+            "EarlyL0_L3_HotVern50_40L_tax_pct": 2.16,
+            "EarlyL0_L3_HotVern60_40L_tax_pct": 2.35
+          },
+          "M8192": {
+            "A_SinglePlane_245": {
+              "us": 11769.3,
+              "num_tiles": 25740,
+              "tax_pct": 0.0
+            },
+            "B_ColdVern50_20pct": {
+              "us": 12878.3,
+              "num_tiles": 25740,
+              "tax_pct": 9.42
+            },
+            "C_HotVern50_5pct": {
+              "us": 15017.0,
+              "num_tiles": 25740,
+              "tax_pct": 27.59
+            },
+            "D_HotVern60_5pct": {
+              "us": 15279.1,
+              "num_tiles": 25740,
+              "tax_pct": 29.82
+            },
+            "EarlyL0_L3_HotVern50_40L_tax_pct": 2.76,
+            "EarlyL0_L3_HotVern60_40L_tax_pct": 2.98
+          }
+        },
+        "FC2_5120x2304": {
+          "M4096": {
+            "A_SinglePlane_245": {
+              "us": 4193.8,
+              "num_tiles": 20640,
+              "tax_pct": 0.0
+            },
+            "B_ColdVern50_20pct": {
+              "us": 4695.0,
+              "num_tiles": 20640,
+              "tax_pct": 11.95
+            },
+            "C_HotVern50_5pct": {
+              "us": 4986.9,
+              "num_tiles": 20640,
+              "tax_pct": 18.91
+            },
+            "D_HotVern60_5pct": {
+              "us": 5064.7,
+              "num_tiles": 20640,
+              "tax_pct": 20.77
+            },
+            "EarlyL0_L3_HotVern50_40L_tax_pct": 1.89,
+            "EarlyL0_L3_HotVern60_40L_tax_pct": 2.08
+          },
+          "M8192": {
+            "A_SinglePlane_245": {
+              "us": 5998.6,
+              "num_tiles": 28600,
+              "tax_pct": 0.0
+            },
+            "B_ColdVern50_20pct": {
+              "us": 6583.3,
+              "num_tiles": 28600,
+              "tax_pct": 9.75
+            },
+            "C_HotVern50_5pct": {
+              "us": 7798.3,
+              "num_tiles": 28600,
+              "tax_pct": 30.0
+            },
+            "D_HotVern60_5pct": {
+              "us": 7877.1,
+              "num_tiles": 28600,
+              "tax_pct": 31.32
+            },
+            "EarlyL0_L3_HotVern50_40L_tax_pct": 3.0,
+            "EarlyL0_L3_HotVern60_40L_tax_pct": 3.13
+          }
+        }
+      }
+    }
+  },
+  "artifacts": [
+    "receipt.json",
+    "nvml_telemetry.json",
+    "results_bvt4_moduleB_zero_offset_14ghz_600w.json",
+    "cuobjdump_audit.json",
+    "memcheck.log",
+    "AUDIT_VERIFICATION.md",
+    "SHA256SUMS.txt"
+  ]
+}
