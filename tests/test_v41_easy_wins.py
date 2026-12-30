@@ -7,6 +7,7 @@ import random
 
 from src.bvt_v41 import (
     DYADIC_MAX_MAG,
+    EBMoEPriorConfig,
     apply_swiglu_bilinear_gauge,
     build_dyadic_lut_u16,
     compute_swiglu_bilinear_scales,
@@ -14,6 +15,7 @@ from src.bvt_v41 import (
     eb_moe_shrink_hessian,
     inverse_stride_perm_blocks,
     monotone_tail_guard,
+    solve_direct_rd_v41_allocation,
     solve_jackson_kkt_waterfill,
     stride_perm_before_h128,
     verify_dyadic_int8_alignment,
@@ -175,3 +177,49 @@ def test_monotone_tail_guard():
         baseline_lmax=10.0, candidate_lmax=10.0,
     )
     assert not v_bad.accepted and len(v_bad.reasons) == 2
+
+
+def test_direct_rd_v41_locked_allocator():
+    cfg = EBMoEPriorConfig()
+    assert cfg.n0_w1 == 512.0 and cfg.n0_w2 == 256.0 and cfg.ledoit_wolf_eta == 0.0
+
+    rate_bpw = [2.0, 2.5, 3.0, 3.5, 4.0]
+    rate_mse = [0.07261, 0.03636, 0.01839, 0.00934, 0.00486]
+    # 4 layers: L0 flat, L1 steep (3x), L2 steep with a non-convex noisy bump at R300, L3 flat
+    layer_kl_curves = [
+        [0.010, 0.006, 0.004, 0.0025, 0.0015],
+        [0.035, 0.018, 0.009, 0.0045, 0.0022],
+        [0.032, 0.016, 0.017, 0.0040, 0.0020],  # non-convex bump at R300 handled by lower convex hull
+        [0.012, 0.007, 0.0045, 0.003, 0.002],
+    ]
+    # Expert route counts including a 0-count unused expert at index 0
+    route_counts = [[0.0 if e == 0 else float(1000 / (e + 1)) for e in range(16)] for _ in range(4)]
+
+    res = solve_direct_rd_v41_allocation(
+        layer_kl_curves, route_counts, rate_bpw, rate_mse, target_bpw=2.50, route_exp=0.50
+    )
+    assert res.route_exp == 0.50
+    assert abs(res.realized_bpw - 2.50) <= 0.02
+    # Zero c_min floor: 0-count expert stays strictly at R200 (index 0) in every layer
+    assert all(row[0] == 0 for row in res.rate_indices)
+    # Steep layers (L1, L2) strictly get more bits than flat layers (L0, L3)
+    assert res.layer_mean_bpw[1] > res.layer_mean_bpw[0] + 0.35
+    assert res.layer_mean_bpw[2] > res.layer_mean_bpw[3] + 0.35
+    # Predicted layer KL sum strictly beats uniform 2.50 bpw
+    assert res.predicted_layer_kl_sum < res.uniform_layer_kl_sum
+
+
+if __name__ == "__main__":
+    for fn in [
+        test_dyadic_int8_luts_all_profiles,
+        test_stride_perm_before_h128_invertible_and_equalizes_outlier_block,
+        test_wiener_gain_preserves_repeatable_pole_and_smooths_jitter,
+        test_jackson_kkt_waterfill_zero_floor_beats_uniform,
+        test_eb_moe_shrink_hessian,
+        test_swiglu_bilinear_gauge_exact_identity,
+        test_monotone_tail_guard,
+        test_direct_rd_v41_locked_allocator,
+    ]:
+        fn()
+        print(f"PASS: {fn.__name__}")
+    print("ALL BVT v4.1 UNIT TESTS PASSED (8/8)")

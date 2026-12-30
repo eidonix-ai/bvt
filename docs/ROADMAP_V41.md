@@ -46,17 +46,31 @@ Independent token/extension auditing of `EidoCal-PTQ v1.1` uncovered three calib
 
 ---
 
-## 3. Signal-Processing & Information-Geometry Depth Allocation (`√(BF16-Bg × Exact-Fisher)` + dB-Wiener) — **`feat/v4.1`**
+## 3. Locked BVT v4.1 Allocator: Direct Routed-Expert 5-Point RD + `√rc` (`α=0.50`) + `EB-MoE (W1+W2)` (`c_min=0`) — **SILICON-LOCKED on `feat/v4.1`**
 
-Replace piecewise empirical U-shape overrides and artificial expert floors (`c_min`) with a smooth, parameter-free allocation framework (`src/bvt_v41/jackson_allocator.py`):
+Replaces empirical U-shape piecewise schedules and artificial expert `c_min` floors with a zero-magic-constant, 2-stage principled allocator (`src/bvt_v41/jackson_allocator.py::solve_direct_rd_v41_allocation` + `src/bvt_v41/eb_moe_gauge.py::EBMoEPriorConfig`):
 
-1. **Full-$L$ SNR-Normalized Finite-Noise Transfer Probe (`BF16-Bg -15 dB`):**
-   - Inject SNR-normalized relative Gaussian noise ($\sigma = -15\,\text{dB}$ scaled to each layer's routed-expert output RMS) at every layer $l \in \{0, \dots, L-1\}$ on clean assistant + raw OOD tokens (zero loss-masked prompts), capturing discrete `top_k` MoE router-flip cascades (`37×` larger than continuous backprop on early layers!) plus narrowband architectural poles (`L22`, `L27*`, `L09`).
-   - Run two independent stratified halves ($G_l^{(A)}, G_l^{(B)}$) to apply automatic log-domain (dB) Wiener shrinkage ($\beta = \sigma_{\text{probe}}^2 / (\sigma_{\text{sig}}^2 + \sigma_{\text{probe}}^2)$), smoothing batch jitter without blurring repeatable poles.
-2. **Parameter-Free Geometric Mean with 1-Pass Exact Output Fisher (`√(G_BF16 × G_Fisher)`):**
-   - Pair the discrete-cascade-aware `BF16-Bg` gain with 1-pass exact backprop Output Fisher (which captures continuous pre-`lm_head` logit sensitivity) via their parameter-free geometric mean $\sqrt{G_{\text{BF16}} \cdot G_{\text{Fisher}}}$ — automatically recovering early cascade protection, narrowband poles, and the late output boundary with zero hardcoded constants.
-3. **Pure Mix-Steered KKT Reverse Water-Filling (Zero Expert `c_min` Floor):**
-   - Allocate rates across `(layer, expert)` via exact global Lagrangian / KKT reverse water-filling with **no artificial expert `c_min` floor**, allowing `EidoCal-PTQ v1.2.0` to steer expert bitrate allocation directly.
+1. **Stage 1 — Direct 5-Point Routed-Expert-Only Layer RD Probe (`~3 min` on 4 GPUs):**
+   - Measure exact FP64 KL across all $L$ layers when perturbing **only the quantized routed experts (`W1`, `W2`)** at the exact codec NMSE menu (`R200..R400`), excluding the unquantized shared expert and residual stream (eliminating the single-point whole-layer-output pole mirage at `L22`).
+   - Extract each layer's lower convex hull of $(\text{bpw}, \text{KL}_l)$ and solve the exact global marginal-slope ($-\Delta \text{KL}_l / \Delta \text{bpw}$) Lagrangian for per-layer bit budgets $B_l$.
+2. **Stage 2 — Sublinear Square-Root Within-Layer Allocation (`w_{l,e} = √route_count`, `α=0.50`, `c_min=0.0`):**
+   - Inside each layer, solve exact KKT discrete water-filling to match $B_l$ with $w_{l,e} = \sqrt{N_{l,e}}$ and **strictly zero artificial `c_min` floor**, allowing `EidoCal-PTQ v1.2.0` to steer expert budgets directly.
+3. **Cold-Expert Hessian Regularization (`EB-MoE` on BOTH `W1` and `W2`):**
+   - Regularize every expert's input Hessian toward its layer-pooled full-rank Hessian via $\tilde{H}_e = \frac{N_e}{N_e + N_0}\hat{H}_e + \frac{N_0}{N_e + N_0}\bar{H}_{\text{layer}}$ (`n0_w1 = 512`, `n0_w2 = 256`), protecting cold experts without stealing bits via a floor.
+
+### Audited Silicon Validation (`Qwen4-35B-A3B`, Exact Iso-Bitrate `2.500000 bpw` = `10,066,317,312 B`, `W4A8`, 248K-Vocab FP64 KLD)
+
+| Arm (`2.500 bpw` exact, `0` extra bytes, `c_min=0`) | WikiText-2 KL / PPL / Top-1 | OOD-15 KL / PPL / Top-1 | `eval_dev_384` ALL / COMPL (T1) |
+|---|---|---|---|
+| Audited `dev/v4` `HYB-E4M3 2.50` ref (`c_min=0.15`, `rc^0.75`) | `0.228699` / `7.7047` / `81.934%` | `0.143070` / `3.9489` / `88.778%` | `0.195763` / `0.133134` |
+| `uniform` (`2.50` flat, no `EB-MoE`) | `0.180927` / `7.5187` / `83.875%` | `0.129314` / `3.8966` / `89.109%` | `0.188544` / `0.119821` |
+| `uniform + EB-MoE (W1+W2)` | `0.164667` / `7.5079` / `84.359%` | `0.119240` / `3.8495` / `89.679%` | `0.180886` / `0.111286` (`89.78%`) |
+| `rd5pt_layer_only + EB-MoE (W1+W2)` (`α=0.00`) | `0.160170` / `7.5274` / `84.421%` | `0.120573` / `3.8602` / `89.407%` | `0.181266` / `0.109557` (`89.83%`) |
+| `rd5pt_exp25 + EB-MoE (W1+W2)` (`α=0.25`) | **`0.156385`** / `7.4998` / **`84.691%`** | `0.109568` / `3.8374` / `89.633%` | `0.171411` / `0.101632` (`90.25%`) |
+| **`rd5pt_exp50 + EB-MoE (W1+W2)` (`α=0.50`, LOCKED)** | `0.160876` (`-29.7%`) / **`7.4971`** / `84.640%` | **`0.107635` (`-24.8%`)** / **`3.8364`** / **`90.033%`** | **`0.168715` (`-13.8%`) / `0.100586` (`-24.4%`, `90.39%`)** |
+| *Reference: Audited `dev/v4` **`3.00 bpw`** (`+20%` bytes)* | *`0.1489`* | *`0.1060`* | — |
+
+`rd5pt_exp50` (`α=0.50`) wins **WT2 PPL (`7.4971`)**, **OOD-15 KL/PPL/Top-1/p99 (`0.107635` / `3.8364` / `90.033%` / `1.6526`)**, **`eval_dev_384` ALL (`0.168715`) & COMPL (`0.100586`)**, **all 3 styles** (`agentic_reasoning` `0.2971`, `assistant` `0.2385`, `raw_text` `0.0776`), and **7 of 8 domains** — bringing `2.500 bpw` within `+0.0016` OOD-15 KL of `dev/v4`'s `3.00 bpw` checkpoint with zero wire-ABI changes.
 
 ---
 

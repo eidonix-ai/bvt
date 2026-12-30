@@ -21,13 +21,16 @@ from .lut_dyadic import (
     verify_dyadic_int8_alignment,
 )
 from .jackson_allocator import (
+    DirectRDAllocationResult,
     JacksonAllocationResult,
     WienerGainResult,
     compute_wiener_transfer_gain,
     hann_smooth_log,
+    solve_direct_rd_v41_allocation,
     solve_jackson_kkt_waterfill,
 )
 from .eb_moe_gauge import (
+    EBMoEPriorConfig,
     TailGuardVerdict,
     apply_swiglu_bilinear_gauge,
     compute_swiglu_bilinear_scales,
@@ -39,6 +42,8 @@ __all__ = [
     "CANONICAL_HASH_MUL",
     "DYADIC_MAX_MAG",
     "DYADIC_SIGMA",
+    "DirectRDAllocationResult",
+    "EBMoEPriorConfig",
     "JacksonAllocationResult",
     "TailGuardVerdict",
     "WienerGainResult",
@@ -52,6 +57,7 @@ __all__ = [
     "hann_smooth_log",
     "inverse_stride_perm_blocks",
     "monotone_tail_guard",
+    "solve_direct_rd_v41_allocation",
     "solve_jackson_kkt_waterfill",
     "stride_perm_before_h128",
     "verify_dyadic_int8_alignment",
