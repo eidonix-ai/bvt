@@ -5,7 +5,7 @@
 **BVT (Block-Scaled Vernier Trellis)** is a hardware-co-designed mixed-rate MoE weight quantizer and CUDA C++ inference kernel suite targeting block-scaled tensor cores on NVIDIA Blackwell GPUs (`sm_120a` and `sm_121a`).
 
 - **Whitepaper:** [paper/bvt.pdf](paper/bvt.pdf) ([LaTeX source](paper/bvt.tex))
-- **Calibration Corpus:** [`eidonix/eidocal-ptq`](https://huggingface.co/datasets/eidonix/eidocal-ptq) (`v1.1.0`, `7,680` stratified, strictly non-ShareAlike permissive-SPDX rows across 8 domains & 3 interaction styles)
+- **Calibration Corpus:** [`local-inference-lab/eidocal-ptq`](https://huggingface.co/datasets/local-inference-lab/eidocal-ptq) (`v1.1.0`, `7,680` stratified, strictly non-ShareAlike permissive-SPDX rows across 8 domains & 3 interaction styles)
 
 `BVT v3.2` combines a zero-shared-memory, single-plane (`1× e2m1`) circular trellis across `1.75–3.50 bpw` with a zero-scale-overhead **Vernier dual-plane (`R400_DUAL2`)** superposition (`W_hi + 2⁻² W_lo` at `4.00 bpw`) for the most sensitive experts, executing inside a single **Uniform W4A8** (`mxf8f6f4`, `e4m3 × e2m1`) kernel pipeline with **0 bytes of SMEM lookup tables** and **0 register spills**. *(The `v3.1` single-plane modules remain included under `bvt_v3*` / `flare_bvt_v3_moe` for backwards compatibility.)*
 
@@ -22,7 +22,7 @@
 ## Quick Start
 
 ```bash
-# 1. Install editable (or pinned from GitHub: pip install git+https://github.com/eidonix-ai/bvt.git@v3.2.0)
+# 1. Install editable (or pinned from GitHub: pip install git+https://github.com/local-inference-lab/bvt.git@v3.2.0)
 pip install -e .
 
 # 2. Verify bit-exact encode/pack/unpack across all bitrates (CPU or GPU)
@@ -80,14 +80,15 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
 
 ## Pre-Built Checkpoints, FLARE Cores & Calibration Data
 
-- [`eidonix/eidocal-ptq`](https://huggingface.co/datasets/eidonix/eidocal-ptq) (`v1.1.0`) — Strictly non-ShareAlike permissive-SPDX PTQ calibration & evaluation corpus (`0` `CC-BY-SA` rows)
+- [`local-inference-lab/eidocal-ptq`](https://huggingface.co/datasets/local-inference-lab/eidocal-ptq) (`v1.1.1` / `v1.2.1`) — Strictly non-ShareAlike permissive-SPDX PTQ calibration & evaluation corpus (`0` `CC-BY-SA` rows)
+- [`local-inference-lab/DeepSeek-V4.1-Flash-1214-BVT4.1-HYB-E4M3-2.54bpw-QAD-FLARE`](https://huggingface.co/local-inference-lab/DeepSeek-V4.1-Flash-1214-BVT4.1-HYB-E4M3-2.54bpw-QAD-FLARE) (`@gb202`) — `DeepSeek-V4.1-Flash-1214` `BVT v4.1` (`HYB-E4M3`, `2.54 bpw` + Symmetric-KL QAD v2.2) signed FLARE core (`2× 96 GB` Blackwell all-VRAM `TP=2`, `8.07M` KV, `C=32`, `OOD-15 KLD 0.03200`)
 - [`eidonix/GLM-5.4-BVT32-E4M3-3.30bpw-TP4`](https://huggingface.co/eidonix/GLM-5.4-BVT32-E4M3-3.30bpw-TP4) — Standalone `GLM-5.4` (`754B`) `3.30 bpw` BVT safetensors checkpoint
 - [`eidonix/DeepSeek-V4.1-Flash-1214-BVT3-2.42bpw-TP2-FLARE`](https://huggingface.co/eidonix/DeepSeek-V4.1-Flash-1214-BVT3-2.42bpw-TP2-FLARE) (`@gb202`, `@gb10`)
 - [`eidonix/NemoChonk-Flash-422B-A24B-Preview-BVT3-2.50bpw-TP2-FLARE`](https://huggingface.co/eidonix/NemoChonk-Flash-422B-A24B-Preview-BVT3-2.50bpw-TP2-FLARE) (`@gb202`, `@gb10`)
 
 ## Acknowledgments & License
 
-- **`BVT v3.3 PAIR8K` & `O(S)` Circular WAVA:** Originally contributed by **Martin Vit (`@voipmonitor`)** ([#1](https://github.com/eidonix-ai/bvt/pull/1)), with subsequent Blackwell `LDS.128` vectorization, `4 CTAs/SM` SMEM carveout tuning, NaN-safe hardening, and batched-LDLQ integration.
+- **`BVT v3.3 PAIR8K` & `O(S)` Circular WAVA:** Originally contributed by **Martin Vit (`@voipmonitor`)** ([#1](https://github.com/local-inference-lab/bvt/pull/1)), with subsequent Blackwell `LDS.128` vectorization, `4 CTAs/SM` SMEM carveout tuning, NaN-safe hardening, and batched-LDLQ integration.
 - **Coalition Collaboration:** **Brandon M. Music (`@brandonmusic`)** (`TrellisMX v2`, Apache-2.0) for cross-layer 2-rate Fisher-KLD DP allocation insights, ESS-damped KL-LDLQ guidance, SM120 `BM=128` warpgroup-specialized prefill collaboration, and ShareAlike license hygiene review on `EidoCal-PTQ v1.1.0`.
 - Licensed under the **Apache License, Version 2.0**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
