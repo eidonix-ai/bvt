@@ -120,15 +120,15 @@ configs:
   - config_name: slices
     data_files:
       - split: calib
-        path: calib.jsonl
+        path: slices/calib.parquet
       - split: eval
-        path: eval.jsonl
+        path: slices/eval.parquet
       - split: eval_dev_384
-        path: eval_dev_384.jsonl
+        path: slices/eval_dev_384.parquet
       - split: eval_confirm_1152
-        path: eval_confirm_1152.jsonl
+        path: slices/eval_confirm_1152.parquet
       - split: eval_diagnostics
-        path: eval_diagnostics_v12.jsonl
+        path: slices/eval_diagnostics.parquet
 ---
 
 # EidoCal-PTQ v1.2.1
