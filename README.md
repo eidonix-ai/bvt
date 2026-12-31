@@ -80,8 +80,8 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
 
 ## Pre-Built Checkpoints, FLARE Cores & Calibration Data
 
-- [`local-inference-lab/eidocal-ptq`](https://huggingface.co/datasets/local-inference-lab/eidocal-ptq) (`v1.1.1` / `v1.2.1`) — Strictly non-ShareAlike permissive-SPDX PTQ calibration & evaluation corpus (`0` `CC-BY-SA` rows)
-- [`local-inference-lab/DeepSeek-V4.1-Flash-1214-BVT4.1-HYB-E4M3-2.54bpw-QAD-FLARE`](https://huggingface.co/local-inference-lab/DeepSeek-V4.1-Flash-1214-BVT4.1-HYB-E4M3-2.54bpw-QAD-FLARE) (`@gb202`) — `DeepSeek-V4.1-Flash-1214` `BVT v4.1` (`HYB-E4M3`, `2.54 bpw` + Symmetric-KL QAD v2.2) signed FLARE core (`2× 96 GB` Blackwell all-VRAM `TP=2`, `8.07M` KV, `C=32`, `OOD-15 KLD 0.03200`)
+- [`local-inference-lab/eidocal-ptq`](https://huggingface.co/datasets/local-inference-lab/eidocal-ptq) (`v1.1.1` / `v1.2.2`) — Strictly non-ShareAlike permissive-SPDX PTQ calibration & evaluation corpus (`0` `CC-BY-SA` rows)
+- [`local-inference-lab/DeepSeek-V4.1-Flash-1214-BVT4.1-HYB-E4M3-2.54bpw-QAD-FLARE`](https://huggingface.co/local-inference-lab/DeepSeek-V4.1-Flash-1214-BVT4.1-HYB-E4M3-2.54bpw-QAD-FLARE) (`@gb202`) — `DeepSeek-V4.1-Flash-1214` `BVT v4.1` (`HYB-E4M3`, `2.54 bpw` + Symmetric-KL QAD v2.2 + single-launch `Bvt33DecodeLayerKernel` megakernel) signed FLARE core (`2× 96 GB` Blackwell all-VRAM `TP=2`, `8.55M` KV, `C=32`, `496.7 AVG / 705.4 MAX` coding, `2,153 tok/s @ C=32`, `OOD-15 KLD 0.02711`)
 - [`eidonix/GLM-5.4-BVT32-E4M3-3.30bpw-TP4`](https://huggingface.co/eidonix/GLM-5.4-BVT32-E4M3-3.30bpw-TP4) — Standalone `GLM-5.4` (`754B`) `3.30 bpw` BVT safetensors checkpoint
 - [`eidonix/DeepSeek-V4.1-Flash-1214-BVT3-2.42bpw-TP2-FLARE`](https://huggingface.co/eidonix/DeepSeek-V4.1-Flash-1214-BVT3-2.42bpw-TP2-FLARE) (`@gb202`, `@gb10`)
 - [`eidonix/NemoChonk-Flash-422B-A24B-Preview-BVT3-2.50bpw-TP2-FLARE`](https://huggingface.co/eidonix/NemoChonk-Flash-422B-A24B-Preview-BVT3-2.50bpw-TP2-FLARE) (`@gb202`, `@gb10`)
