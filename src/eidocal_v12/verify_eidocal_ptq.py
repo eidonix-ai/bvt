@@ -15,7 +15,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
@@ -37,6 +37,7 @@ from .schema import (
     PROGRAMMING_LANGUAGES,
     SOURCE_TIERS,
     SPLITS,
+    contains_nul_byte,
 )
 
 # In-file copyleft / ShareAlike / NonCommercial / NoDerivs / OpenMDW / model-terms declarations
@@ -111,6 +112,7 @@ _PII_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("credential_uri", re.compile(r"(?:https?|postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^/\s:@]+:[^/\s:@]{6,}@[^\s/]+")),
     ("ssn_pattern", re.compile(r"(?<![A-Za-z0-9-])\d{3}-\d{2}-\d{4}(?![A-Za-z0-9-])")),
     ("replacement_char", re.compile(r"\ufffd")),
+    ("nul_byte", re.compile(r"\x00")),
 )
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
@@ -212,6 +214,40 @@ def _extract_payload_strings(row: Dict[str, Any]) -> List[str]:
     return out
 
 
+def find_nul_byte_fields(row: Mapping[str, Any]) -> List[str]:
+    """Return payload field names containing embedded NUL bytes (`\\x00`).
+
+    Inspects `text`, `messages` (both in-memory `list[dict]` and Parquet JSON-encoded strings
+    containing escaped `\\u0000`), `tools_json`, and `context_files_json`. Literal `\\u0000`
+    escape sequences inside `text` source code are NOT flagged; only genuine decoded NUL bytes.
+    """
+    hits: List[str] = []
+    for field in ("text", "messages", "tools_json", "context_files_json"):
+        val = row.get(field)
+        if val is None:
+            continue
+        if field == "text":
+            if contains_nul_byte(val):
+                hits.append(field)
+            continue
+        if contains_nul_byte(val):
+            hits.append(field)
+            continue
+        if isinstance(val, str) and "\\u0000" in val.lower():
+            if field == "messages":
+                parsed = parse_messages_field(val)
+                if parsed is not None and contains_nul_byte(parsed):
+                    hits.append(field)
+            else:
+                try:
+                    parsed_obj = json.loads(val)
+                except Exception:
+                    parsed_obj = None
+                if parsed_obj is not None and contains_nul_byte(parsed_obj):
+                    hits.append(field)
+    return hits
+
+
 def verify_row_hygiene(row: Dict[str, Any], *, strict_email: bool = True) -> None:
     """Fail-closed per-row schema, license, PII, control-token, tool JSON, and extension checks."""
     missing = _REQUIRED_KEYS - set(row.keys())
@@ -277,6 +313,12 @@ def verify_row_hygiene(row: Dict[str, Any], *, strict_email: bool = True) -> Non
             _fail(f"{rid}: invalid context_files_json: {e}")
         if not isinstance(cf, dict) or not cf:
             _fail(f"{rid}: context_files_json must be a non-empty JSON object")
+
+    # Fail-closed embedded NUL byte guard across text/messages/tools/context payloads
+    # (catches the 65 NUL-corrupted rows discovered in upstream v1.2.1 eval_* splits)
+    nul_fields = find_nul_byte_fields(row)
+    if nul_fields:
+        _fail(f"{rid}: embedded NUL byte (\\x00) detected in payload field(s): {nul_fields}")
 
     # Ground-truth extension check & code GIGO checks (lockfiles, minified/base64 blobs)
     if row["domain"] == "code" and fmt == "raw_text":

@@ -97,7 +97,26 @@ Inspired by empirical findings and boundary laws documented in [`nagisanzenin/na
 
 ---
 
-## 5. Paper 2 / Longer-Horizon Research Track
+## 5. Production Scaling Upgrades Verified on DeepSeek-V4.1 & Kimi-K3.1-Pro — **`feat/v4.1`**
+
+Full-scale Step-0 PTQ deployments on `DeepSeek-V4.1` (40L × 384E, sparse-attention DSA + capped SwiGLU) and `Kimi-K3.1-Pro` (92L × 384E, `SiTU`, TP=8) surfaced four targeted numerical and allocation upgrades, all implemented backward-compatibly on `feat/v4.1` with zero wire-ABI changes:
+
+1. **Early-Layer Cascade-Weighted Smooth Waterfill (`jackson_allocator.py::compute_early_cascade_weights`, `solve_direct_rd_v41_allocation`):**
+   - Controlled iso-`2.55 bpw` causal layer-swap experiments on `DeepSeek-V4.1` proved that frozen-route / frozen-topk 5-pt RD probes underestimate true unfrozen early-layer sensitivity: layers `L00–L10` exhibit **`2.0×–4.3×` higher unfrozen `dKL/dB`** because early quantization noise drives downstream hard top-$k$ router flips and sparse-attention (`DSA`) indexer selection drift.
+   - Adding a smooth decaying early cascade prior $c_{\text{casc}}(\ell) = A\,(1 - \ell / L_{\text{cut}})^p$ (`cascade_amp=1.60`, `cascade_cutoff=20`, `cascade_power=1.2`) + optional `layer_min_bpw` guards (e.g., `DSpark` / MTP-7 feeders `L36..L39`) inside continuous log-linear water-filling cut DS-4.1 Step-0 `98K` combined KL from `0.13023 → 0.11969` (`-8.1%`, `8K` KL `0.12751 → 0.11544`, `-9.5%`) while boosting `DSA` top-512 recall `87.37% → 88.44%` and router top-6 Jaccard `81.79% → 83.46%` at iso-`2.54 bpw`.
+2. **MoE `W2` Ledoit-Wolf Diagonal Shrinkage (`eb_moe_gauge.py::EBMoEPriorConfig.ledoit_wolf_eta_w2`, `eb_moe_shrink_w2_hessian`):**
+   - Applying trace-preserving Ledoit-Wolf shrinkage (`ledoit_wolf_eta_w2 = 0.28`, default `0.0` for backward compatibility) specifically on post-activation `W2` Hessians (`H_mid`) on top of `EB-MoE (W1+W2)` delivers a consistent **`+0.05..+0.06 dB`** SQNR gain across both `DeepSeek-V4.1` `L22` (`R200`: `10.2805 → 10.3348 dB`, `R250`: `13.1690 → 13.2277 dB`) and `Kimi-K3.1-Pro` `L36`/`L83` without touching `W1`.
+3. **Kimi-K3.1-Pro `SiTU` Strict FP64 Relative Cholesky & `1e-7` Row-Scale Floor (`eb_moe_gauge.py::prepare_cholesky_fp64_rel`, `FLARE_RS_MIN`):**
+   - Across `Kimi-K3.1-Pro`'s 92 layers, `H_fc1` spans **`1,321×`** (`3.36e-4` on `L12` to `4.44e-1` on `L83`) and post-`SiTU` `H_mid` spans **`249,041×`** (`6.64e-7` on `L12` to `1.65e-1` on `L89`, `1.69e-5` on `L36`). Any fixed `1e-5`/`1e-6` absolute damping floor swamps `L36` by `59%` and `L12` by `1,506%`. `prepare_cholesky_fp64_rel` normalizes `H_sym / max(mean_diag, 1e-30)` in strict FP64 **before** adding relative damping `lam_rel * I` (zero absolute damping floor), restoring exact scale invariance across `1e-8..1e+2`.
+   - `FLARE_RS_MIN = 1e-7` (`~1.68×` FP16 min subnormal `5.96e-8`) replaces legacy `1e-5` row-scale clamps so near-dead `Kimi-K3.1-Pro` `L01..L36` `w1`/`w3` rows down to `9.88e-7` remain strictly positive in FP16 without `10×` clamping collapse.
+4. **`EidoCal-PTQ v1.2.2` Hygiene Recommendations (`eidocal_v12/verify_eidocal_ptq.py`, `schema.py`):**
+   - **65 Embedded-NUL Purge:** Fail-closed NUL-byte (`\x00`) rejection (`contains_nul_byte` / `find_nul_byte_fields` enforced inside `verify_row_hygiene`) catches the 65 corrupted NUL rows found across upstream `v1.2.1` `eval_*` splits (`eval_dev_384`, `eval_confirm_1152`, `eval_diagnostics_v12`) across both raw text and JSON-serialized message payloads.
+   - **MIT `ziglang/zig` Tail-Code Backfill:** Backfill paper-thin long-tail systems code (`zig` at 2 rows / `478` tok in `v1.2.1`, plus `cuda`, `verilog`, `dockerfile`, `assembly`, `glsl`) using strictly permissive `MIT` `ziglang/zig/lib/std` and permissive-SPDX `bigcode/commitpackft`.
+   - **Optional 17th Human Language (`Apache-2.0` Czech):** Add strictly permissive `Apache-2.0` `CohereLabs/aya_collection_language_split` (`czech` train + disjoint `test`) for Central European / Slavic MoE coverage without breaking the pinned 16-language `v1.2.1` default schema.
+
+---
+
+## 6. Paper 2 / Longer-Horizon Research Track
 
 - **Damped Inter-Layer $\Sigma\Delta$ Error Feedback:** Stability-bounded ($\alpha < 0.5$) cross-layer residual compensation avoiding router-flip limit cycles.
 - **Inverse-Filter / Stopband-Focused QAD:** Concentrate QAD learning-rate budget on heavily compressed stopband layers (`1 - W(x)`) while keeping clean passband layers stable.

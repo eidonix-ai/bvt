@@ -310,3 +310,20 @@ def validate_known_keys(keys: Iterable[str], valid_keys: Sequence[str], context:
             hint = suggest_key(str(k), valid_keys)
             suffix = f" (did you mean {hint!r}?)" if hint else ""
             raise ValueError(f"Unknown key {k!r} in {context}{suffix}. Valid keys: {list(valid_keys)}")
+
+
+def contains_nul_byte(value: Any) -> bool:
+    """Return True if a string, bytes object, or nested list/dict payload contains an embedded NUL (`\\x00`).
+
+    Used by EidoCal hygiene verification to reject binary/corrupted text and chat rows
+    (catching the 65 embedded-NUL rows discovered in upstream v1.2.1 `eval_*` splits).
+    """
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, (bytes, bytearray)):
+        return b"\x00" in value
+    if isinstance(value, list):
+        return any(contains_nul_byte(item) for item in value)
+    if isinstance(value, dict):
+        return any(contains_nul_byte(k) or contains_nul_byte(v) for k, v in value.items())
+    return False
