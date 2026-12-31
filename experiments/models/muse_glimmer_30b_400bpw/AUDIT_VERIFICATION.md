@@ -35,7 +35,11 @@
 | `cuobjdump` / `ptxas` local / `STL` / `LDL` | `0 B` / `0` / `0` | `0 B` / `0` / `0` | **EXACT MATCH** |
 | `AIME 24+25` (`60`, HW `H128+E4M3`, `T=0.0`) | `54/60 (90.00%)`, `53/54` NT, `lp=0` | `54/60`, `53/54` NT, `lp=0` (raw `.jsonl`) | **EXACT MATCH** |
 | `GPQA Diamond` (`198`, HW `H128+E4M3`, `T=0.0`) | `158/198 (79.80%)`, `157/170` NT, `lp=1` | `158/198`, `157/170` NT, `lp=1` (raw `.jsonl`) | **EXACT MATCH** |
-| `MATH-500` (`500`, `8ef59a64` / Uniform Sym) | `478/500 (95.60%)` / `498/500 (99.60%)`, `lp=0` | `478/500` / `498/500`, `tr=2, lp=0` (raw `.jsonl`) | **EXACT MATCH** |
+| `MATH-500` (`500`, `16K` diag, `8ef59a64` / Uniform Sym) | `478/500 (95.60%)` / `498/500 (99.60%)`, `lp=0` | `478/500` / `498/500`, `tr=2, lp=0` (raw `.jsonl`) | **EXACT MATCH** |
+| **Uniform `64K` `AIME 24+25` (`60`)** | **`59/60 (98.33%)`**, `30/30` AIME 25, `tr=0, lp=0` | `59/60`, exact 60/60 tie w/ BF16 (`p=1.0000`) | **EXACT MATCH** |
+| **Uniform `64K` `GPQA Diamond` (`198`)** | **`172/198 (86.87%)`**, Physics `83/86 (96.51%)`, `tr=5` | `172/198`, `tr=5` (raw `.jsonl`) | **EXACT MATCH** |
+| **Uniform `64K` `MATH-500` (`500`)** | **`479/500 (95.80%)` / `499/500 (99.80%)`**, `tr=0, lp=0` | `479/500` / `499/500`, `tr=0, lp=0` (raw `.jsonl`) | **EXACT MATCH** |
+| **Uniform `64K` Pooled All-758 (`uniform_sym`)** | **`730/758 (96.31%)`** (exact tie w/ `4.50bpw` Meta QAD NVFP4 at `-0.50 bpw`, `0` QAD) | `730/758` (`+20` vs `16K`, `p<1e-4`) | **EXACT MATCH** |
 
 ## 3. Anti-Confounder & Hygiene Checks
 
