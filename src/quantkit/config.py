@@ -13,7 +13,7 @@ import yaml
 
 JOB_SCHEMA_VERSION = "quantkit.job.v1"
 STATE_SCHEMA_VERSION = "quantkit.state.v1"
-DEFAULT_CALIB_DATASET = "eidonix/eidocal-ptq@v1.2.1"
+DEFAULT_CALIB_DATASET = "local-inference-lab/eidocal-ptq@v1.2.2"
 DEFAULT_MIX_RECIPE = "ptq_default_en80_multi20.yaml"
 
 

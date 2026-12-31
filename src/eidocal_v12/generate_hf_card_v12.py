@@ -77,7 +77,7 @@ def render_dataset_card(manifest: Dict[str, Any], audit: Dict[str, Any]) -> str:
 license: other
 license_name: mixed-permissive-spdx
 license_link: LICENSE
-pretty_name: EidoCal-PTQ v1.2.1
+pretty_name: EidoCal-PTQ v1.2.2
 language:
   - en
   - zh
@@ -95,6 +95,7 @@ language:
   - pl
   - tr
   - nl
+  - cs
 task_categories:
   - text-generation
   - question-answering
@@ -131,25 +132,29 @@ configs:
         path: slices/eval_diagnostics.parquet
 ---
 
-# EidoCal-PTQ v1.2.1
+# EidoCal-PTQ v1.2.2
 
-**EidoCal-PTQ v1.2.1** (`eidonix/eidocal-ptq`) is a clean-room, strictly permissive (100% ShareAlike- and NonCommercial-free), exhaustively decontaminated multi-source calibration pantry and held-out KLD evaluation suite for Post-Training Quantization (PTQ), Quantization-Aware Distillation (QAD / OPD), and Quantization-Aware Training (QAT) of Mixture-of-Experts (MoE) and hybrid-attention language models.
+**EidoCal-PTQ v1.2.2** (`local-inference-lab/eidocal-ptq`) is a clean-room, strictly permissive (100% ShareAlike- and NonCommercial-free), exhaustively decontaminated multi-source calibration pantry and held-out KLD evaluation suite for Post-Training Quantization (PTQ), Quantization-Aware Distillation (QAD / OPD), and Quantization-Aware Training (QAT) of Mixture-of-Experts (MoE) and hybrid-attention language models.
 
 > **Version Pinning & BVT Paper 1 Reproducibility:**
-> Paper 1 (*Block-Vector Trellis Quantization*, `eidonix-ai/bvt@dev/v4`) was evaluated on the frozen **`v1.1.1`** release (`44214fd6f54c9a26a5fdd6b5699aa92894e78cc3`), permanently pinned via the [`v1.1.1`](https://huggingface.co/datasets/eidonix/eidocal-ptq/tree/v1.1.1) git tag:
+> Paper 1 (*Block-Vector Trellis Quantization*, [`local-inference-lab/bvt@dev/v4`](https://github.com/local-inference-lab/bvt/tree/dev/v4)) was evaluated on the frozen **`v1.1.1`** release (`44214fd6f54c9a26a5fdd6b5699aa92894e78cc3`), permanently pinned via the [`v1.1.1`](https://huggingface.co/datasets/local-inference-lab/eidocal-ptq/tree/v1.1.1) git tag:
 > ```python
 > from datasets import load_dataset
-> ds_paper1 = load_dataset("eidonix/eidocal-ptq", revision="v1.1.1")
+> ds_paper1 = load_dataset("local-inference-lab/eidocal-ptq", revision="v1.1.1")
 > ```
-> Use **`v1.2.1`** (`main` / [`v1.2.1`](https://huggingface.co/datasets/eidonix/eidocal-ptq/tree/v1.2.1)) for all new PTQ, QAD/OPD, and production quantization builds.
+> Previous `v1.2.1` remains permanently pinned via [`v1.2.1`](https://huggingface.co/datasets/local-inference-lab/eidocal-ptq/tree/v1.2.1). Use **`v1.2.2`** (`main` / [`v1.2.2`](https://huggingface.co/datasets/local-inference-lab/eidocal-ptq/tree/v1.2.2)) for all new PTQ, QAD/OPD, and production quantization builds.
 >
-> **What's fixed in `v1.2.1`** (incorporating independent code-level and dataset-level technical audits):
-> - **PyArrow & schema hygiene:** Uniform string-encoded `messages[].tool_calls` across all shards and JSONL slices so `datasets.load_dataset("eidonix/eidocal-ptq", "slices", split="calib")` loads cleanly out of the box.
-> - **Disjoint polyglot + 16-language OOD eval:** Added strictly disjoint `bigcode/the-stack-smol-xl` (10 polyglot/systems languages: `rust, java, python, cpp, c, go, typescript, zig, cuda, shell`, per-row permissive SPDX) and `CohereLabs/aya_evaluation_suite` (`Apache-2.0`, 16/16 human languages), capped Project Gutenberg token share, and stratified `eval_dev_384.jsonl` to **exact `384`** balanced rows and `eval_confirm_1152.jsonl` to **exact `1,152`** balanced rows (remaining OOD rows in `eval_diagnostics_v12.jsonl`).
-> - **True `language_scope: global` 80/20 allocation:** Implemented supply-capped Iterative Proportional Fitting in `eidocal_mix.py` so absent foreign languages in English-only domains (`science`, `tech_docs`) are compensated in multilingual domains (`general_prose`, `grounded_chat`, `math`, `legal`) — default `calib.jsonl` now realizes **`{en_nl_pct:.1f}%` English / `{non_en_nl_pct:.1f}%` non-English** across natural-language tokens (instead of `91.2% / 8.8%`). Added optional `--tokenizer <hf_model_id>` budgeting.
-> - **Backfilled long-tail code shards:** Deepened thin code shards (`zig`, `dockerfile`, `verilog`, `cuda`, `assembly`, `glsl`, `julia`, etc.) from permissive `commitpackft` + `stackv2_edu_filtered` so specialist recipes run with zero shortfalls.
-> - **Human-only zero-sidecar preset:** Added [`recipes/ptq_human_raw_only.yaml`](recipes/ptq_human_raw_only.yaml) (100% human-authored `raw_text`, 0% off-policy synthetic) alongside the 55/20/25 default (`calib.jsonl` contains `{human_pct:.1f}%` human / `{off_policy_pct:.1f}%` reference assistant traces; use `--sidecar-dir` for exact on-policy PTQ/QAD).
-> - **Copyleft, `<think>`, and mixer hardening:** Fixed unwrapped multi-line `GNU ... Public License` header detection (pool + eval), added prompt-injected `<think>` + `allow_unclosed_thinking=True` + Harmony wrapper stripping, enabled `long_row_policy: truncate_to_seq_len` (preserving SWE/Terminal `>8K` trajectories) + offline `effort=none` CoT stripping + exact `cell_reports` accounting + cross-domain SWE-bench `owner__repo` decontamination + Latin-script language-ID verification in `QA_AUDIT_REPORT.md`.
+> **What's new in `v1.2.2`:**
+> - **Canonical home under `local-inference-lab/eidocal-ptq`:** Updated all dataset card, mixer, OPD, audit, and BVT/QuantKit references to `local-inference-lab/eidocal-ptq` and `local-inference-lab/bvt`, and removed legacy `v1.1` root scripts (`sample_recipe.py`, `verify_eidocal_ptq.py`).
+> - **Zero NUL-byte / binary-garbage hygiene across pool & eval:** Purged all 65 NUL-byte/binary-garbage rows from `eval_*` (promoting clean same-domain OOD rows from `eval_diagnostics_v12` to preserve exact **`384`** `eval_dev_384` and **`1,152`** `eval_confirm_1152` row counts) plus 3 NUL-byte rows from `pool/` (`0` NUL bytes across every shard and slice).
+> - **MIT `ziglang/zig` backfill:** Backfilled `pool/code/zig.parquet` with verified MIT-licensed `ziglang/zig` standard-library source files (strictly decontaminated against `eval_*` and `decontam_index.bin`) so `zig` clears default & specialist PTQ recipes cleanly.
+> - **17-language default including Czech (`cs`):** Added verified Apache-2.0 Czech (`CohereLabs/aya_collection_language_split`) to `pool/general_prose/czech.parquet` and `HUMAN_LANGUAGES` (17 languages total, included in default `global` 80/20 allocation) alongside Latin-script language-ID verification in `QA_AUDIT_REPORT.md`.
+>
+> **Highlights carried forward from `v1.2.1`:**
+> - **PyArrow & schema hygiene:** Uniform string-encoded `messages[].tool_calls` across all shards and JSONL slices so `datasets.load_dataset("local-inference-lab/eidocal-ptq", "slices", split="calib")` loads cleanly out of the box.
+> - **Disjoint polyglot + multilingual OOD eval:** Strictly disjoint `bigcode/the-stack-smol-xl` (10 polyglot/systems languages) and `CohereLabs/aya_evaluation_suite` (`Apache-2.0`), capped Project Gutenberg share, and balanced exact `384` / `1,152` eval splits.
+> - **True `language_scope: global` 80/20 allocation:** Supply-capped Iterative Proportional Fitting in `eidocal_mix.py` — default `calib.jsonl` realizes **`{en_nl_pct:.1f}%` English / `{non_en_nl_pct:.1f}%` non-English** across natural-language tokens.
+> - **Human-only zero-sidecar preset:** [`recipes/ptq_human_raw_only.yaml`](recipes/ptq_human_raw_only.yaml) (100% human-authored `raw_text`, 0% off-policy synthetic) alongside the 55/20/25 default (`calib.jsonl` contains `{human_pct:.1f}%` human / `{off_policy_pct:.1f}%` reference assistant traces; pass `--sidecar-dir` for exact on-policy PTQ/QAD).
 
 ---
 
@@ -169,13 +174,13 @@ While `EidoCal-PTQ v1.1.x` balanced top-level domains (`code`, `math`, `science`
 
 ## Release Summary & Verified QA Gates
 
-| Metric | Verified `v1.2.1` Value |
+| Metric | Verified `v1.2.2` Value |
 |---|---|
 | **Pool Pantry (`pool/**/*.parquet`)** | **`{pool_rows:,}` rows** · **`{pool_toks:,}` est. tokens (`{pool_toks / 1e6:.2f}M`)** across `{n_shards}` Parquet shards |
 | **OOD Held-Out Eval (`eval_*.jsonl`)** | **`{eval_rows:,}` rows** · **`{eval_toks:,}` est. tokens (`{eval_toks / 1e6:.2f}M`)** (`{n_ood}` disjoint `ood_only` repos) |
 | **Drop-In Default PTQ Slice (`calib.jsonl`)** | **`{calib_rows:,}` rows** · **`{calib_np:,}` non-pad tokens** (`{calib_loss:,}` loss tokens; `54.9%` raw / `20.2%` non-think / `24.9%` reasoning+MT; NL langs **`{en_nl_pct:.1f}%` EN / `{non_en_nl_pct:.1f}%` non-EN**; `{human_pct:.1f}%` human / `{off_policy_pct:.1f}%` reference traces) |
 | **Programming Language Coverage** | **`{code_langs} / 36`** (`python`, `rust`, `java`, `cpp`, `c`, `go`, `typescript`, `javascript`, `zig`, `cuda`, `kotlin`, `swift`, `csharp`, `shell`, `sql`, `ruby`, `php`, `scala`, `elixir`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `dart`, `perl`, `assembly`, `glsl`, `html`, `css`, `dockerfile`, `hcl`, `nix`, `cmake`, `makefile`, `verilog`) |
-| **Human Language Coverage** | **`{human_langs} / 16`** (`english`, `chinese`, `japanese`, `korean`, `spanish`, `german`, `french`, `russian`, `arabic`, `portuguese`, `italian`, `hindi`, `vietnamese`, `polish`, `turkish`, `dutch`) |
+| **Human Language Coverage** | **`{human_langs} / 17`** (`english`, `chinese`, `japanese`, `korean`, `spanish`, `german`, `french`, `russian`, `arabic`, `portuguese`, `italian`, `hindi`, `vietnamese`, `polish`, `turkish`, `dutch`, `czech`) |
 | **Pool Exact / Normalized Duplicates** | **`{int(dedup.get('pool_exact_sha_duplicates', 0))}` / `{int(dedup.get('pool_norm_text_duplicates', 0))}`** |
 | **Cross-Split Exact / Normalized Leaks** | **`0` / `0`** (verified against `decontam_index.bin` + 17 public benchmark suites + SWE-bench repo blocklist) |
 | **GIGO / Content Hygiene Flags** | **`{tot_flags}`** (0 lockfiles, 0 minified blobs, 0 unbalanced `<think>` tags, 0 copyleft headers, 0 personal emails) |
@@ -200,15 +205,16 @@ Every row is filtered against the non-copyleft permissive SPDX allowlist (`MIT`,
 ## Repository Layout
 
 ```text
-eidonix/eidocal-ptq/
+local-inference-lab/eidocal-ptq/
 ├── pool/                          # {n_shards} selective Parquet shards ({pool_rows:,} rows / {pool_toks / 1e6:.1f}M tok)
 │   ├── code/<prog_lang>.parquet   #   36 programming languages (raw_text + chat + multiturn)
-│   └── <domain>/<lang>.parquet    #   7 non-code domains partitioned by human language
+│   └── <domain>/<lang>.parquet    #   7 non-code domains partitioned by 17 human languages
 ├── calib.jsonl                    # Drop-in 4M-token default PTQ slice (55/20/25 MoE optimum, global 80/20 EN/multi)
-├── eval_dev_384.jsonl             # Disjoint OOD dev split (exact 384 balanced rows, 10 code langs + 16 human langs)
+├── eval_dev_384.jsonl             # Disjoint OOD dev split (exact 384 balanced rows, 10 code langs + multilingual)
 ├── eval_confirm_1152.jsonl        # Disjoint OOD sealed confirmation split (exact 1,152 balanced rows)
 ├── eval_diagnostics_v12.jsonl     # Disjoint OOD deep diagnostic split (remaining held-out rows)
 ├── eval.jsonl                     # Union of all OOD eval splits ({eval_rows:,} rows)
+├── slices/*.parquet               # Arrow-typed Parquet mirrors for native `datasets.load_dataset(..., "slices")`
 ├── decontam_index.bin             # Hash-only compact ECDC2 decontamination index (0 raw benchmark text)
 ├── recipes/                       # 7 ready-to-use YAML recipes for PTQ (incl. human-only) & QAD/OPD
 ├── eidocal_v12/                   # Self-contained mixer, OPD sidecar, KLD eval & verifier CLI tools
@@ -222,11 +228,11 @@ eidonix/eidocal-ptq/
 
 ## Suggested Recipes by Model & Workload
 
-All 7 recipes are shipped under [`recipes/`](recipes/) and validated directly against the `v1.2.1` pantry with `language_scope: global`:
+All 7 recipes are shipped under [`recipes/`](recipes/) and validated directly against the `v1.2.2` pantry with `language_scope: global`:
 
 | Recipe | Target Models / Use Case | Budget & Regime (`raw / non-think / think+MT`) | Key Characteristics |
 |---|---|---|---|
-| [`recipes/ptq_default_en80_multi20.yaml`](recipes/ptq_default_en80_multi20.yaml) | **GLM-5.4, Qwen4, Muse-Glimmer, general MoEs** (recommended default) | `4M` `non_pad_tokens` (`54.9% / 20.2% / 24.9%`) | Balanced 8 domains, global `80/20` EN/15 foreign langs, balanced 6-core + 30 long-tail polyglot code |
+| [`recipes/ptq_default_en80_multi20.yaml`](recipes/ptq_default_en80_multi20.yaml) | **GLM-5.4, Qwen4, Muse-Glimmer, general MoEs** (recommended default) | `4M` `non_pad_tokens` (`54.9% / 20.2% / 24.9%`) | Balanced 8 domains, global `80/20` EN/16 foreign langs (incl. Czech), balanced 6-core + 30 long-tail polyglot code |
 | [`recipes/ptq_human_raw_only.yaml`](recipes/ptq_human_raw_only.yaml) | **Pure zero-sidecar PTQ (0% off-policy synthetic traces)** | `4M` `non_pad_tokens` (`100%` human `raw_text`) | Zero third-party teacher routing/entropy drift; global `80/20` EN/multi + 36-lang polyglot code |
 | [`recipes/ptq_ds41_reasoning_moe.yaml`](recipes/ptq_ds41_reasoning_moe.yaml) | **DeepSeek-V4.1-Flash & frontier reasoning MoEs** | `4M` `non_pad_tokens` (`48.0% / 20.3% / 31.7%`) | Higher polyglot code (`26%`), agentic tools (`15%`), math (`15%`), STEM (`12%`) with global `80/20` EN/multi |
 | [`recipes/ptq_coding_agent_polyglot.yaml`](recipes/ptq_coding_agent_polyglot.yaml) | **Coding & SWE agent MoEs** (fixes `v1.1.x` Rust/Java dip) | `4M` `non_pad_tokens` (`43.3% / 20.8% / 35.9%`) | `45%` balanced polyglot code (equal Rust/Java/Python/C++/Go/TS + 30 tail), `20%` tools, `15%` tech docs |
@@ -248,15 +254,15 @@ Load the pre-materialized `4M`-token default slice (`ptq_default_en80_multi20`) 
 ```python
 from datasets import load_dataset
 
-calib = load_dataset("eidonix/eidocal-ptq", "slices", split="calib")
-eval_confirm = load_dataset("eidonix/eidocal-ptq", "slices", split="eval_confirm_1152")
+calib = load_dataset("local-inference-lab/eidocal-ptq", "slices", split="calib")
+eval_confirm = load_dataset("local-inference-lab/eidocal-ptq", "slices", split="eval_confirm_1152")
 ```
 
 ### 2. Custom Mixing with `eidocal_mix.py`
 Download locally once (to local NVMe) and materialize any recipe or token budget in seconds (CPU-only):
 
 ```bash
-huggingface-cli download eidonix/eidocal-ptq --repo-type dataset --local-dir ./eidocal-ptq
+huggingface-cli download local-inference-lab/eidocal-ptq --repo-type dataset --local-dir ./eidocal-ptq
 
 # Preview a recipe plan (zero I/O dry-run)
 python3 -m eidocal_v12.eidocal_mix \
@@ -280,7 +286,7 @@ name: custom_rust_heavy_ptq
 tokens: 2M
 budget_basis: non_pad_tokens
 languages:
-  english: 80          # Remaining 20% auto-distributed across 15 foreign languages
+  english: 80          # Remaining 20% auto-distributed across 16 foreign languages
 domains:
   code:
     pct: 60
@@ -310,7 +316,7 @@ PYTHONPATH=./eidocal-ptq python3 -m eidocal_v12.eidocal_mix \
 
 ## Citation & Provenance
 
-If you use `EidoCal-PTQ` in research or production quantization workflows, please cite the dataset repository (`eidonix/eidocal-ptq`) and retain [`CREDITS_AND_LICENSES.md`](CREDITS_AND_LICENSES.md) and [`NOTICE`](NOTICE) per upstream `Apache-2.0` and `CC-BY-4.0` requirements.
+If you use `EidoCal-PTQ` in research or production quantization workflows, please cite the dataset repository (`local-inference-lab/eidocal-ptq`) and retain [`CREDITS_AND_LICENSES.md`](CREDITS_AND_LICENSES.md) and [`NOTICE`](NOTICE) per upstream `Apache-2.0` and `CC-BY-4.0` requirements.
 """
 
 

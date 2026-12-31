@@ -8,7 +8,7 @@ import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 SCHEMA_VERSION = "eidocal.mix.v2"
-PANTRY_VERSION = "1.2.1"
+PANTRY_VERSION = "1.2.2"
 
 # Pinned 8 domains (1:1 with EidoCal-PTQ v1.1)
 DOMAINS: Tuple[str, ...] = (
@@ -47,7 +47,7 @@ DOMAIN_SUPPORTED_FORMATS: Dict[str, Tuple[str, ...]] = {
     "grounded_chat": ("chat", "multiturn"),
 }
 
-# Pinned 16 human languages
+# Pinned 17 human languages (16 original + Czech added in v1.2.2)
 HUMAN_LANGUAGES: Tuple[str, ...] = (
     "english",
     "chinese",
@@ -65,6 +65,7 @@ HUMAN_LANGUAGES: Tuple[str, ...] = (
     "polish",
     "turkish",
     "dutch",
+    "czech",
 )
 
 # Pinned 36 programming languages (pure config/schema formats live in structured_tools)

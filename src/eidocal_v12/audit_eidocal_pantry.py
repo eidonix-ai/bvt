@@ -6,7 +6,7 @@ Runs strictly read-only against a built EidoCal-PTQ v1.2.0 pantry directory (Par
 eval JSONLs + manifest + calib.jsonl) and produces a comprehensive, unimpeachable QA dossier
 (`qa_audit_report.json` + `QA_AUDIT_REPORT.md`) covering:
   1. Coverage & Token Distribution: per-source, per-license, per-domain, per-format, all 36 code
-     languages, all 16 human languages, and token-length percentiles (p10/p50/p90/p99/max).
+     languages, all 17 human languages, and token-length percentiles (p10/p50/p90/p99/max).
   2. Deduplication & Template-Collapse Audit:
      - Exact content_sha256 & normalized-text duplicates within pool/ and across pool/ vs eval_ood/
      - Leading 160-char normalized prefix collapse (detects high-frequency canned prompt floods
@@ -74,6 +74,7 @@ _LATIN_PROFILES: Dict[str, Tuple[frozenset[str], str]] = {
     "portuguese": (frozenset({"que", "não", "para", "com", "uma", "por", "mais", "como", "dos", "das", "pelo", "pela", "seu", "sua", "sobre", "entre", "também", "são", "foi", "está"}), "ãõçáéíóúâêôà"),
     "turkish": (frozenset({"bir", "ve", "bu", "için", "ile", "olarak", "daha", "olan", "gibi", "kadar", "ancak", "sonra", "tarafından", "değil", "var", "çok", "her", "üzerinde", "diğer", "aynı"}), "çğıİöşü"),
     "vietnamese": (frozenset({"của", "và", "các", "trong", "cho", "không", "được", "một", "với", "những", "người", "này", "như", "khi", "đã", "có", "từ", "về", "nhiều", "theo"}), "ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ"),
+    "czech": (frozenset({"jako", "jsou", "nebo", "který", "která", "které", "bylo", "jeho", "tento", "tato", "také", "však", "před", "mezi", "podle", "není", "bude", "může", "jsme", "velmi", "pouze"}), "áčďéěíňóřšťúůýž"),
 }
 
 
@@ -400,18 +401,29 @@ def audit_pantry(pantry_dir: Path, *, sample_seed: int = 20261230, workers: int 
                 eval_hygiene_flags[f"eval_pii_{pname}"] += 1
     flags.update(eval_hygiene_flags)
 
-    # PyArrow read_json check on all 5 JSONL slices + calib.jsonl effort=none reasoning leak check
+    # PyArrow read_json check on all 5 JSONL slices (single-block to avoid PyArrow 23 null-vs-struct thread merge bug)
+    # + Parquet reload check on slices/*.parquet
     import pyarrow.json as paj  # type: ignore
+    import pyarrow.parquet as pq  # type: ignore
     pyarrow_slices: Dict[str, Any] = {}
     for fname in ("calib.jsonl", "eval.jsonl", "eval_dev_384.jsonl", "eval_confirm_1152.jsonl", "eval_diagnostics_v12.jsonl"):
         jp = pantry_dir / fname
         if jp.is_file() and jp.stat().st_size > 0:
             try:
-                tbl = paj.read_json(jp)
+                tbl = paj.read_json(jp, read_options=paj.ReadOptions(use_threads=False, block_size=256 << 20))
                 pyarrow_slices[fname] = {"ok": True, "rows": int(tbl.num_rows)}
             except Exception as exc:
                 pyarrow_slices[fname] = {"ok": False, "error": str(exc)}
                 record_flag("pyarrow_slice_load_fail", f"{fname}: {exc}")
+    for sname in ("calib", "eval", "eval_dev_384", "eval_confirm_1152", "eval_diagnostics"):
+        sp = pantry_dir / "slices" / f"{sname}.parquet"
+        if sp.is_file() and sp.stat().st_size > 0:
+            try:
+                tbl = pq.read_table(sp)
+                pyarrow_slices[f"slices/{sname}.parquet"] = {"ok": True, "rows": int(tbl.num_rows)}
+            except Exception as exc:
+                pyarrow_slices[f"slices/{sname}.parquet"] = {"ok": False, "error": str(exc)}
+                record_flag("pyarrow_slice_load_fail", f"slices/{sname}.parquet: {exc}")
 
     calib_p = pantry_dir / "calib.jsonl"
     if calib_p.is_file():
@@ -542,7 +554,7 @@ def render_markdown(rep: Dict[str, Any]) -> str:
     lines = [
         f"# EidoCal-PTQ v{PANTRY_VERSION} — Independent Empirical QA / QC Audit Report",
         "",
-        f"- **Dataset:** `eidonix/eidocal-ptq` (v{PANTRY_VERSION})",
+        f"- **Dataset:** `local-inference-lab/eidocal-ptq` (v{PANTRY_VERSION})",
         f"- **Pool:** `{t['pool_rows']:,}` rows · **`{t['pool_est_tokens'] / 1e6:.2f}M` est. tokens**",
         f"- **OOD Eval:** `{t['eval_rows']:,}` rows · `{t['eval_est_tokens'] / 1e6:.2f}M` est. tokens",
         f"- **Code languages:** `{t['code_langs_present']}/{t['code_langs_expected']}` (missing: `{t['missing_code_langs']}`)",

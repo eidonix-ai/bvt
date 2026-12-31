@@ -5,7 +5,7 @@
 Key guarantees (EidoCal-PTQ v1.2.0):
   - Writes strictly zero-duplication per-model sidecars under:
       `v1.2/effort=<none|low|medium|high|max>/{pool,eval}/shard_00000.parquet`
-    joining 1:1 on `(row_id, row_sha256)` against `eidonix/eidocal-ptq`.
+    joining 1:1 on `(row_id, row_sha256)` against `local-inference-lab/eidocal-ptq`.
   - Fail-closed `trace_manifest.json` resume check (model_id, revision, effort, decoding, pantry SHA).
   - Deterministic per-row seed `sha256(f"{base_seed}:{row_id}")`.
   - Token-ID-exact `/v1/completions`: `input_ids = prompt_ids + completion_ids`, storing compact

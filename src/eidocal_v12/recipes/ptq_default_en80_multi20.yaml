@@ -1,7 +1,7 @@
-# EidoCal-PTQ v1.2.0 — Default General-Purpose MoE PTQ Recipe
+# EidoCal-PTQ v1.2.2 — Default General-Purpose MoE PTQ Recipe
 # Recommended baseline for GLM-5.4, Qwen4, Muse-Glimmer, and general reasoning MoEs.
 # Regime split: 54.90% raw_text | 20.22% non-thinking (effort=none) | 24.88% reasoning/multiturn (effort=high)
-# Languages: 80% English + 20% implicit remainder uniformly distributed across the other 15 human languages.
+# Languages: 80% English + 20% implicit remainder uniformly distributed across the other 16 human languages (incl. Czech).
 # Code: balanced polyglot core (Python/Rust/Java/C++/Go/TypeScript) + 18% implicit remainder across 30 long-tail languages.
 
 schema: eidocal.mix.v2

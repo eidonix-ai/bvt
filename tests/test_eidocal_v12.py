@@ -62,7 +62,7 @@ def test_default_recipe_exact_arithmetic() -> None:
     assert abs(reg["reasoning_or_multiturn"] - 24.878) < 1e-3, reg
     assert abs(sum(reg.values()) - 100.0) < 1e-4, reg
     assert len(DOMAINS) == 8
-    assert len(HUMAN_LANGUAGES) == 16
+    assert len(HUMAN_LANGUAGES) == 17
     assert len(PROGRAMMING_LANGUAGES) == 36
     # Verify code & structured_tools stay human-language unconstrained under per_domain!
     for lf in rec.leaves:
@@ -77,11 +77,12 @@ def test_implicit_remainder_float_tol_and_levenshtein() -> None:
     m, b = resolve_pct_map({"python": 33.333333, "rust": 33.333333, "java": 33.333334}, PROGRAMMING_LANGUAGES, "test")
     assert b is None and m is not None and len(m) == 3 and abs(sum(m.values()) - 1.0) < 1e-9
 
-    # Explicit k: 0 exclusion
+    # Explicit k: 0 exclusion (17 langs - english - excluded french = 15 remainder langs)
     m2, b2 = resolve_pct_map({"english": 80, "french": 0}, HUMAN_LANGUAGES, "languages")
     assert b2 is not None and m2 is not None
     assert "french" not in m2
-    assert abs(m2["korean"] - (20.0 / 14.0) / 100.0) < 1e-9
+    assert abs(m2["korean"] - (20.0 / 15.0) / 100.0) < 1e-9
+    assert abs(m2["czech"] - (20.0 / 15.0) / 100.0) < 1e-9
 
     # Typo suggestion
     try:
@@ -1007,9 +1008,11 @@ def test_v121_brandon_audit_upgrades() -> None:
     b_en, sc_en, _ = _detect_latin_lang("The quick brown fox jumps over the lazy dog and this is a long English paragraph with many common words that are easy to recognize.")
     b_fr, _, _ = _detect_latin_lang("Les scientifiques français ont publié une nouvelle étude dans cette revue pour expliquer pourquoi les résultats sont très importants avec plus de détails.")
     b_vi, _, _ = _detect_latin_lang("Các nhà khoa học Việt Nam đã công bố một nghiên cứu mới trong tạp chí này để giải thích tại sao kết quả lại rất quan trọng đối với cộng đồng.")
+    b_cs, _, _ = _detect_latin_lang("Česká vědecká komunita publikovala novou studii, která podrobně vysvětluje, proč jsou tyto výsledky velmi důležité pro další výzkum a praxi.")
     assert b_en == "english" and sc_en > 0.10
     assert b_fr == "french"
     assert b_vi == "vietnamese"
+    assert b_cs == "czech"
 
     # 4. All 7 shipped YAML recipes (including ptq_human_raw_only.yaml) resolve cleanly
     rec_dir = Path(__file__).resolve().parents[1] / "src" / "eidocal_v12" / "recipes"
@@ -1040,4 +1043,4 @@ if __name__ == "__main__":
     ]:
         fn()
         print(f"PASS: {fn.__name__}")
-    print("ALL EIDOCAL v1.2.1 UNIT TESTS PASSED (15/15)")
+    print("ALL EIDOCAL v1.2.2 UNIT TESTS PASSED (15/15)")
