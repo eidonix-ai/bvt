@@ -1,0 +1,126 @@
+{
+  "schema": "muse_glimmer.reasoning_eval_64k_merged.v1",
+  "timestamp_utc": "2026-12-31T01:22:08Z",
+  "arm": "bf16",
+  "arm_label": "bvt_v4_hyb_e4m3_550bpw_hw_64k",
+  "model_dir": "<sanitized_local_ckpt>",
+  "hw_act_h128_e4m3": true,
+  "benchmark": "gpqa_diamond",
+  "input_jsonl": "<sanitized_local_work>",
+  "input_sha256": "418479b961369e254dc6aa0633339000d09358653d85c35536c1342f809de337",
+  "max_new_tokens": 65536,
+  "temperature": 0.0,
+  "reasoning_effort": "xhigh",
+  "batch_size": 32,
+  "n_16k_reused": 173,
+  "n_64k_circleback": 25,
+  "full_64k_run": false,
+  "n_total": 198,
+  "correct": 180,
+  "acc_pct": 90.909,
+  "wilson_ci95_pct": [
+    86.09,
+    94.17
+  ],
+  "parse_fail_count": 4,
+  "parse_fail_rate_pct": 2.02,
+  "truncated_count": 4,
+  "truncation_rate_pct": 2.02,
+  "loop_detected_count": 1,
+  "hit_to_user_count": 194,
+  "parse_sources": {
+    "final_boxed": 194,
+    "parse_fail": 4
+  },
+  "total_gen_tokens": {
+    "mean": 7835.75,
+    "median": 3227.5,
+    "p95": 31969.0,
+    "max": 65536,
+    "sum": 1551478
+  },
+  "reasoning_tokens": {
+    "mean": 7674.04,
+    "median": 3073.0,
+    "p95": 31757.0,
+    "max": 65533,
+    "sum": 1519460
+  },
+  "final_tokens": {
+    "mean": 151.85,
+    "median": 148.0,
+    "p95": 283.0,
+    "max": 370,
+    "sum": 30066
+  },
+  "by_subset": {
+    "Biology": {
+      "correct": 16,
+      "total": 19,
+      "acc_pct": 84.21,
+      "ci95_pct": [
+        62.43,
+        94.48
+      ],
+      "truncated": 1,
+      "loop_detected": 0,
+      "parse_fail": 1
+    },
+    "Chemistry": {
+      "correct": 82,
+      "total": 93,
+      "acc_pct": 88.17,
+      "ci95_pct": [
+        80.05,
+        93.27
+      ],
+      "truncated": 3,
+      "loop_detected": 1,
+      "parse_fail": 3
+    },
+    "Physics": {
+      "correct": 82,
+      "total": 86,
+      "acc_pct": 95.35,
+      "ci95_pct": [
+        88.64,
+        98.18
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    }
+  },
+  "grader_primary": "cn8_grading_8ef59a64_sympy_1_14_0",
+  "grader_secondary": "uniform_symbolic_v1_unmodified",
+  "uniform_symbolic_v1": {
+    "correct": 180,
+    "n_total": 198,
+    "acc_pct": 90.909,
+    "wilson_ci95_pct": [
+      86.09,
+      94.17
+    ],
+    "delta_vs_8ef59a64": 0
+  },
+  "vs_16k_mcnemar_8ef59a64": {
+    "n": 198,
+    "both_correct": 164,
+    "both_wrong": 18,
+    "a_only": 16,
+    "b_only": 0,
+    "delta_correct": 16,
+    "delta_pp": 8.081,
+    "exact_mcnemar_p": 0.0
+  },
+  "vs_16k_mcnemar_uniform_sym": {
+    "n": 198,
+    "both_correct": 164,
+    "both_wrong": 18,
+    "a_only": 16,
+    "b_only": 0,
+    "delta_correct": 16,
+    "delta_pp": 8.081,
+    "exact_mcnemar_p": 0.0
+  }
+}
