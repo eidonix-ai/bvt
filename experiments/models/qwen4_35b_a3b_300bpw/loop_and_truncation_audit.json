@@ -1,0 +1,318 @@
+{
+  "schema": "qwen4.loop_and_truncation_audit.v1",
+  "timestamp_utc": "2026-12-31T02:16:34Z",
+  "model": "Qwen4-35B-A3B-BVT-HYB-E4M3-3.00bpw",
+  "scope": "Final uncapped 64K merged 758-item suite (AIME 24+25 64K [60] + GPQA Diamond 64K [198] + MATH-500 32K/64K [500])",
+  "summary": {
+    "n_total": 758,
+    "total_truncated": 13,
+    "total_truncation_rate_pct": 1.72,
+    "total_loop_detected": 3,
+    "non_truncated_total": 745,
+    "non_truncated_parse_fail_count": 0,
+    "by_benchmark": {
+      "aime2425_64k": {
+        "n": 60,
+        "truncated": 4,
+        "loop_detected": 0,
+        "parse_fail": 4,
+        "non_trunc_parse_fail": 0
+      },
+      "gpqa_diamond_64k": {
+        "n": 198,
+        "truncated": 9,
+        "loop_detected": 3,
+        "parse_fail": 9,
+        "non_trunc_parse_fail": 0
+      },
+      "math500_uncapped": {
+        "n": 500,
+        "truncated": 0,
+        "loop_detected": 0,
+        "parse_fail": 0,
+        "non_trunc_parse_fail": 0
+      }
+    },
+    "stage1_16k_counts": {
+      "aime2425_16k_truncated": 8,
+      "aime2425_32k_truncated": 4,
+      "gpqa_diamond_16k_truncated": 31,
+      "gpqa_diamond_16k_loop_detected": 1,
+      "gpqa_64k_rescued_correct": 15,
+      "aime_32k_rescued_correct": 4,
+      "aime_64k_rescued_correct": 0
+    }
+  },
+  "truncated_items": [
+    {
+      "id": "aime24_03",
+      "benchmark": "aime2425",
+      "subset": "aime24",
+      "total_gen_tokens": 65536,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "truncated": true,
+      "loop_detected": false,
+      "parse_fail": true,
+      "correct": false,
+      "loop_onset_diagnostic": {
+        "has_loop_signal": false,
+        "text_len_chars": 158342
+      }
+    },
+    {
+      "id": "aime24_21",
+      "benchmark": "aime2425",
+      "subset": "aime24",
+      "total_gen_tokens": 65536,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "truncated": true,
+      "loop_detected": false,
+      "parse_fail": true,
+      "correct": false,
+      "loop_onset_diagnostic": {
+        "has_loop_signal": false,
+        "text_len_chars": 135302
+      }
+    },
+    {
+      "id": "aime25_14",
+      "benchmark": "aime2425",
+      "subset": "aime25",
+      "total_gen_tokens": 65536,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "truncated": true,
+      "loop_detected": false,
+      "parse_fail": true,
+      "correct": false,
+      "loop_onset_diagnostic": {
+        "has_loop_signal": false,
+        "text_len_chars": 141160
+      }
+    },
+    {
+      "id": "aime25_29",
+      "benchmark": "aime2425",
+      "subset": "aime25",
+      "total_gen_tokens": 65536,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "truncated": true,
+      "loop_detected": false,
+      "parse_fail": true,
+      "correct": false,
+      "loop_onset_diagnostic": {
+        "has_loop_signal": true,
+        "kind": "repeated_line",
+        "pattern_preview": "$$f(x) = \\frac{(x-18)(x-72)(x-98)(x-k)}{x}$$",
+        "repeat_count": 29,
+        "first_onset_char": 21668,
+        "text_len_chars": 186940
+      }
+    },
+    {
+      "id": "gpqa_diamond_008",
+      "benchmark": "gpqa_diamond",
+      "subset": "Chemistry",
+      "total_gen_tokens": 65536,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "truncated": true,
+      "loop_detected": false,
+      "parse_fail": true,
+      "correct": false,
+      "loop_onset_diagnostic": {
+        "has_loop_signal": false,
+        "text_len_chars": 177866
+      }
+    },
+    {
+      "id": "gpqa_diamond_032",
+      "benchmark": "gpqa_diamond",
+      "subset": "Chemistry",
+      "total_gen_tokens": 65536,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "truncated": true,
+      "loop_detected": false,
+      "parse_fail": true,
+      "correct": false,
+      "loop_onset_diagnostic": {
+        "has_loop_signal": false,
+        "text_len_chars": 161616
+      }
+    },
+    {
+      "id": "gpqa_diamond_069",
+      "benchmark": "gpqa_diamond",
+      "subset": "Chemistry",
+      "total_gen_tokens": 65536,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "truncated": true,
+      "loop_detected": true,
+      "parse_fail": true,
+      "correct": false,
+      "loop_onset_diagnostic": {
+        "has_loop_signal": false,
+        "text_len_chars": 167009
+      }
+    },
+    {
+      "id": "gpqa_diamond_079",
+      "benchmark": "gpqa_diamond",
+      "subset": "Biology",
+      "total_gen_tokens": 65536,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "truncated": true,
+      "loop_detected": false,
+      "parse_fail": true,
+      "correct": false,
+      "loop_onset_diagnostic": {
+        "has_loop_signal": false,
+        "text_len_chars": 152664
+      }
+    },
+    {
+      "id": "gpqa_diamond_081",
+      "benchmark": "gpqa_diamond",
+      "subset": "Chemistry",
+      "total_gen_tokens": 65536,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "truncated": true,
+      "loop_detected": false,
+      "parse_fail": true,
+      "correct": false,
+      "loop_onset_diagnostic": {
+        "has_loop_signal": false,
+        "text_len_chars": 172703
+      }
+    },
+    {
+      "id": "gpqa_diamond_127",
+      "benchmark": "gpqa_diamond",
+      "subset": "Biology",
+      "total_gen_tokens": 65536,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "truncated": true,
+      "loop_detected": true,
+      "parse_fail": true,
+      "correct": false,
+      "loop_onset_diagnostic": {
+        "has_loop_signal": false,
+        "text_len_chars": 131899
+      }
+    },
+    {
+      "id": "gpqa_diamond_130",
+      "benchmark": "gpqa_diamond",
+      "subset": "Chemistry",
+      "total_gen_tokens": 65536,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "truncated": true,
+      "loop_detected": false,
+      "parse_fail": true,
+      "correct": false,
+      "loop_onset_diagnostic": {
+        "has_loop_signal": false,
+        "text_len_chars": 176347
+      }
+    },
+    {
+      "id": "gpqa_diamond_145",
+      "benchmark": "gpqa_diamond",
+      "subset": "Chemistry",
+      "total_gen_tokens": 65536,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "truncated": true,
+      "loop_detected": false,
+      "parse_fail": true,
+      "correct": false,
+      "loop_onset_diagnostic": {
+        "has_loop_signal": false,
+        "text_len_chars": 145241
+      }
+    },
+    {
+      "id": "gpqa_diamond_147",
+      "benchmark": "gpqa_diamond",
+      "subset": "Chemistry",
+      "total_gen_tokens": 65536,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "truncated": true,
+      "loop_detected": true,
+      "parse_fail": true,
+      "correct": false,
+      "loop_onset_diagnostic": {
+        "has_loop_signal": true,
+        "kind": "repeated_line",
+        "pattern_preview": "Hmm, hmm, hmm. Hmm. Hmm, hmm. Hmm.",
+        "repeat_count": 54,
+        "first_onset_char": 149199,
+        "text_len_chars": 164643
+      }
+    }
+  ],
+  "loop_detected_items": [
+    {
+      "id": "gpqa_diamond_069",
+      "benchmark": "gpqa_diamond",
+      "subset": "Chemistry",
+      "total_gen_tokens": 65536,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "truncated": true,
+      "loop_detected": true,
+      "parse_fail": true,
+      "correct": false,
+      "loop_onset_diagnostic": {
+        "has_loop_signal": false,
+        "text_len_chars": 167009
+      }
+    },
+    {
+      "id": "gpqa_diamond_127",
+      "benchmark": "gpqa_diamond",
+      "subset": "Biology",
+      "total_gen_tokens": 65536,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "truncated": true,
+      "loop_detected": true,
+      "parse_fail": true,
+      "correct": false,
+      "loop_onset_diagnostic": {
+        "has_loop_signal": false,
+        "text_len_chars": 131899
+      }
+    },
+    {
+      "id": "gpqa_diamond_147",
+      "benchmark": "gpqa_diamond",
+      "subset": "Chemistry",
+      "total_gen_tokens": 65536,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "truncated": true,
+      "loop_detected": true,
+      "parse_fail": true,
+      "correct": false,
+      "loop_onset_diagnostic": {
+        "has_loop_signal": true,
+        "kind": "repeated_line",
+        "pattern_preview": "Hmm, hmm, hmm. Hmm. Hmm, hmm. Hmm.",
+        "repeat_count": 54,
+        "first_onset_char": 149199,
+        "text_len_chars": 164643
+      }
+    }
+  ]
+}

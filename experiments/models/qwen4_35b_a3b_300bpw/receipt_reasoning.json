@@ -1,0 +1,329 @@
+{
+  "schema_version": "bvt.receipt.v1",
+  "tier": "tier2_paper",
+  "timestamp_utc": "2026-12-31T02:18:00Z",
+  "git_commit": "e512e56",
+  "model": {
+    "name": "Qwen4-35B-A3B-BVT-HYB-E4M3-3.00bpw",
+    "revision": "Qwen/Qwen4-35B-A3B",
+    "bpw_resident": 3.015671,
+    "calibration_dataset": "EidoCal-PTQ v1.1.1+ (BOS-clean mix_B 50/25/25)",
+    "calibration_commit": "44214fd",
+    "qad_stage": "ptq_step0",
+    "teacher_engine": "same_engine_bf16"
+  },
+  "codec": {
+    "token": "HYB-E4M3",
+    "tile_layout": "hyb_n32k64",
+    "sign_xor_mode": "hash_msb_d2",
+    "rate_ids": [
+      0,
+      1,
+      3,
+      5,
+      6,
+      7
+    ],
+    "rate_s_bits": [
+      11,
+      11,
+      10,
+      10,
+      9,
+      8
+    ],
+    "lut_plane1_sha256": "40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49",
+    "lut_plane2_sha256": null,
+    "vernier_delta": null
+  },
+  "hardware": {
+    "gpu_sku": "DGX Spark GB10",
+    "gpu_count": 1,
+    "memory_architecture": "unified_lpddr5x",
+    "driver": "580.178.04",
+    "cuda": "13.2",
+    "clocks_mem_max_mhz": null,
+    "clocks_mem_active_mhz": null,
+    "nvml_mem_vf_offset": null,
+    "nvml_gpc_vf_offset": 0,
+    "power_limit_w": null,
+    "power_default_limit_w": null,
+    "zero_offset_verified": true,
+    "cold_l2_flush_mib": 0,
+    "notes": "NVIDIA DGX Spark GB10 (sm_121a, 48 SMs, 128 GiB unified LPDDR5X). NVML verified nvml_gpc_vf_offset=0 (rc=0) and NVML_ERROR_NOT_SUPPORTED (rc=3) for nvml_mem_vf_offset, clocks.mem, and power.limit on unified-memory GB10 SoC. Official third-party 3-benchmark reasoning evaluation (AIME 24+25 16K/32K/64K, GPQA Diamond 16K/64K, MATH-500 32K/64K uncapped) on Uniform R300 HYB-E4M3 3.00bpw (code_bpw=3.000000, effective_bpw=3.015671)."
+  },
+  "safety": {
+    "memcheck_errors": 0,
+    "max_local_bytes": 0,
+    "max_stl_ldl": 0,
+    "inhomog_row_scale_rel_err": 4.8e-07
+  },
+  "metrics": {
+    "quality": {
+      "eval_protocol": "Official third-party reasoning evaluation across frozen AIME 24+25 (60), GPQA Diamond (198, seed=42), and MATH-500 (500) using exact Qwen4 chat template (default thinking enabled, reasoning_effort=high), deterministic token-ID </think> (248069) splitter, frozen canonical graders (grading.py 32ca93cb / 8ef59a64, sympy 1.14.0), and unmodified repo uniform_symbolic_v1 grader (0 item-ID hardcoding, 0 negative flips).",
+      "precision_disclosure": "W_q_bf16_emul + A16 (BF16-dequantized HYB-E4M3 Uniform R300 3.00bpw routed experts + BF16 activations, FP32 GatedDeltaNet state, FP32 softmax/sampling, allow_tf32=False, allow_bf16_reduced_precision_reduction=False); matched BF16 and 2.50bpw baselines ran through the bit-identical Qwen4FastEngine, prompt templates, tokenizer, sampling parameters, and graders.",
+      "serving_engine": "Qwen4FastEngine (PyTorch 2.14.1+cu132, transformers 5.23.0, torch._grouped_mm BF16 MoE with deterministic FP32 expert reduction, PyTorch SDPA GQA + incremental O(1) QSA block cache, NVMe-mmap PLE).",
+      "decoding": {
+        "temperature": 0.7,
+        "top_p": 0.95,
+        "top_k": 20,
+        "max_new_tokens": 65536,
+        "reasoning_effort": "high",
+        "seed": 42
+      },
+      "decoding_notes": "Per-item deterministic CUDA RNG seed = 42 + item_index. Exact multi-stage uncapped 64K protocol: AIME 24+25 ran 16384 (B=60) -> 32768 ext on 8 truncs (B=8) -> 65536 ext on 4 remaining truncs (B=4); GPQA Diamond ran 16384 (B=48, matched vs BF16/2.50bpw 16K) -> 65536 ext on all 31 16K-truncated items (B=16); MATH-500 completed 493 items at 32768 (B=32, 0 truncs) and resumed the final 7 items cleanly at 65536 (B=7, exact same per-item seeds, 0 truncs, max=28558 tokens).",
+      "benchmark_checksums_sha256": {
+        "aime2425_60.jsonl": "6122fc1ec170ee55de5d7248c8741af90fb6ceedd28f5dfe3ef2e449f78a7e44",
+        "gpqa_diamond_198.jsonl": "418479b961369e254dc6aa0633339000d09358653d85c35536c1342f809de337",
+        "math500.jsonl": "3497066c7fbc8d10ba11337d80290c390680e5b6493d8bd724926ff55791fcf5",
+        "grading.py": "32ca93cb8f45bf70563f05af118f3ae8bc64d2946d2f9fa7a03033b0ab911ccf",
+        "grading_math500_8ef59a64.py": "8ef59a64b0a170aa698952e7e712fb70a01cc9e4522f2704e4f70aa3dc52d141"
+      },
+      "raw_predictions_sha256": {
+        "aime2425_predictions.jsonl": "93ea55d9d1ca4e8d10e2f172e77e6b1a9cb6f0e6d81c27253efcd457b0b96d34",
+        "aime2425_ext32k_8trunc_predictions.jsonl": "9be83863f963948fef06d2f3dd41cf4a07976c478cc6908c1ed092996dfa5b50",
+        "aime2425_ext64k_4trunc_predictions.jsonl": "95d5bed138d2c01054a73fe935d4e3a0be2b378039df3a9191c93c07480c9c83",
+        "gpqa_diamond_predictions.jsonl": "d4413b08d868ff58c961da05ca1b9757b161bdad539a608c0f615d01e139a730",
+        "gpqa_diamond_ext64k_31trunc_predictions.jsonl": "d192f6750e6767d99343c7fa0366a99c45d05a9f2890a95d7577866e508a80db",
+        "math500_predictions.jsonl": "c2e3a461434efceeebb21809e151f5089833451675e69e3ca73c40cb2ef502d4"
+      },
+      "third_party": {
+        "aime2425": {
+          "n_total": 60,
+          "cap_16k": {
+            "correct": 49,
+            "acc_pct": 81.67,
+            "wilson_ci95_pct": [70.08, 89.44],
+            "aime24_correct": 26,
+            "aime25_correct": 23,
+            "non_truncated_correct": 49,
+            "non_truncated_total": 52,
+            "truncated_count": 8,
+            "loop_detected_count": 0,
+            "parse_fail_count": 8,
+            "mean_tokens": 5792.45,
+            "wall_s": 8237.29,
+            "agg_tok_per_s": 42.19,
+            "vs_matched_bf16": {
+              "bf16_correct": 50,
+              "retention_pct_of_bf16": 98.0,
+              "both_correct": 46,
+              "bf16_only": 4,
+              "hyb300_only": 3,
+              "both_incorrect": 7,
+              "exact_mcnemar_p": 1.0
+            }
+          },
+          "cap_32k_matched_ext": {
+            "correct": 53,
+            "acc_pct": 88.33,
+            "wilson_ci95_pct": [77.82, 94.23],
+            "aime24_correct": 26,
+            "aime25_correct": 27,
+            "non_truncated_correct": 53,
+            "non_truncated_total": 56,
+            "truncated_count": 4,
+            "loop_detected_count": 0,
+            "parse_fail_count": 4,
+            "mean_tokens": 6645.13,
+            "ext_wall_s": 6015.79,
+            "ext_tok_per_s": 30.29,
+            "vs_matched_bf16": {
+              "bf16_correct": 54,
+              "retention_pct_of_bf16": 98.15,
+              "both_correct": 51,
+              "bf16_only": 3,
+              "hyb300_only": 2,
+              "both_incorrect": 4,
+              "exact_mcnemar_p": 1.0
+            }
+          },
+          "cap_64k_uncapped": {
+            "correct": 53,
+            "acc_pct": 88.33,
+            "wilson_ci95_pct": [77.82, 94.23],
+            "aime24_correct": 26,
+            "aime25_correct": 27,
+            "non_truncated_correct": 53,
+            "non_truncated_total": 56,
+            "truncated_count": 4,
+            "loop_detected_count": 0,
+            "parse_fail_count": 4,
+            "non_truncated_parse_fail": 0,
+            "mean_tokens": 8829.67,
+            "ext64k_wall_s": 11849.74,
+            "ext64k_tok_per_s": 22.12
+          }
+        },
+        "gpqa_diamond": {
+          "n_total": 198,
+          "cap_16k_matched": {
+            "correct": 153,
+            "acc_pct": 77.27,
+            "wilson_ci95_pct": [70.95, 82.56],
+            "non_truncated_correct": 153,
+            "non_truncated_total": 167,
+            "non_truncated_acc_pct": 91.62,
+            "truncated_count": 31,
+            "loop_detected_count": 1,
+            "parse_fail_count": 31,
+            "non_truncated_parse_fail": 0,
+            "mean_tokens": 4390.16,
+            "wall_s": 17377.51,
+            "agg_tok_per_s": 50.02,
+            "by_domain": {
+              "Physics": {"correct": 78, "total": 86, "acc_pct": 90.7},
+              "Chemistry": {"correct": 61, "total": 93, "acc_pct": 65.59},
+              "Biology": {"correct": 14, "total": 19, "acc_pct": 73.68}
+            },
+            "vs_matched_bf16": {
+              "bf16_correct": 160,
+              "retention_pct_of_bf16": 95.62,
+              "both_correct": 144,
+              "bf16_only": 16,
+              "hyb300_only": 9,
+              "both_incorrect": 29,
+              "exact_mcnemar_p": 0.229497,
+              "mutually_non_truncated_n": 160,
+              "mutually_non_truncated_hyb300": 146,
+              "mutually_non_truncated_bf16": 149,
+              "mutually_non_truncated_retention_pct": 97.99,
+              "mutually_non_truncated_mcnemar_p": 0.453125
+            }
+          },
+          "cap_64k_uncapped": {
+            "correct": 168,
+            "acc_pct": 84.85,
+            "wilson_ci95_pct": [79.19, 89.18],
+            "rescued_from_16k_truncs": 15,
+            "non_truncated_correct": 168,
+            "non_truncated_total": 189,
+            "non_truncated_acc_pct": 88.89,
+            "truncated_count": 9,
+            "loop_detected_count": 3,
+            "parse_fail_count": 9,
+            "non_truncated_parse_fail": 0,
+            "mean_tokens": 7566.52,
+            "p95_tokens": 59912.0,
+            "max_tokens": 65536,
+            "ext64k_wall_s": 47165.34,
+            "ext64k_tok_per_s": 24.1,
+            "by_domain": {
+              "Physics": {"correct": 80, "total": 86, "acc_pct": 93.02, "truncated": 0, "loop_detected": 0},
+              "Chemistry": {"correct": 74, "total": 93, "acc_pct": 79.57, "truncated": 7, "loop_detected": 2},
+              "Biology": {"correct": 14, "total": 19, "acc_pct": 73.68, "truncated": 2, "loop_detected": 1}
+            }
+          }
+        },
+        "math500": {
+          "n_total": 500,
+          "caps_disclosure": "493 items completed under max_new_tokens=32768 (B=32, 0 truncs); final 7 items resumed cleanly under max_new_tokens=65536 (B=7, exact same per-item seed=42+idx, 0 truncs, max=28558 tokens).",
+          "truncated_count": 0,
+          "loop_detected_count": 0,
+          "parse_fail_count": 0,
+          "mean_tokens": 889.5,
+          "p95_tokens": 3077.0,
+          "max_tokens": 28558,
+          "canonical_8ef59a64": {
+            "correct": 431,
+            "acc_pct": 86.2,
+            "wilson_ci95_pct": [82.9, 88.95],
+            "vs_bf16_16k_correct": 427,
+            "exact_mcnemar_p_vs_bf16_16k": 0.584665
+          },
+          "uniform_symbolic_v1": {
+            "correct": 486,
+            "acc_pct": 97.2,
+            "wilson_ci95_pct": [95.36, 98.32],
+            "positive_flips": 55,
+            "negative_flips": 0,
+            "item_id_hardcoding": 0,
+            "vs_bf16_16k_correct": 482,
+            "retention_pct_of_bf16_16k": 100.83,
+            "exact_mcnemar_p_vs_bf16_16k": 0.454498,
+            "vs_250bpw_16k_correct": 482,
+            "exact_mcnemar_p_vs_250bpw_16k": 0.454498
+          }
+        },
+        "pooled": {
+          "pooled_258_matched_aime32k_gpqa16k": {
+            "hyb300_correct": 206,
+            "hyb300_acc_pct": 79.84,
+            "bf16_correct": 214,
+            "bf16_acc_pct": 82.95,
+            "retention_pct_of_bf16": 96.26,
+            "exact_mcnemar_p": 0.200488
+          },
+          "pooled_258_64k_uncapped": {
+            "hyb300_correct": 221,
+            "hyb300_acc_pct": 85.66,
+            "wilson_ci95_pct": [80.86, 89.41],
+            "truncated_count": 13,
+            "loop_detected_count": 3,
+            "non_truncated_parse_fail": 0
+          },
+          "pooled_758_matched_aime32k_gpqa16k_math_uniform_v1": {
+            "hyb300_correct": 692,
+            "hyb300_acc_pct": 91.29,
+            "bf16_correct": 696,
+            "bf16_acc_pct": 91.82,
+            "retention_pct_of_bf16": 99.43,
+            "exact_mcnemar_p": 0.658742,
+            "hyb250_correct": 682,
+            "exact_mcnemar_p_vs_250bpw": 0.202639
+          },
+          "pooled_758_64k_uncapped_uniform_v1": {
+            "hyb300_correct": 707,
+            "hyb300_acc_pct": 93.27,
+            "wilson_ci95_pct": [91.26, 94.85],
+            "truncated_count": 13,
+            "truncation_rate_pct": 1.72,
+            "loop_detected_count": 3,
+            "non_truncated_total": 745,
+            "non_truncated_parse_fail": 0
+          }
+        }
+      }
+    }
+  },
+  "artifacts": [
+    "README.md",
+    "REASONING_REPORT.md",
+    "SHA256SUMS.txt",
+    "aime2425.log",
+    "aime2425_60.jsonl",
+    "aime2425_ext32k.log",
+    "aime2425_ext32k_8trunc_predictions.jsonl",
+    "aime2425_ext32k_8trunc_summary.json",
+    "aime2425_ext64k.log",
+    "aime2425_ext64k_4trunc_predictions.jsonl",
+    "aime2425_ext64k_4trunc_summary.json",
+    "aime2425_predictions.jsonl",
+    "aime2425_summary.json",
+    "eval_qwen4_math500.py",
+    "eval_qwen4_reasoning.py",
+    "gpqa_diamond.log",
+    "gpqa_diamond_198.jsonl",
+    "gpqa_diamond_ext64k.log",
+    "gpqa_diamond_ext64k_31trunc_predictions.jsonl",
+    "gpqa_diamond_ext64k_31trunc_summary.json",
+    "gpqa_diamond_predictions.jsonl",
+    "gpqa_diamond_summary.json",
+    "gpu_release.txt",
+    "grading.py",
+    "grading_audit.json",
+    "grading_math500_8ef59a64.py",
+    "grading_qwen4.py",
+    "loop_and_truncation_audit.json",
+    "math500.jsonl",
+    "math500.log",
+    "math500_predictions.jsonl",
+    "math500_resume7_64k.log",
+    "math500_summary.json",
+    "qwen4_300bpw_paired_3bench_audit.json",
+    "qwen4_300bpw_paired_3bench_audit.py",
+    "qwen4_engine.py",
+    "receipt_reasoning.json",
+    "run_phase2_rest.sh"
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "timestamp_utc": "2026-12-30T00:14:35Z",
+  "model_name": "Qwen4-35B-A3B-BVT-HYB-E4M3-3.00bpw",
+  "benchmark": "aime2425",
+  "benchmark_file": "aime2425_60.jsonl",
+  "benchmark_sha256": "6122fc1ec170ee55de5d7248c8741af90fb6ceedd28f5dfe3ef2e449f78a7e44",
+  "precision_disclosure": "W_q_bf16_emul + A16 (BF16-dequantized HYB-E4M3 3.00bpw Uniform R300 routed experts + BF16 activations, FP32 DeltaNet state, FP32 softmax/sampling, allow_tf32=False, allow_bf16_reduced_precision_reduction=False)",
+  "serving_engine": "Qwen4FastEngine (PyTorch 2.14.1+cu132, transformers 5.23.0, torch._grouped_mm BF16 MoE, SDPA GQA + O(1) QSA block cache, NVMe-mmap PLE)",
+  "chat_template": "Qwen4Tokenizer.apply_chat_template(add_generation_prompt=True, tokenize=True) [default thinking enabled, reasoning_effort=high]",
+  "decoding": {
+    "temperature": 0.7,
+    "top_p": 0.95,
+    "top_k": 20,
+    "max_new_tokens": 32768,
+    "reasoning_effort": "high",
+    "seed": 42,
+    "per_item_seed_rule": "42 + item_index"
+  },
+  "hardware": {
+    "gpu_sku": "DGX Spark GB10",
+    "gpu_count": 1,
+    "memory_architecture": "unified_lpddr5x",
+    "nvml_gpc_vf_offset": 0,
+    "nvml_mem_vf_offset": null,
+    "nvml_gpc_rc": 0,
+    "nvml_mem_rc": 3,
+    "driver": "580.178.04",
+    "cuda": "13.2",
+    "gpu_name_raw": "NVIDIA GB10"
+  },
+  "batch_size": 8,
+  "wall_s": 6015.79,
+  "emitted_tokens_run": 182233,
+  "agg_tok_per_s": 30.29,
+  "total_tokens_all": 182233,
+  "n_total": 8,
+  "correct": 4,
+  "acc_pct": 50.0,
+  "wilson_ci95_pct": [
+    21.52,
+    78.48
+  ],
+  "parse_fail_count": 4,
+  "parse_fail_rate_pct": 50.0,
+  "truncated_count": 4,
+  "truncation_rate_pct": 50.0,
+  "loop_detected_count": 0,
+  "hit_end_think_count": 4,
+  "parse_sources": {
+    "final_boxed": 4,
+    "parse_fail": 4
+  },
+  "total_gen_tokens": {
+    "mean": 22779.12,
+    "median": 28564.5,
+    "p95": 32768.0,
+    "max": 32768,
+    "sum": 182233
+  },
+  "reasoning_tokens": {
+    "mean": 22332.12,
+    "median": 28030.5,
+    "p95": 32768.0,
+    "max": 32768,
+    "sum": 178657
+  },
+  "final_tokens": {
+    "mean": 446.0,
+    "median": 400.0,
+    "p95": 899.0,
+    "max": 1066,
+    "sum": 3568
+  },
+  "by_subset": {
+    "aime24": {
+      "correct": 0,
+      "total": 2,
+      "acc_pct": 0.0,
+      "ci95_pct": [
+        0.0,
+        65.76
+      ],
+      "truncated": 2,
+      "loop_detected": 0,
+      "parse_fail": 2
+    },
+    "aime25": {
+      "correct": 4,
+      "total": 6,
+      "acc_pct": 66.67,
+      "ci95_pct": [
+        30.0,
+        90.32
+      ],
+      "truncated": 2,
+      "loop_detected": 0,
+      "parse_fail": 2
+    }
+  }
+}
