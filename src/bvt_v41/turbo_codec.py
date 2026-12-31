@@ -29,6 +29,8 @@ from typing import Any, Dict, Optional, Tuple
 import numpy as np
 import torch
 
+from .eb_moe_gauge import FLARE_RS_MIN
+
 FROZEN_ABI_SPEC = "bvt_v4_n32k64"
 TILE_LAYOUT_N32K64 = "hyb_n32k64"
 SIGN_XOR_D2 = "hash_msb_d2"
@@ -473,26 +475,41 @@ class BvtV4EncoderContext:
         self.k32_perm_t, self.k32_inv_t = get_k32_perm(device)
 
     def prep_ldlq(self, H: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, list[torch.Tensor]]:
-        Hr_f = fwht128_k32perm_torch(fwht128_k32perm_torch(H.float()).t()).t()
-        Hr_f = 0.5 * (Hr_f + Hr_f.t())
-        L_f, info1 = torch.linalg.cholesky_ex(Hr_f)
+        """Strict trace-normalized LDLQ Cholesky prep (zero fixed 1e-5/1e-6 floor).
+
+        Normalizes `Hr` by `max(mean(diag(Hr)), 1e-30)` in FP64 BEFORE Cholesky so that
+        LDLQ error propagation and row-scale polish remain strictly scale-invariant across
+        extreme Hessian dynamic ranges (e.g. Kimi-K3.1-Pro L12 post-SiTU `H_mid ~ 6.64e-7`).
+        """
+        Hr_d = fwht128_k32perm_torch(fwht128_k32perm_torch(H.double()).t()).t()
+        Hr_d = 0.5 * (Hr_d + Hr_d.t())
+        mean_diag = float(torch.diagonal(Hr_d).mean().item())
+        tr_safe = max(mean_diag, 1e-30)
+        Hr_unit_d = Hr_d / tr_safe
+        Hr_unit_f = Hr_unit_d.float()
+        L_f, info1 = torch.linalg.cholesky_ex(Hr_unit_f)
         if int(info1.item()) == 0:
             U_f, info2 = torch.linalg.cholesky_ex(torch.cholesky_inverse(L_f), upper=True)
         else:
             info2 = info1
         if int(info1.item()) == 0 and int(info2.item()) == 0 and torch.isfinite(U_f).all():
             U = U_f
-            Hr = Hr_f
+            Hr = Hr_unit_f
         else:
-            Hr_d = Hr_f.double()
-            try:
-                L = torch.linalg.cholesky(Hr_d)
-            except RuntimeError:
-                diag_m = float(torch.diagonal(Hr_d).mean().item())
-                Hr_d.diagonal().add_(max(diag_m, 1e-6) * 1e-2)
-                L = torch.linalg.cholesky(Hr_d)
+            L = None
+            eye_d = torch.eye(H.shape[0], device=H.device, dtype=torch.float64)
+            for extra_rel in (0.0, 1e-4, 1e-3, 1e-2, 5e-2, 1.5e-1, 5e-1, 1.0):
+                cand = Hr_unit_d if extra_rel == 0.0 else (Hr_unit_d + extra_rel * eye_d)
+                L_c, info_c = torch.linalg.cholesky_ex(cand)
+                if int(info_c.item()) == 0 and bool(torch.isfinite(L_c).all()):
+                    L = L_c
+                    Hr_unit_d = cand
+                    break
+            if L is None:
+                Hr_unit_d = eye_d
+                L = eye_d
             U = torch.linalg.cholesky(torch.cholesky_inverse(L), upper=True).float()
-            Hr = Hr_d.float()
+            Hr = Hr_unit_d.float()
         K = H.shape[0]
         n_blk = K // 32
         h_rings = []
@@ -503,11 +520,17 @@ class BvtV4EncoderContext:
         return U, Hr.float(), h_rings
 
     def prep_ldlq_batch(self, H_list: list[torch.Tensor]) -> list[Tuple[torch.Tensor, torch.Tensor, list[torch.Tensor]]]:
-        """Batched FP32-first LDLQ Cholesky with per-index FP64 fallback (zero batch-wide regression)."""
+        """Batched trace-normalized FP32-first LDLQ Cholesky with per-index strict FP64 fallback."""
         B = len(H_list)
         if B == 1:
             return [self.prep_ldlq(H_list[0])]
-        H_b = torch.stack([h.float() for h in H_list], dim=0)
+        # Normalize each Hessian in FP64 BEFORE casting to FP32 so sub-1e-6 Hessians never underflow!
+        H_unit_list = []
+        for h in H_list:
+            hd = h.double()
+            tr_safe = max(float(torch.diagonal(hd).mean().item()), 1e-30)
+            H_unit_list.append((hd / tr_safe).float())
+        H_b = torch.stack(H_unit_list, dim=0)
         Hr_b = fwht128_k32perm_torch(fwht128_k32perm_torch(H_b).transpose(-1, -2)).transpose(-1, -2)
         Hr_b = 0.5 * (Hr_b + Hr_b.transpose(-1, -2))
         L_b, info1 = torch.linalg.cholesky_ex(Hr_b)
@@ -622,9 +645,9 @@ class BvtV4EncoderContext:
             ratio = ((W_h * QH).sum(dim=1) / (Q_scaled * QH).sum(dim=1).clamp_min(1e-12)).clamp(0.5, 2.0)
             s = s * ratio
 
-        # Exact hardware row_scale_fp16 = (s / lut_rms) in FP16!
+        # Exact hardware row_scale_fp16 = clamp_min(s / lut_rms, FLARE_RS_MIN) in FP16!
         # Reconstruct exact W_hat_h = (Q_unit * lut_rms) * row_scale_fp16 so bit-exact roundtrip == 0.0!
-        rs_fp16_g = (s / lut_rms).to(torch.float16)
+        rs_fp16_g = (s / lut_rms).clamp_min(FLARE_RS_MIN).to(torch.float16)
         W_hat_h = (Q_unit * lut_rms) * rs_fp16_g.float()[:, None]
         W_hat = inv_fwht128_k32perm_torch(W_hat_h)
         direct_closed_frac = float(self.cnt.item()) / float(max(n_rings_tot, 1))
@@ -761,7 +784,7 @@ def encode_batch_matrices_n32k64(
         ratio = ((W_h * QH).sum(dim=2) / (Q_scaled * QH).sum(dim=2).clamp_min(1e-12)).clamp(0.5, 2.0)
         s = s * ratio
 
-    rs_fp16_g = (s / lut_rms).to(torch.float16)  # [B, N]
+    rs_fp16_g = (s / lut_rms).clamp_min(FLARE_RS_MIN).to(torch.float16)  # [B, N]
     W_hat_h = (Q_unit * lut_rms) * rs_fp16_g.float()[:, :, None]
     W_hat = inv_fwht128_k32perm_torch(W_hat_h)
     direct_closed_frac = float(ctx.cnt.item()) / float(max(n_rings_tot, 1))

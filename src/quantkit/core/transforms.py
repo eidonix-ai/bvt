@@ -661,7 +661,7 @@ class HessianAndTransformEngine:
                         h_mid_pool[r],
                         n0_prior=self.cfg.eb_n0_w2,
                         damp=self.cfg.damp_w2,
-                        ledoit_wolf_eta=self.cfg.ledoit_wolf_eta,
+                        ledoit_wolf_eta=self.cfg.effective_lw_eta_w2(),
                         max_damp=self.cfg.max_damp,
                     )
                     w_batch.append(w2_r)

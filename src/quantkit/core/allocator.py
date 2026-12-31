@@ -97,6 +97,8 @@ class WarpedInvertedHannProfile(DepthSensitivityProfile):
             )
             if int(lay) in loop_set:
                 g *= float(policy.warped_hann_loop_boost)
+            if float(policy.cascade_amp) > 0.0 and int(policy.cascade_cutoff) > 0 and idx < int(policy.cascade_cutoff):
+                g += float(policy.cascade_amp) * ((1.0 - idx / float(policy.cascade_cutoff)) ** float(policy.cascade_power))
             raw[int(lay)] = g
         mean_g = sum(raw.values()) / max(len(raw), 1)
         norm = {l: v / max(mean_g, 1e-12) for l, v in raw.items()}

@@ -33,6 +33,7 @@ class TransformConfig:
     eb_n0_w1: float = 512.0
     eb_n0_w2: float = 256.0
     ledoit_wolf_eta: float = 0.0
+    ledoit_wolf_eta_w2: float = 0.0  # optional W2-only LW shrinkage (recommended 0.28 for MoE W2)
     damp_w1: float = 0.05
     damp_w2: float = 0.08
     max_damp: float = 0.50
@@ -41,6 +42,10 @@ class TransformConfig:
     beta_clip: Tuple[float, float] = (0.95, 1.05)
     beta_min_tokens: int = 64
     bilinear_d_plus: bool = False  # opt-in only; fail-closed under swiglu_limit or non-swiglu
+
+    def effective_lw_eta_w2(self) -> float:
+        """Return effective Ledoit-Wolf shrinkage for MoE W2 (falls back to `ledoit_wolf_eta`)."""
+        return float(self.ledoit_wolf_eta_w2) if self.ledoit_wolf_eta_w2 > 0.0 else float(self.ledoit_wolf_eta)
 
 
 @dataclass
@@ -63,6 +68,9 @@ class AllocatorPolicy:
     warped_hann_early_u0: float = 0.22
     warped_hann_late_u1: float = 0.18
     warped_hann_loop_boost: float = 1.25
+    cascade_amp: float = 0.0  # optional additive early-layer cascade weight (recommended 1.60 on MoE+DSA)
+    cascade_cutoff: int = 20
+    cascade_power: float = 1.2
 
 
 @dataclass

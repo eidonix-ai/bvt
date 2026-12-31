@@ -423,3 +423,48 @@ def test_eidocal_nul_byte_rejection_all_payload_fields() -> None:
     assert find_nul_byte_fields(bad_ctx) == ["context_files_json"]
     with pytest.raises(RuntimeError, match="embedded NUL byte"):
         verify_row_hygiene(bad_ctx)
+
+
+def test_quantkit_mirrors_lw_eta_w2_and_cascade_fields() -> None:
+    from types import SimpleNamespace
+    from quantkit.config import AllocatorPolicy, TransformConfig
+    from quantkit.core.allocator import WarpedInvertedHannProfile
+
+    tc_default = TransformConfig()
+    assert tc_default.effective_lw_eta_w2() == 0.0
+    tc_w2 = TransformConfig(ledoit_wolf_eta=0.0, ledoit_wolf_eta_w2=0.28)
+    assert tc_w2.effective_lw_eta_w2() == 0.28
+    tc_fallback = TransformConfig(ledoit_wolf_eta=0.15, ledoit_wolf_eta_w2=0.0)
+    assert tc_fallback.effective_lw_eta_w2() == 0.15
+
+    spec = SimpleNamespace(loop_layers=())
+    prof = WarpedInvertedHannProfile()
+    r_base = prof.compute(list(range(40)), spec, AllocatorPolicy(cascade_amp=0.0), [])
+    r_casc = prof.compute(list(range(40)), spec, AllocatorPolicy(cascade_amp=1.60, cascade_cutoff=20, cascade_power=1.2), [])
+    assert r_casc.layer_weights[0] > r_base.layer_weights[0]
+    assert r_casc.layer_weights[2] > r_base.layer_weights[2]
+
+
+def test_turbo_codec_prep_ldlq_scale_invariance_sub_1e6() -> None:
+    import torch
+    from bvt_v41.turbo_codec import BvtV4EncoderContext, get_k32_perm
+
+    # Minimal dummy ctx without loading GPU .so to test CPU prep_ldlq / prep_ldlq_batch directly
+    ctx = object.__new__(BvtV4EncoderContext)
+    ctx.k32_perm_t, ctx.k32_inv_t = get_k32_perm(torch.device("cpu"))
+
+    torch.manual_seed(7)
+    a = torch.randn((128, 128), dtype=torch.float64)
+    h_base = (a.t() @ a) / 128.0 + 0.05 * torch.eye(128, dtype=torch.float64)
+    h_tiny = h_base * 6.64e-7  # Kimi-K3.1-Pro L12 post-SiTU H_mid scale
+
+    u1, hr1, rings1 = ctx.prep_ldlq(h_base.float())
+    u2, hr2, rings2 = ctx.prep_ldlq(h_tiny)
+    assert torch.isfinite(u2).all() and torch.isfinite(hr2).all()
+    assert torch.allclose(u1, u2, rtol=1e-4, atol=1e-4)
+    assert torch.allclose(hr1, hr2, rtol=1e-4, atol=1e-4)
+    for r1, r2 in zip(rings1, rings2):
+        assert torch.allclose(r1, r2, rtol=1e-4, atol=1e-4)
+
+    batch = ctx.prep_ldlq_batch([h_base.float(), h_tiny])
+    assert torch.allclose(batch[0][0], batch[1][0], rtol=1e-4, atol=1e-4)
