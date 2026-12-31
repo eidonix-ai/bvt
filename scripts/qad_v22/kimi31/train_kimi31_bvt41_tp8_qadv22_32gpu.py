@@ -14,7 +14,7 @@ Upgrades over `train_kimi31_tp8_qad_32gpu.py` (aligned with verified DS-4.1 BVT 
      - No-BOS prefix mask (`--nobos-mask-len 32`): masks `0..31` on sequences lacking `BOS_TOKEN_ID (163584)`.
   3. **Exact Global Per-Group Gradient Clipping Across `ep_group` + `ContinuousParamEMA` (`decay=0.99`)**:
      - Fixes local-only gradient clipping on sharded EP=16 carrier/scale/router tensors!
-     - Tracks Wave-1 & Wave-2 EMA shadows, evaluates EMA shadow on exact FP64 `festr2` qualification, and saves
+     - Tracks Wave-1 & Wave-2 EMA shadows, evaluates EMA shadow on exact FP64 reference qualification, and saves
        best EMA checkpoint!
 """
 from __future__ import annotations
