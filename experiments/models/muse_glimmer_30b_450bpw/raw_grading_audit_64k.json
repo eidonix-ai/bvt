@@ -1,0 +1,261 @@
+{
+  "schema": "muse_glimmer.math500_grading_audit_64k.v1",
+  "arm_label": "bvt_v4_hyb_e4m3_450bpw_hw_64k",
+  "n_total": 500,
+  "correct_8ef59a64": 478,
+  "correct_uniform_sym": 498,
+  "n_flips_8ef_to_uniform_sym": 20,
+  "rule_counts": {
+    "var_prefix_strip": 2,
+    "base_subscript_strip": 5,
+    "pm_and_set_equiv": 2,
+    "matrix_elementwise_sympy": 3,
+    "trailing_unit_strip": 4,
+    "general_frac_canon": 3,
+    "equation_sympy_equiv": 1
+  },
+  "flips": [
+    {
+      "id": "math500_023",
+      "subset": "Algebra",
+      "gold": "x=5",
+      "extracted": "5",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "var_prefix_strip",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_030",
+      "subset": "Number Theory",
+      "gold": "52_8",
+      "extracted": "52",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "base_subscript_strip",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_070",
+      "subset": "Number Theory",
+      "gold": "40_9",
+      "extracted": "40",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "base_subscript_strip",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_071",
+      "subset": "Number Theory",
+      "gold": "2516_8",
+      "extracted": "2516",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "base_subscript_strip",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_096",
+      "subset": "Intermediate Algebra",
+      "gold": "1 \\pm \\sqrt{19}",
+      "extracted": "1-\\sqrt{19},1+\\sqrt{19}",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "pm_and_set_equiv",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_099",
+      "subset": "Precalculus",
+      "gold": "\\begin{pmatrix} -1/3 \\\\ 2/3 \\\\ 5/3 \\end{pmatrix}",
+      "extracted": "\\begin{pmatrix} -\\frac{1}{3} \\\\ \\frac{2}{3} \\\\ \\frac{5}{3} \\end{pmatrix}",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "matrix_elementwise_sympy",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_127",
+      "subset": "Number Theory",
+      "gold": "4210_{5}",
+      "extracted": "4210_5",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "base_subscript_strip",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_166",
+      "subset": "Prealgebra",
+      "gold": "\\frac{270}7\\text{ degrees}",
+      "extracted": "\\frac{270}{7}",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "trailing_unit_strip",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_235",
+      "subset": "Prealgebra",
+      "gold": "\\frac 59",
+      "extracted": "\\frac{5}{9}",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "general_frac_canon",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_257",
+      "subset": "Geometry",
+      "gold": "864 \\mbox{ inches}^2",
+      "extracted": "864",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "trailing_unit_strip",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_301",
+      "subset": "Prealgebra",
+      "gold": "5.4 \\text{ cents}",
+      "extracted": "5.4",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "trailing_unit_strip",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_305",
+      "subset": "Algebra",
+      "gold": "\\frac9{19}",
+      "extracted": "\\frac{9}{19}",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "general_frac_canon",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_338",
+      "subset": "Number Theory",
+      "gold": "4343_6",
+      "extracted": "4343",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "base_subscript_strip",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_383",
+      "subset": "Algebra",
+      "gold": "x \\in [-2,7]",
+      "extracted": "[-2,7]",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "var_prefix_strip",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_393",
+      "subset": "Algebra",
+      "gold": "\\frac 34",
+      "extracted": "\\frac{3}{4}",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "general_frac_canon",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_408",
+      "subset": "Precalculus",
+      "gold": "\\begin{pmatrix} 1/5 \\\\ -18/5 \\end{pmatrix}",
+      "extracted": "\\begin{pmatrix} \\frac{1}{5} \\\\ -\\frac{18}{5} \\end{pmatrix}",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "matrix_elementwise_sympy",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_420",
+      "subset": "Precalculus",
+      "gold": "\\begin{pmatrix} 16/49 \\\\ 48/49 \\\\ 24/49 \\end{pmatrix}",
+      "extracted": "\\begin{pmatrix} \\frac{16}{49} \\\\ \\frac{48}{49} \\\\ \\frac{24}{49} \\end{pmatrix}",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "matrix_elementwise_sympy",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_422",
+      "subset": "Intermediate Algebra",
+      "gold": "\\{1\\pm\\sqrt{5},-2\\}",
+      "extracted": "\\{-2,1-\\sqrt{5},1+\\sqrt{5}\\}",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "pm_and_set_equiv",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_467",
+      "subset": "Prealgebra",
+      "gold": "15\\mbox{ cm}^2",
+      "extracted": "15",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "trailing_unit_strip",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    },
+    {
+      "id": "math500_492",
+      "subset": "Precalculus",
+      "gold": "y = -2x",
+      "extracted": "y = -2x + 0",
+      "from_8ef59a64": false,
+      "to_uniform_sym": true,
+      "rule": "equation_sympy_equiv",
+      "truncated": false,
+      "parse_source": "final_boxed"
+    }
+  ],
+  "remaining_misses_uniform_sym": [
+    {
+      "id": "math500_168",
+      "subset": "Counting & Probability",
+      "gold": "19",
+      "extracted": "",
+      "truncated": true,
+      "loop_detected": true,
+      "parse_source": "truncated_reasoning_boxed",
+      "total_gen_tokens": 65536
+    },
+    {
+      "id": "math500_284",
+      "subset": "Precalculus",
+      "gold": "3 \\pm 2 \\sqrt{2}",
+      "extracted": "-3-2\\sqrt{2}, -3+2\\sqrt{2}, 3-2\\sqrt{2}, 3+2\\sqrt{2}",
+      "truncated": false,
+      "loop_detected": false,
+      "parse_source": "final_boxed",
+      "total_gen_tokens": 2725
+    }
+  ]
+}
