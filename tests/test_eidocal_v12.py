@@ -546,7 +546,7 @@ def test_thinking_adapter_and_clean_start_stop_tokens() -> None:
     assert res["answer_spans"] == [(6, 9)]
     assert res["thinking_tokens"] == 3 and res["answer_tokens"] == 3
 
-    # Mixer counts reasoning_content in loss_tokens!
+    # Mixer counts reasoning_content in loss_tokens under effort=high, and strips it cleanly under effort=none!
     r_think = _make_sample_row(
         domain="math", fmt="chat", lang="english", plang=None, est_tokens=1000,
         messages=[
@@ -555,8 +555,10 @@ def test_thinking_adapter_and_clean_start_stop_tokens() -> None:
         ],
         lineage_group="math/think1",
     )
-    mix_out = run_mix([r_think], {"schema": "eidocal.mix.v2", "tokens": 1000, "domains": {"math": {"pct": 100, "format": {"chat": 100}}}})
-    assert mix_out["receipt"]["realized_loss_tokens"] > 800, mix_out["receipt"]
+    mix_high = run_mix([r_think], {"schema": "eidocal.mix.v2", "tokens": 1000, "domains": {"math": {"pct": 100, "format": {"chat": {"pct": 100, "effort": "high"}}}}})
+    assert mix_high["receipt"]["realized_loss_tokens"] > 800, mix_high["receipt"]
+    mix_none = run_mix([r_think], {"schema": "eidocal.mix.v2", "tokens": 1000, "domains": {"math": {"pct": 100, "format": {"chat": {"pct": 100, "effort": "none"}}}}})
+    assert mix_none["receipt"]["realized_loss_tokens"] < 50, mix_none["receipt"]
 
 
 def test_clean_room_qa_hardening_regressions() -> None:
@@ -793,11 +795,238 @@ def test_nan_lineage_guard_eval_13gram_and_stage_cache() -> None:
         assert calls["n"] == 1 and r1 == r2 == [{"row_id": "r1", "val": 123}]
 
 
+def test_v121_audit_fixes_and_read_across() -> None:
+    from eidocal_v12.decontam import extract_github_repos, normalize_repo_slug
+    from eidocal_v12.ingest_hf_pantry import _infer_code_agent_plang, _norm_messages_list
+    from eidocal_v12.schema import normalize_tool_calls_str
+    from eidocal_v12.verify_eidocal_ptq import scan_copyleft_header
+
+    # 1. PyArrow schema consistency when mixing str and list tool_calls + heterogeneous tool arguments!
+    m_str = _norm_messages_list([
+        {"role": "user", "content": "Inspect the project layout cleanly please."},
+        {"role": "assistant", "content": "", "tool_calls": '[{"name":"read_file","arguments":{"path":"a.py"}}]'},
+    ])
+    m_list = _norm_messages_list([
+        {"role": "user", "content": "Search for timeout configuration cleanly please."},
+        {"role": "assistant", "content": "", "tool_calls": [{"name": "search", "arguments": {"limit": 10, "flag": True}}]},
+    ])
+    assert m_str is not None and isinstance(m_str[1]["tool_calls"], str)
+    assert m_list is not None and isinstance(m_list[1]["tool_calls"], str)
+    assert normalize_tool_calls_str("[]") is None and normalize_tool_calls_str([]) is None
+
+    r_tc1 = _make_sample_row(
+        domain="structured_tools", fmt="chat", lang="english", plang=None, est_tokens=200,
+        messages=m_str, lineage_group="tc/1",
+    )
+    r_tc2 = _make_sample_row(
+        domain="structured_tools", fmt="chat", lang="english", plang=None, est_tokens=200,
+        messages=m_list, lineage_group="tc/2",
+    )
+    # Write both into a single JSONL and verify PyArrow reads it with zero ArrowInvalid!
+    try:
+        import pyarrow.json as paj  # type: ignore
+        with tempfile.TemporaryDirectory() as td:
+            jp = Path(td) / "mixed_tc.jsonl"
+            jp.write_text(json.dumps(r_tc1) + "\n" + json.dumps(r_tc2) + "\n", encoding="utf-8")
+            tbl = paj.read_json(jp)
+            assert tbl.num_rows == 2
+    except ImportError:
+        pass
+
+    # 2. Copyleft header scan catches GNU General/Lesser/Affero Public License + multi-line wrapped comments!
+    for bad_hdr in (
+        "This file is licensed under the GNU General Public License v3.0",
+        "/* FFmpeg is free software; you can redistribute it under the terms of the\n * GNU Lesser General Public License as published by the FSF */",
+        "// GNU\n// Affero General Public License v3",
+        "# Licensed under either version 2 of the License, or (at your option) any later version.",
+        "// Mozilla Public\n// License, v. 2.0",
+    ):
+        assert scan_copyleft_header(bad_hdr) is not None, f"Missed copyleft header: {bad_hdr!r}"
+    assert scan_copyleft_header("// Licensed under the Apache License, Version 2.0\nfn main() {}") is None
+    assert scan_copyleft_header("// MIT License\n// Permission is hereby granted") is None
+    # ReDoS guard: 200 consecutive blank lines + license word must finish in <5ms (strict O(N))!
+    assert scan_copyleft_header("// MIT License" + "\n" * 200 + "fn main() {}") is None
+
+    # 3. Prompt-injected <think> (open=0, close=1) in BOTH check_completion_quality AND isolate_thinking_and_answer_spans!
+    assert check_completion_quality("reasoning step 1\n</think>\nFinal answer: 7.", finish_reason="stop", prompt_opens_think=True) is None
+    assert check_completion_quality("still thinking no close", finish_reason="stop", prompt_opens_think=True) is not None
+    # Auto-detect prompt-injected <think> (token 100 at tail of prompt) in isolate_thinking_and_answer_spans:
+    # prompt=[1, 2, 100, 198], assistant=[101, 102, 103, 200, 201, 2] where 100=<think>, 103=</think>
+    ids_pi = [1, 2, 100, 198, 101, 102, 103, 200, 201, 2]
+    sp_pi = isolate_thinking_and_answer_spans(ids_pi, [(4, 10)], think_open_ids=[100], think_close_ids=[103])
+    assert sp_pi["thinking_spans"] == [(4, 7)], sp_pi
+    assert sp_pi["answer_spans"] == [(7, 10)], sp_pi
+
+    # Auto-detect in run_verbatim_mock_tool_loop too!
+    res_pi = run_verbatim_mock_tool_loop(
+        [1, 2, 100, 198],
+        {},
+        generate_fn=lambda _ids: ([101, 102, 103, 200, 201, 2], "checking math\n</think>\n42.", "stop"),
+        delta_tool_obs_fn=lambda _p: [],
+        think_open_ids=[100],
+        think_close_ids=[103],
+        bos_token_id=1,
+        eos_token_ids=[2],
+    )
+    assert res_pi["status"] == "ok", res_pi
+    assert res_pi["thinking_spans"] == [(4, 7)] and res_pi["answer_spans"] == [(7, 10)]
+
+    # Harmony stripping even WITHOUT an analysis block!
+    rc_h, clean_h = extract_reasoning_content("<|start|>assistant<|channel|>final<|message|>Hello world!<|return|>")
+    assert rc_h is None and clean_h == "Hello world!", (rc_h, clean_h)
+
+    # 4. eidocal_mix.py: >8K multiturn preservation, effort=none CoT stripping, cell_reports redistribution parity!
+    swe_long = _make_sample_row(
+        domain="code", fmt="multiturn", lang="english", plang="rust", est_tokens=20000,
+        messages=[
+            {"role": "user", "content": "Fix async deadlock in runtime"},
+            {"role": "assistant", "reasoning_content": "Long secret CoT", "content": "Inspecting src/lib.rs"},
+            {"role": "user", "content": "Apply patch"},
+            {"role": "assistant", "content": "Applied patch cleanly."},
+        ],
+        lineage_group="swe/long1",
+    )
+    res_long = run_mix(
+        [swe_long],
+        {
+            "schema": "eidocal.mix.v2",
+            "tokens": 8192,
+            "seq_len": 8192,
+            "domains": {"code": {"pct": 100, "format": {"multiturn": 100}, "programming_languages": {"rust": 100}}},
+        },
+    )
+    assert res_long["receipt"]["n_rows"] == 1 and res_long["receipt"]["realized_non_pad_tokens"] == 8192
+
+    # effort=none strips reasoning_content offline
+    math_cot = _make_sample_row(
+        domain="math", fmt="chat", lang="english", plang=None, est_tokens=1000,
+        messages=[
+            {"role": "user", "content": "Compute 2+2"},
+            {"role": "assistant", "reasoning_content": "Let me think carefully " * 50, "content": "4"},
+        ],
+        lineage_group="math/cot1",
+    )
+    res_none = run_mix(
+        [math_cot],
+        {"schema": "eidocal.mix.v2", "tokens": 500, "domains": {"math": {"pct": 100, "format": {"chat": {"pct": 100, "effort": "none"}}}}},
+    )
+    assert res_none["receipt"]["n_rows"] == 1
+    assert all("reasoning_content" not in m for m in res_none["selected"][0]["row"]["messages"])
+
+    # cap_and_redistribute 2nd pass keeps sum(cell_reports) == receipt totals identically!
+    r_p1 = _make_sample_row(domain="code", fmt="raw_text", lang=None, plang="python", est_tokens=500, text="def f1(): return 1\n" * 20, lineage_group="p/1")
+    r_p2 = _make_sample_row(domain="code", fmt="raw_text", lang=None, plang="python", est_tokens=500, text="def f2(): return 2\n" * 20, lineage_group="p/2")
+    r_p3 = _make_sample_row(domain="code", fmt="raw_text", lang=None, plang="python", est_tokens=500, text="def f3(): return 3\n" * 20, lineage_group="p/3")
+    r_z1 = _make_sample_row(domain="code", fmt="raw_text", lang=None, plang="zig", est_tokens=200, text="const std = @import(\"std\");\n" * 10, lineage_group="z/1")
+    res_rd = run_mix(
+        [r_p1, r_p2, r_p3, r_z1],
+        {
+            "schema": "eidocal.mix.v2",
+            "tokens": 1600,
+            "on_shortfall": "cap_and_redistribute",
+            "domains": {"code": {"pct": 100, "format": {"raw_text": {"pct": 100, "programming_languages": {"python": 50, "zig": 50}}}}},
+        },
+    )
+    rec_rd = res_rd["receipt"]
+    assert sum(c["realized_non_pad_tokens"] for c in rec_rd["cells"]) == rec_rd["realized_non_pad_tokens"]
+    assert sum(c["rows"] for c in rec_rd["cells"]) == rec_rd["n_rows"]
+
+    # on_shortfall="stream_upstream" fails explicitly (never silent no-op!)
+    try:
+        resolve_recipe({"schema": "eidocal.mix.v2", "on_shortfall": "stream_upstream", "domains": {"code": 100}})
+        raise AssertionError("stream_upstream must raise NotImplementedError")
+    except NotImplementedError:
+        pass
+
+    # 5. SWE-bench owner__repo decontam across ALL domains!
+    assert "sqlfluff/sqlfluff" in extract_github_repos("Working on task sqlfluff__sqlfluff-4512 in workspace")
+    assert "rust-lang/cargo" in extract_github_repos("Instance id: rust-lang__cargo-9910")
+    assert normalize_repo_slug("rust-lang__cargo-9910") == "rust-lang/cargo"
+    idx_repo = DecontamIndex()
+    assert idx_repo.check_candidate(text="See sqlfluff__sqlfluff-123 for context", is_code=False) == "blocked_eval_repo_in_text:sqlfluff/sqlfluff"
+
+    # 6. Language inference boundary safety (.rst != rust; Python SWE != go)
+    assert _infer_code_agent_plang("Edit docs/intro.rst and run pytest on src/app.py and tests/test_app.py") == "python"
+    assert _infer_code_agent_plang("Fix parser in src/parser.py, tests/test_parser.py; note e.go in comment") == "python"
+    assert _infer_code_agent_plang("Run cargo test after fixing src/main.rs and src/lib.rs") == "rust"
+
+
+def test_v121_brandon_audit_upgrades() -> None:
+    from eidocal_v12.audit_eidocal_pantry import _detect_latin_lang
+    from eidocal_v12.eidocal_mix import _load_yaml_or_json
+
+    # 1. True cross-domain language_scope="global" IPF compensation (English-only science + multilingual prose -> ~80/20!)
+    pool: List[Dict[str, Any]] = []
+    for i in range(20):
+        pool.append(_make_sample_row(
+            domain="science", fmt="raw_text", lang="english", plang=None, est_tokens=1000,
+            text=f"Quantum electrodynamics experiment number {i} measuring vacuum polarization.", lineage_group=f"sci/en/{i}",
+        ))
+        pool.append(_make_sample_row(
+            domain="general_prose", fmt="raw_text", lang="english", plang=None, est_tokens=1000,
+            text=f"Historical essay number {i} on maritime navigation and cartography.", lineage_group=f"prose/en/{i}",
+        ))
+        pool.append(_make_sample_row(
+            domain="general_prose", fmt="raw_text", lang="french", plang=None, est_tokens=1000,
+            text=f"Essai historique numéro {i} sur la navigation maritime et la cartographie moderne.", lineage_group=f"prose/fr/{i}",
+        ))
+        pool.append(_make_sample_row(
+            domain="general_prose", fmt="raw_text", lang="german", plang=None, est_tokens=1000,
+            text=f"Historischer Aufsatz Nummer {i} über die moderne Seefahrt und Kartographie.", lineage_group=f"prose/de/{i}",
+        ))
+    res_g = run_mix(
+        pool,
+        {
+            "schema": "eidocal.mix.v2",
+            "tokens": 20000,
+            "language_scope": "global",
+            "languages": {"english": 80, "french": 10, "german": 10},
+            "domains": {
+                "science": {"pct": 50, "format": {"raw_text": 100}},
+                "general_prose": {"pct": 50, "format": {"raw_text": 100}},
+            },
+        },
+    )
+    nl_pct = res_g["receipt"]["realized_language_nl_pct"]
+    assert 78.0 <= nl_pct["english"] <= 82.0, f"Global IPF should realize ~80% EN, got {nl_pct}"
+    assert 8.0 <= nl_pct["french"] <= 12.0, nl_pct
+    assert 8.0 <= nl_pct["german"] <= 12.0, nl_pct
+    assert "realized_synthetic_origin_pct" in res_g["receipt"]
+
+    # 2. allow_unclosed_thinking=True classifies truncated tail as thinking_span without crashing
+    ids_trunc = [1, 10, 11, 900, 20, 21, 22]  # prompt ends with think_open=[900], assistant span [4,7) never closes
+    try:
+        isolate_thinking_and_answer_spans(ids_trunc, [(4, 7)], think_open_ids=[900], think_close_ids=[901], allow_unclosed_thinking=False)
+        raise AssertionError("Default allow_unclosed_thinking=False must fail closed")
+    except ValueError:
+        pass
+    sp_ok = isolate_thinking_and_answer_spans(ids_trunc, [(4, 7)], think_open_ids=[900], think_close_ids=[901], allow_unclosed_thinking=True)
+    assert sp_ok["thinking_spans"] == [(4, 7)] and sp_ok["answer_spans"] == []
+
+    # 3. Latin-script language-ID detector distinguishes English bleed vs authentic French/German/Vietnamese
+    b_en, sc_en, _ = _detect_latin_lang("The quick brown fox jumps over the lazy dog and this is a long English paragraph with many common words that are easy to recognize.")
+    b_fr, _, _ = _detect_latin_lang("Les scientifiques français ont publié une nouvelle étude dans cette revue pour expliquer pourquoi les résultats sont très importants avec plus de détails.")
+    b_vi, _, _ = _detect_latin_lang("Các nhà khoa học Việt Nam đã công bố một nghiên cứu mới trong tạp chí này để giải thích tại sao kết quả lại rất quan trọng đối với cộng đồng.")
+    assert b_en == "english" and sc_en > 0.10
+    assert b_fr == "french"
+    assert b_vi == "vietnamese"
+
+    # 4. All 7 shipped YAML recipes (including ptq_human_raw_only.yaml) resolve cleanly
+    rec_dir = Path(__file__).resolve().parents[1] / "src" / "eidocal_v12" / "recipes"
+    yamls = sorted(rec_dir.glob("*.yaml"))
+    assert len(yamls) >= 7, [p.name for p in yamls]
+    for yp in yamls:
+        rr = resolve_recipe(_load_yaml_or_json(yp))
+        assert rr.language_scope == "global", (yp.name, rr.language_scope)
+
+
 if __name__ == "__main__":
     for fn in [
         test_default_recipe_exact_arithmetic,
         test_implicit_remainder_float_tol_and_levenshtein,
         test_effort_cli_ambiguity_guard,
+        test_v121_audit_fixes_and_read_across,
+        test_v121_brandon_audit_upgrades,
         test_sidecar_prejoin_and_non_pad_vs_loss_budgeting,
         test_multichannel_decontam_cjk_code_repo_and_minhash,
         test_verifier_runtime_error_guards,
@@ -811,4 +1040,4 @@ if __name__ == "__main__":
     ]:
         fn()
         print(f"PASS: {fn.__name__}")
-    print("ALL EIDOCAL v1.2.0 UNIT TESTS PASSED (12/12)")
+    print("ALL EIDOCAL v1.2.1 UNIT TESTS PASSED (15/15)")

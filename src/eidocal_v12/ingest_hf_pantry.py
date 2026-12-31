@@ -78,6 +78,7 @@ from .schema import (
     count_logical_turns,
     length_bucket_from_tokens,
     make_row_id,
+    normalize_tool_calls_str,
 )
 from .thinking_adapter import normalize_assistant_message_thinking
 from .verify_eidocal_ptq import (
@@ -265,10 +266,11 @@ def _make_row(
                 m2["reasoning_content"] = redact_personal_emails(str(m2["reasoning_content"]))
             c_s = str(m2.get("content") or "")
             rc_s = str(m2.get("reasoning_content") or "")
-            tc_s = ""
-            if m2.get("tool_calls"):
-                tc_raw = m2["tool_calls"]
-                tc_s = tc_raw if isinstance(tc_raw, str) else json.dumps(tc_raw, ensure_ascii=False)
+            tc_s = normalize_tool_calls_str(m2.get("tool_calls")) or ""
+            if tc_s:
+                m2["tool_calls"] = tc_s
+            else:
+                m2.pop("tool_calls", None)
             tot_chars += len(c_s) + len(rc_s) + len(tc_s)
             if tot_chars > _MAX_DOC_CHARS:
                 return None
@@ -484,8 +486,8 @@ class PantryAccumulator:
                 self.dropped["lineage_cap"] += 1
                 return False
 
-        # Enforce SWE-bench repo blocklist even when upstream schema omits `repo` (C4)
-        if row["domain"] == "code" and not self.is_eval:
+        # Enforce SWE-bench / blocked GitHub repo blocklist across ALL domains (not just code!)
+        if not self.is_eval:
             for slug in extract_github_repos(dec_payload):
                 if self.decontam.check_candidate(text="", repo_or_url=slug) is not None:
                     self.dropped[f"decontam:blocked_repo_in_text:{slug}"] += 1
@@ -722,8 +724,9 @@ def _norm_messages_list(raw_msgs: Any) -> Optional[List[Dict[str, Any]]]:
         rc = m.get("reasoning_content")
         if rc is not None and str(rc).strip():
             entry["reasoning_content"] = str(rc).strip()
-        if m.get("tool_calls"):
-            entry["tool_calls"] = m["tool_calls"]
+        tc_norm = normalize_tool_calls_str(m.get("tool_calls"))
+        if tc_norm is not None:
+            entry["tool_calls"] = tc_norm
         if m.get("tool_call_id"):
             entry["tool_call_id"] = str(m["tool_call_id"])
         out.append(entry)
@@ -1242,6 +1245,53 @@ def _fetch_pool_stackv2(api: HfApi, shas: Dict[str, str], scale: str, mult: floa
     return out
 
 
+_PLANG_SIGNAL_PATTERNS: Tuple[Tuple[str, Tuple[Tuple[re.Pattern[str], int], ...]], ...] = (
+    ("python", (
+        (re.compile(r"(?:^|[\s/\"'`(])[\w.-]+\.py(?![a-z0-9_])"), 3),
+        (re.compile(r"\b(?:pytest|pyproject\.toml|setup\.py|unittest|traceback \(most recent call last\)|def \w+\()"), 2),
+    )),
+    ("rust", (
+        (re.compile(r"(?:^|[\s/\"'`(])[\w.-]+\.rs(?![a-z0-9_])"), 3),
+        (re.compile(r"\b(?:cargo\s+(?:test|build|check|clippy|run)|cargo\.toml|rustc|fn \w+\()"), 2),
+    )),
+    ("java", (
+        (re.compile(r"(?:^|[\s/\"'`(])[\w.-]+\.java(?![a-z0-9_])"), 3),
+        (re.compile(r"\b(?:pom\.xml|build\.gradle|mvn\s+test|gradle\s+test|public\s+class\s+\w+)"), 2),
+    )),
+    ("go", (
+        (re.compile(r"(?:^|[\s/\"'`(])[\w.-]+\.go(?![a-z0-9_])"), 3),
+        (re.compile(r"\b(?:go\s+test|go\.mod|golang|package\s+main)\b"), 2),
+    )),
+    ("typescript", (
+        (re.compile(r"(?:^|[\s/\"'`(])[\w.-]+\.(?:ts|tsx)(?![a-z0-9_])"), 3),
+        (re.compile(r"\b(?:tsconfig\.json|tsc\b|vitest|jest\.config\.ts)\b"), 2),
+    )),
+    ("cpp", (
+        (re.compile(r"(?:^|[\s/\"'`(])[\w.-]+\.(?:cpp|cc|cxx|hpp|hh)(?![a-z0-9_])"), 3),
+        (re.compile(r"\b(?:cmakelists\.txt|g\+\+|clang\+\+|std::\w+)"), 2),
+    )),
+)
+
+
+def _infer_code_agent_plang(blob: str, *, default: str = "python") -> str:
+    """Weighted boundary-safe language detector for code-agent trajectories (avoids `.rst`->rust and `.go` substring bugs)."""
+    low = blob.lower()
+    scores: Dict[str, int] = {}
+    for lang, pats in _PLANG_SIGNAL_PATTERNS:
+        sc = 0
+        for pat, wt in pats:
+            hits = len(pat.findall(low))
+            if hits:
+                sc += min(hits, 6) * wt
+        if sc > 0:
+            scores[lang] = sc
+    if not scores:
+        return default
+    # Highest score wins; break ties deterministically in favor of `default` then alphabetical
+    best_lang = max(scores.keys(), key=lambda k: (scores[k], 1 if k == default else 0, k))
+    return best_lang
+
+
 def _fetch_pool_nemotron_code_agent(
     api: HfApi, shas: Dict[str, str], repo: str, cfg: Optional[str], sub_dom: str, syn: str, mult: float, base_lim: int
 ) -> List[Dict[str, Any]]:
@@ -1264,18 +1314,8 @@ def _fetch_pool_nemotron_code_agent(
             if not msgs or msgs[-1]["role"] != "assistant":
                 continue
             fmt = "multiturn" if count_logical_turns(msgs) >= 4 else "chat"
-            blob = " ".join(str(m.get("content") or "")[:500] for m in msgs[:3]).lower()
-            pl = "shell" if "terminal" in sub_dom else "python"
-            for cand_pl, toks in [
-                ("rust", ("cargo ", ".rs", "rustc")),
-                ("java", ("maven", "gradle", ".java")),
-                ("go", ("go test", ".go", "golang")),
-                ("typescript", (".tsx", ".ts", "tsconfig")),
-                ("cpp", (".cpp", ".cc", ".hpp", "c++", "std::", "cmake", "g++")),
-            ]:
-                if any(t in blob for t in toks):
-                    pl = cand_pl
-                    break
+            blob = " ".join(str(m.get("content") or "")[:1200] for m in msgs[:4]).lower()
+            pl = _infer_code_agent_plang(blob, default=("shell" if "terminal" in sub_dom else "python"))
             repo_hint = r.get("repo") or r.get("repository")
             clean_repo = _clean_id(repo_hint, "")
             src_url = f"https://github.com/{clean_repo}" if clean_repo else None

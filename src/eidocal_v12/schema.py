@@ -8,7 +8,7 @@ import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 SCHEMA_VERSION = "eidocal.mix.v2"
-PANTRY_VERSION = "1.2.0"
+PANTRY_VERSION = "1.2.1"
 
 # Pinned 8 domains (1:1 with EidoCal-PTQ v1.1)
 DOMAINS: Tuple[str, ...] = (
@@ -167,6 +167,33 @@ EXT_TO_PROG_LANG: Dict[str, str] = {
     ".mk": "makefile",
     ".v": "verilog", ".sv": "verilog", ".svh": "verilog",
 }
+
+
+def normalize_tool_calls_str(raw_tc: Any) -> Optional[str]:
+    """Normalize heterogeneous `messages[].tool_calls` (list, dict, or JSON str) to a canonical JSON string.
+
+    Prevents PyArrow `ArrowInvalid` type conflicts (string vs list vs heterogeneous nested `arguments` structs)
+    across JSONL slices (`calib.jsonl`, `eval*.jsonl`) and Parquet shards.
+    """
+    if raw_tc is None:
+        return None
+    if isinstance(raw_tc, str):
+        s = raw_tc.strip()
+        if not s or s in ("[]", "null", "None"):
+            return None
+        try:
+            parsed = json.loads(s)
+        except Exception:
+            return s
+        if not parsed:
+            return None
+        return json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
+    if isinstance(raw_tc, (list, dict)):
+        if not raw_tc:
+            return None
+        return json.dumps(raw_tc, ensure_ascii=False, separators=(",", ":"))
+    s = str(raw_tc).strip()
+    return s if s else None
 
 
 def compute_content_sha256(

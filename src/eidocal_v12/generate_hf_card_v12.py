@@ -16,9 +16,16 @@ def render_dataset_card(manifest: Dict[str, Any], audit: Dict[str, Any]) -> str:
     flags = audit.get("gigo_flags") or audit.get("flags") or {}
     tot_flags = sum(int(v) for v in flags.values())
     script_purity = audit.get("script_purity") or {}
+    latin_purity = audit.get("latin_lang_purity") or {}
     by_dom = audit.get("by_domain") or {}
     by_lic = (audit.get("license_audit") or {}).get("counts_by_spdx") or {}
     calib_rec = manifest.get("default_calib_receipt") or {}
+    nl_langs = calib_rec.get("realized_language_nl_pct") or {}
+    synth_pct = calib_rec.get("realized_synthetic_origin_pct") or {}
+    en_nl_pct = float(nl_langs.get("english", 0.0))
+    non_en_nl_pct = round(100.0 - en_nl_pct, 2) if nl_langs else 0.0
+    human_pct = float(synth_pct.get("human", 0.0))
+    off_policy_pct = round(100.0 - human_pct, 2) if synth_pct else 0.0
 
     pool_rows = int(totals["pool_rows"])
     pool_toks = int(totals["pool_est_tokens"])
@@ -52,19 +59,25 @@ def render_dataset_card(manifest: Dict[str, Any], audit: Dict[str, Any]) -> str:
     for spdx, cnt in sorted(by_lic.items(), key=lambda kv: -kv[1]):
         lic_lines.append(f"| `{spdx}` | {int(cnt):,} |")
 
-    script_lines = ["| Language | Checked Rows | Script Mismatches | Fail % |", "|---|---:|---:|---:|"]
+    script_lines = ["| Language | Check | Checked Rows | Mismatches / EN-Bleed | Fail % |", "|---|---|---:|---:|---:|"]
     for lang in sorted(script_purity.keys()):
         sp = script_purity[lang]
         tot_l = int(sp.get("checked") or sp.get("total") or 0)
         bad_l = int(sp.get("failed") or sp.get("mismatches") or 0)
         rate = 100.0 * bad_l / max(tot_l, 1)
-        script_lines.append(f"| `{lang}` | {tot_l:,} | {bad_l} | {rate:.2f}% |")
+        script_lines.append(f"| `{lang}` | Non-Latin script | {tot_l:,} | {bad_l} | {rate:.2f}% |")
+    for lang in sorted(latin_purity.keys()):
+        lp = latin_purity[lang]
+        tot_l = int(lp.get("checked") or 0)
+        bad_l = int(lp.get("english_bleed") or 0)
+        rate = 100.0 * bad_l / max(tot_l, 1)
+        script_lines.append(f"| `{lang}` | Latin lang-ID | {tot_l:,} | {bad_l} | {rate:.2f}% |")
 
     return f"""---
 license: other
 license_name: mixed-permissive-spdx
 license_link: LICENSE
-pretty_name: EidoCal-PTQ v1.2.0
+pretty_name: EidoCal-PTQ v1.2.1
 language:
   - en
   - zh
@@ -118,9 +131,9 @@ configs:
         path: eval_diagnostics_v12.jsonl
 ---
 
-# EidoCal-PTQ v1.2.0
+# EidoCal-PTQ v1.2.1
 
-**EidoCal-PTQ v1.2.0** (`eidonix/eidocal-ptq`) is a clean-room, strictly permissive (100% ShareAlike- and NonCommercial-free), exhaustively decontaminated multi-source calibration pantry and held-out KLD evaluation suite for Post-Training Quantization (PTQ), Quantization-Aware Distillation (QAD / OPD), and Quantization-Aware Training (QAT) of Mixture-of-Experts (MoE) and hybrid-attention language models.
+**EidoCal-PTQ v1.2.1** (`eidonix/eidocal-ptq`) is a clean-room, strictly permissive (100% ShareAlike- and NonCommercial-free), exhaustively decontaminated multi-source calibration pantry and held-out KLD evaluation suite for Post-Training Quantization (PTQ), Quantization-Aware Distillation (QAD / OPD), and Quantization-Aware Training (QAT) of Mixture-of-Experts (MoE) and hybrid-attention language models.
 
 > **Version Pinning & BVT Paper 1 Reproducibility:**
 > Paper 1 (*Block-Vector Trellis Quantization*, `eidonix-ai/bvt@dev/v4`) was evaluated on the frozen **`v1.1.1`** release (`44214fd6f54c9a26a5fdd6b5699aa92894e78cc3`), permanently pinned via the [`v1.1.1`](https://huggingface.co/datasets/eidonix/eidocal-ptq/tree/v1.1.1) git tag:
@@ -128,7 +141,15 @@ configs:
 > from datasets import load_dataset
 > ds_paper1 = load_dataset("eidonix/eidocal-ptq", revision="v1.1.1")
 > ```
-> Use **`v1.2.0`** (`main` / [`v1.2.0`](https://huggingface.co/datasets/eidonix/eidocal-ptq/tree/v1.2.0)) for all new PTQ, QAD/OPD, and production quantization builds.
+> Use **`v1.2.1`** (`main` / [`v1.2.1`](https://huggingface.co/datasets/eidonix/eidocal-ptq/tree/v1.2.1)) for all new PTQ, QAD/OPD, and production quantization builds.
+>
+> **What's fixed in `v1.2.1`** (incorporating independent code-level and dataset-level technical audits):
+> - **PyArrow & schema hygiene:** Uniform string-encoded `messages[].tool_calls` across all shards and JSONL slices so `datasets.load_dataset("eidonix/eidocal-ptq", "slices", split="calib")` loads cleanly out of the box.
+> - **Disjoint polyglot + 16-language OOD eval:** Added strictly disjoint `bigcode/the-stack-smol-xl` (10 polyglot/systems languages: `rust, java, python, cpp, c, go, typescript, zig, cuda, shell`, per-row permissive SPDX) and `CohereLabs/aya_evaluation_suite` (`Apache-2.0`, 16/16 human languages), capped Project Gutenberg token share, and stratified `eval_dev_384.jsonl` to **exact `384`** balanced rows and `eval_confirm_1152.jsonl` to **exact `1,152`** balanced rows (remaining OOD rows in `eval_diagnostics_v12.jsonl`).
+> - **True `language_scope: global` 80/20 allocation:** Implemented supply-capped Iterative Proportional Fitting in `eidocal_mix.py` so absent foreign languages in English-only domains (`science`, `tech_docs`) are compensated in multilingual domains (`general_prose`, `grounded_chat`, `math`, `legal`) — default `calib.jsonl` now realizes **`{en_nl_pct:.1f}%` English / `{non_en_nl_pct:.1f}%` non-English** across natural-language tokens (instead of `91.2% / 8.8%`). Added optional `--tokenizer <hf_model_id>` budgeting.
+> - **Backfilled long-tail code shards:** Deepened thin code shards (`zig`, `dockerfile`, `verilog`, `cuda`, `assembly`, `glsl`, `julia`, etc.) from permissive `commitpackft` + `stackv2_edu_filtered` so specialist recipes run with zero shortfalls.
+> - **Human-only zero-sidecar preset:** Added [`recipes/ptq_human_raw_only.yaml`](recipes/ptq_human_raw_only.yaml) (100% human-authored `raw_text`, 0% off-policy synthetic) alongside the 55/20/25 default (`calib.jsonl` contains `{human_pct:.1f}%` human / `{off_policy_pct:.1f}%` reference assistant traces; use `--sidecar-dir` for exact on-policy PTQ/QAD).
+> - **Copyleft, `<think>`, and mixer hardening:** Fixed unwrapped multi-line `GNU ... Public License` header detection (pool + eval), added prompt-injected `<think>` + `allow_unclosed_thinking=True` + Harmony wrapper stripping, enabled `long_row_policy: truncate_to_seq_len` (preserving SWE/Terminal `>8K` trajectories) + offline `effort=none` CoT stripping + exact `cell_reports` accounting + cross-domain SWE-bench `owner__repo` decontamination + Latin-script language-ID verification in `QA_AUDIT_REPORT.md`.
 
 ---
 
@@ -148,11 +169,11 @@ While `EidoCal-PTQ v1.1.x` balanced top-level domains (`code`, `math`, `science`
 
 ## Release Summary & Verified QA Gates
 
-| Metric | Verified `v1.2.0` Value |
+| Metric | Verified `v1.2.1` Value |
 |---|---|
 | **Pool Pantry (`pool/**/*.parquet`)** | **`{pool_rows:,}` rows** · **`{pool_toks:,}` est. tokens (`{pool_toks / 1e6:.2f}M`)** across `{n_shards}` Parquet shards |
 | **OOD Held-Out Eval (`eval_*.jsonl`)** | **`{eval_rows:,}` rows** · **`{eval_toks:,}` est. tokens (`{eval_toks / 1e6:.2f}M`)** (`{n_ood}` disjoint `ood_only` repos) |
-| **Drop-In Default PTQ Slice (`calib.jsonl`)** | **`{calib_rows:,}` rows** · **`{calib_np:,}` non-pad tokens** (`{calib_loss:,}` loss tokens; `54.9%` raw / `20.2%` non-think / `24.9%` reasoning+multiturn) |
+| **Drop-In Default PTQ Slice (`calib.jsonl`)** | **`{calib_rows:,}` rows** · **`{calib_np:,}` non-pad tokens** (`{calib_loss:,}` loss tokens; `54.9%` raw / `20.2%` non-think / `24.9%` reasoning+MT; NL langs **`{en_nl_pct:.1f}%` EN / `{non_en_nl_pct:.1f}%` non-EN**; `{human_pct:.1f}%` human / `{off_policy_pct:.1f}%` reference traces) |
 | **Programming Language Coverage** | **`{code_langs} / 36`** (`python`, `rust`, `java`, `cpp`, `c`, `go`, `typescript`, `javascript`, `zig`, `cuda`, `kotlin`, `swift`, `csharp`, `shell`, `sql`, `ruby`, `php`, `scala`, `elixir`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `dart`, `perl`, `assembly`, `glsl`, `html`, `css`, `dockerfile`, `hcl`, `nix`, `cmake`, `makefile`, `verilog`) |
 | **Human Language Coverage** | **`{human_langs} / 16`** (`english`, `chinese`, `japanese`, `korean`, `spanish`, `german`, `french`, `russian`, `arabic`, `portuguese`, `italian`, `hindi`, `vietnamese`, `polish`, `turkish`, `dutch`) |
 | **Pool Exact / Normalized Duplicates** | **`{int(dedup.get('pool_exact_sha_duplicates', 0))}` / `{int(dedup.get('pool_norm_text_duplicates', 0))}`** |
@@ -164,7 +185,7 @@ While `EidoCal-PTQ v1.1.x` balanced top-level domains (`code`, `math`, `science`
 
 {chr(10).join(dom_lines)}
 
-### Non-Latin Human-Language Script Purity (`pool/`)
+### Human-Language Purity (`pool/` — Non-Latin Script & Latin-Script Language-ID)
 
 {chr(10).join(script_lines)}
 
@@ -180,16 +201,16 @@ Every row is filtered against the non-copyleft permissive SPDX allowlist (`MIT`,
 
 ```text
 eidonix/eidocal-ptq/
-├── pool/                          # 92 selective Parquet shards (168,455 rows / 535M tok)
+├── pool/                          # {n_shards} selective Parquet shards ({pool_rows:,} rows / {pool_toks / 1e6:.1f}M tok)
 │   ├── code/<prog_lang>.parquet   #   36 programming languages (raw_text + chat + multiturn)
 │   └── <domain>/<lang>.parquet    #   7 non-code domains partitioned by human language
-├── calib.jsonl                    # Drop-in 4M-token default PTQ slice (55/20/25 MoE optimum)
-├── eval_dev_384.jsonl             # Disjoint OOD dev split (screening / recipe selection)
-├── eval_confirm_1152.jsonl        # Disjoint OOD sealed confirmation split
-├── eval_diagnostics_v12.jsonl     # Disjoint OOD diagnostic split
-├── eval.jsonl                     # Union of all OOD eval splits (11,307 rows)
+├── calib.jsonl                    # Drop-in 4M-token default PTQ slice (55/20/25 MoE optimum, global 80/20 EN/multi)
+├── eval_dev_384.jsonl             # Disjoint OOD dev split (exact 384 balanced rows, 10 code langs + 16 human langs)
+├── eval_confirm_1152.jsonl        # Disjoint OOD sealed confirmation split (exact 1,152 balanced rows)
+├── eval_diagnostics_v12.jsonl     # Disjoint OOD deep diagnostic split (remaining held-out rows)
+├── eval.jsonl                     # Union of all OOD eval splits ({eval_rows:,} rows)
 ├── decontam_index.bin             # Hash-only compact ECDC2 decontamination index (0 raw benchmark text)
-├── recipes/                       # 6 ready-to-use YAML recipes for PTQ & QAD/OPD
+├── recipes/                       # 7 ready-to-use YAML recipes for PTQ (incl. human-only) & QAD/OPD
 ├── eidocal_v12/                   # Self-contained mixer, OPD sidecar, KLD eval & verifier CLI tools
 ├── manifest.json                  # Complete build manifest & per-source receipts
 ├── CREDITS_AND_LICENSES.md        # Pinned upstream revisions & SPDX provenance table
@@ -201,16 +222,21 @@ eidonix/eidocal-ptq/
 
 ## Suggested Recipes by Model & Workload
 
-All 6 recipes are shipped under [`recipes/`](recipes/) and validated directly against the `v1.2.0` pantry:
+All 7 recipes are shipped under [`recipes/`](recipes/) and validated directly against the `v1.2.1` pantry with `language_scope: global`:
 
 | Recipe | Target Models / Use Case | Budget & Regime (`raw / non-think / think+MT`) | Key Characteristics |
 |---|---|---|---|
-| [`recipes/ptq_default_en80_multi20.yaml`](recipes/ptq_default_en80_multi20.yaml) | **GLM-5.4, Qwen4, Muse-Glimmer, general MoEs** (recommended default) | `4M` `non_pad_tokens` (`54.9% / 20.2% / 24.9%`) | Balanced 8 domains, `80/20` EN/15 foreign langs, balanced 6-core + 30 long-tail polyglot code |
-| [`recipes/ptq_ds41_reasoning_moe.yaml`](recipes/ptq_ds41_reasoning_moe.yaml) | **DeepSeek-V4.1-Flash & frontier reasoning MoEs** | `4M` `non_pad_tokens` (`48.0% / 20.3% / 31.7%`) | Higher polyglot code (`26%`), agentic tools (`15%`), math (`15%`), STEM (`12%`) with `80/20` EN/multi |
+| [`recipes/ptq_default_en80_multi20.yaml`](recipes/ptq_default_en80_multi20.yaml) | **GLM-5.4, Qwen4, Muse-Glimmer, general MoEs** (recommended default) | `4M` `non_pad_tokens` (`54.9% / 20.2% / 24.9%`) | Balanced 8 domains, global `80/20` EN/15 foreign langs, balanced 6-core + 30 long-tail polyglot code |
+| [`recipes/ptq_human_raw_only.yaml`](recipes/ptq_human_raw_only.yaml) | **Pure zero-sidecar PTQ (0% off-policy synthetic traces)** | `4M` `non_pad_tokens` (`100%` human `raw_text`) | Zero third-party teacher routing/entropy drift; global `80/20` EN/multi + 36-lang polyglot code |
+| [`recipes/ptq_ds41_reasoning_moe.yaml`](recipes/ptq_ds41_reasoning_moe.yaml) | **DeepSeek-V4.1-Flash & frontier reasoning MoEs** | `4M` `non_pad_tokens` (`48.0% / 20.3% / 31.7%`) | Higher polyglot code (`26%`), agentic tools (`15%`), math (`15%`), STEM (`12%`) with global `80/20` EN/multi |
 | [`recipes/ptq_coding_agent_polyglot.yaml`](recipes/ptq_coding_agent_polyglot.yaml) | **Coding & SWE agent MoEs** (fixes `v1.1.x` Rust/Java dip) | `4M` `non_pad_tokens` (`43.3% / 20.8% / 35.9%`) | `45%` balanced polyglot code (equal Rust/Java/Python/C++/Go/TS + 30 tail), `20%` tools, `15%` tech docs |
 | [`recipes/ptq_systems_rust_cpp.yaml`](recipes/ptq_systems_rust_cpp.yaml) | **Systems / Rust / C++ / Zig / CUDA specialist quants** | `2M` `non_pad_tokens` (`58.3% / 20.5% / 21.3%`) | `55%` code steered to Rust (`35%`), C++ (`25%`), C (`12%`), Zig (`10%`), CUDA (`8%`) + implicit remainder |
-| [`recipes/ptq_multilingual_cjk_eu.yaml`](recipes/ptq_multilingual_cjk_eu.yaml) | **Multilingual CJK + European MoE deployments** | `4M` `non_pad_tokens` (`54.2% / 22.6% / 23.2%`) | `40%` EN, `15%` ZH, `10%` JA, `10%` KO, `15%` DE/FR/ES + `10%` implicit remainder across other 9 langs |
+| [`recipes/ptq_multilingual_cjk_eu.yaml`](recipes/ptq_multilingual_cjk_eu.yaml) | **Multilingual CJK + European MoE deployments** | `4M` `non_pad_tokens` (`54.2% / 22.6% / 23.2%`) | Global `40%` EN, `15%` ZH, `10%` JA, `10%` KO, `15%` DE/FR/ES + `10%` implicit remainder across other 9 langs |
 | [`recipes/qad_opd_large_64m.yaml`](recipes/qad_opd_large_64m.yaml) | **Continuous QAD / On-Policy Distillation (OPD)** | `64M` `loss_tokens` (`36.7% / 23.6% / 39.7%`) | Scales to `64M+` assistant loss tokens; joins 1:1 with model-specific OPD sidecars (`--sidecar-dir`) |
+
+> **Note on Off-Policy Reference Traces & Tokenizer Fertility:**
+> Without `--sidecar-dir`, the default 55/20/25 `calib.jsonl` includes `{off_policy_pct:.1f}%` reference assistant/tool/reasoning trajectories (e.g., `HelpSteer3`, `OpenMathReasoning`, `Toucan-1.5M`) alongside `{human_pct:.1f}%` human-authored content. For exact on-policy MoE routing and entropy during PTQ or QAD, pass `--sidecar-dir <model_sidecar>/v1.2`; for pure zero-sidecar PTQ with zero synthetic traces, use [`recipes/ptq_human_raw_only.yaml`](recipes/ptq_human_raw_only.yaml). Pantry token counts use `tiktoken:cl100k_base` (which over-fragments non-Latin scripts relative to DeepSeek/Qwen/GLM vocabularies); pass `--tokenizer <hf_model_id>` to `eidocal_mix.py` for exact target-tokenizer budgeting.
+> Long multi-turn trajectories (`> seq_len`) are handled via `long_row_policy: truncate_to_seq_len` (preferring complete `<= seq_len` trajectories first while preserving long SWE/terminal traces up to `seq_len` instead of dropping them wholesale).
 
 ---
 

@@ -29,7 +29,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
 from .decontam import DecontamIndex, compute_minhash_sig, minhash_band_keys, minhash_jaccard
-from .eidocal_mix import default_ptq_recipe, run_mix
+from .eidocal_mix import _normalize_row_for_jsonl, _order_rows_for_arrow_jsonl, default_ptq_recipe, run_mix
 from .schema import (
     ALLOWED_SPDX_SET,
     DOMAINS,
@@ -96,9 +96,9 @@ IN_FAMILY_SOURCES: Dict[str, List[str]] = {
 
 # Locked §2.4B Strictly Disjoint OOD-Only Upstreams (NEVER in pool/!)
 OOD_ONLY_SOURCES: Dict[str, List[str]] = {
-    "grounded_chat": ["OpenAssistant/oasst2"],
+    "grounded_chat": ["OpenAssistant/oasst2", "CohereLabs/aya_evaluation_suite"],
     "structured_tools": ["HuggingFaceTB/smoltalk2"],
-    "code": ["common-pile/python_enhancement_proposals_filtered"],
+    "code": ["bigcode/the-stack-smol-xl", "common-pile/python_enhancement_proposals_filtered"],
     "math": ["open-r1/OpenR1-Math-220k"],
     "science": ["common-pile/pubmed_filtered"],
     "legal": ["common-pile/usgpo_filtered"],
@@ -109,12 +109,26 @@ OOD_ONLY_SOURCES: Dict[str, List[str]] = {
 # Upstream licensor & license URI metadata for CC-BY-4.0 §3(a)(1) & Apache-2.0 attribution compliance
 UPSTREAM_ATTRIBUTION: Dict[str, Tuple[str, str]] = {
     "OpenAssistant/oasst2": ("LAION / OpenAssistant Contributors", "https://www.apache.org/licenses/LICENSE-2.0"),
+    "CohereLabs/aya_evaluation_suite": ("Cohere Labs / Aya Contributors (OOD Multilingual Evaluation Suite)", "https://www.apache.org/licenses/LICENSE-2.0"),
+    "bigcode/the-stack-smol-xl": ("BigCode Project Contributors (OOD Polyglot Code, per-row permissive SPDX)", "Per-row SPDX (MIT / Apache-2.0 / BSD / ISC)"),
     "HuggingFaceTB/smoltalk2": ("Hugging Face (SmolTalk2 smolagents_toolcalling_traces_think)", "https://www.apache.org/licenses/LICENSE-2.0"),
     "open-r1/OpenR1-Math-220k": ("Hugging Face Open-R1 Contributors", "https://www.apache.org/licenses/LICENSE-2.0"),
-    "bigcode/commitpackft": ("BigCode Project Contributors (per-row permissive SPDX)", "https://opensource.org/licenses/MIT"),
+    "bigcode/commitpackft": ("BigCode Project Contributors (per-row permissive SPDX)", "Per-row SPDX (MIT / Apache-2.0 / BSD / ISC)"),
+    "common-pile/stackv2_edu_filtered": ("Common Pile / BigCode Stack v2 Authors (per-row permissive SPDX)", "Per-row SPDX (MIT / Apache-2.0 / BSD / ISC)"),
+    "common-pile/github_archive_filtered": ("Common Pile / GitHub Archive Contributors (per-row permissive SPDX)", "Per-row SPDX (MIT / Apache-2.0 / BSD / ISC)"),
+    "common-pile/arxiv_papers_filtered": ("Common Pile / arXiv Authors (per-row CC-BY-4.0 / CC0 / Public-Domain)", "Per-row SPDX (CC-BY-4.0 / CC0-1.0 / Public-Domain)"),
+    "common-pile/pubmed_filtered": ("Common Pile / PubMed Central Open Access Authors", "Per-row SPDX (CC-BY-4.0 / CC0-1.0 / Public-Domain)"),
+    "common-pile/libretexts_filtered": ("Common Pile / LibreTexts Contributors", "Per-row SPDX (CC-BY-4.0 / CC0-1.0 / Public-Domain)"),
+    "common-pile/news_filtered": ("Common Pile / Open News Contributors", "Per-row SPDX (CC-BY-4.0 / CC0-1.0 / Public-Domain)"),
+    "common-pile/pressbooks_filtered": ("Common Pile / Pressbooks Open Textbooks Authors", "Per-row SPDX (CC-BY-4.0 / CC0-1.0 / Public-Domain)"),
+    "common-pile/doab_filtered": ("Common Pile / Directory of Open Access Books Authors", "Per-row SPDX (CC-BY-4.0 / CC0-1.0 / Public-Domain)"),
+    "common-pile/project_gutenberg_filtered": ("Project Gutenberg / Common Pile (Public Domain Works)", "https://creativecommons.org/publicdomain/mark/1.0/"),
+    "common-pile/usgpo_filtered": ("U.S. Government Publishing Office / Common Pile (Public Domain)", "https://creativecommons.org/publicdomain/mark/1.0/"),
+    "common-pile/python_enhancement_proposals_filtered": ("Python Software Foundation / PEP Authors (Public Domain / CC0-1.0)", "https://creativecommons.org/publicdomain/mark/1.0/"),
+    "common-pile/caselaw_access_project_filtered": ("Harvard Law School Caselaw Access Project / Common Pile (Public Domain)", "https://creativecommons.org/publicdomain/mark/1.0/"),
     "nvidia/Nemotron-SFT-SWE-v3": ("NVIDIA Corporation", "https://creativecommons.org/licenses/by/4.0/"),
     "nvidia/Nemotron-Terminal-Corpus": ("NVIDIA Corporation", "https://creativecommons.org/licenses/by/4.0/"),
-    "nebius/SWE-rebench-V2": ("Nebius AI (per-row permissive repository SPDX)", "https://creativecommons.org/licenses/by/4.0/"),
+    "nebius/SWE-rebench-V2": ("Nebius AI (per-row permissive repository SPDX)", "Per-row SPDX (MIT / Apache-2.0 / BSD-3-Clause / ISC)"),
     "Agent-Ark/Toucan-1.5M": ("Agent-Ark Contributors", "https://www.apache.org/licenses/LICENSE-2.0"),
     "nvidia/Nemotron-Post-Training-Dataset-v1": ("NVIDIA Corporation", "https://creativecommons.org/licenses/by/4.0/"),
     "OVHaiLLM/Math-Enrich-Multilingual": ("OVHcloud AI Contributors", "https://www.apache.org/licenses/LICENSE-2.0"),
@@ -127,6 +141,20 @@ UPSTREAM_ATTRIBUTION: Dict[str, Tuple[str, str]] = {
     "nvidia/HelpSteer2": ("NVIDIA Corporation", "https://creativecommons.org/licenses/by/4.0/"),
     "nvidia/HelpSteer3": ("NVIDIA Corporation", "https://creativecommons.org/licenses/by/4.0/"),
     "PleIAs/common_corpus": ("Pleias / Common Corpus Contributors (Public-Domain & CC0-1.0 Written texts)", "https://creativecommons.org/publicdomain/zero/1.0/"),
+}
+
+_SPDX_TO_URI: Dict[str, str] = {
+    "MIT": "https://opensource.org/licenses/MIT",
+    "Apache-2.0": "https://www.apache.org/licenses/LICENSE-2.0",
+    "Apache-2.0 WITH LLVM-exception": "https://spdx.org/licenses/Apache-2.0.html",
+    "CC-BY-4.0": "https://creativecommons.org/licenses/by/4.0/",
+    "CC0-1.0": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "Public-Domain": "https://creativecommons.org/publicdomain/mark/1.0/",
+    "BSD-3-Clause": "https://opensource.org/licenses/BSD-3-Clause",
+    "BSD-2-Clause": "https://opensource.org/licenses/BSD-2-Clause",
+    "ISC": "https://opensource.org/licenses/ISC",
+    "0BSD": "https://opensource.org/licenses/0BSD",
+    "Unlicense": "https://unlicense.org/",
 }
 
 # OVHaiLLM/Math-Enrich-Multilingual exact config slugs (15/16 target languages)
@@ -528,7 +556,7 @@ def _build_credits_and_notice(
     lines = [
         f"# EidoCal-PTQ v{PANTRY_VERSION} — Upstream Credits & License Provenance",
         "",
-        "Every row in `EidoCal-PTQ v1.2.0` is strictly filtered against the non-copyleft permissive",
+        f"Every row in `EidoCal-PTQ v{PANTRY_VERSION}` is strictly filtered against the non-copyleft permissive",
         "SPDX allowlist (`MIT`, `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `CC-BY-4.0`, `CC0-1.0`,",
         "`Public-Domain`, `BSD-3-Clause`, `BSD-2-Clause`, `ISC`, `0BSD`, `Unlicense`) and scanned for",
         "conflicting in-file license headers before admission. No ShareAlike, NonCommercial, GPL/LGPL/AGPL,",
@@ -563,9 +591,10 @@ def _build_credits_and_notice(
     for (tier, src, rev), cnt in sorted(by_src.items()):
         lics = sorted(k[4:] for k in cnt if k.startswith("lic:"))
         lic_str = ", ".join(lics)
+        fallback_uri = _SPDX_TO_URI[lics[0]] if len(lics) == 1 and lics[0] in _SPDX_TO_URI else f"Per-row SPDX ({lic_str})"
         licensor, lic_uri = UPSTREAM_ATTRIBUTION.get(
             src,
-            ("Common Pile / Original Upstream Authors (per-row license_spdx & source_url)", "https://creativecommons.org/licenses/by/4.0/"),
+            ("Original Upstream Authors (per-row license_spdx & source_url)", fallback_uri),
         )
         lines.append(
             f"| `{tier}` | `{src}` | {licensor} | `{rev[:12]}` | {cnt['rows']:,} | {cnt['tokens']:,} | {lic_str} | {lic_uri} |"
@@ -647,24 +676,26 @@ def write_pantry_bundle(
             "sha256": _sha256_file_stream(p),
         }
 
-    # 2. Write eval splits
+    # 2. Write eval splits (with Arrow-uniform message field normalization!)
     eval_by_split: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     for r in eval_rows:
-        eval_by_split[str(r["split"])].append(r)
+        eval_by_split[str(r["split"])].append(_normalize_row_for_jsonl(r))
     for sp, fname in [
         ("eval_dev_384", "eval_dev_384.jsonl"),
         ("eval_confirm_1152", "eval_confirm_1152.jsonl"),
         ("eval_diagnostics", "eval_diagnostics_v12.jsonl"),
     ]:
         p = out_dir / fname
+        ordered_sp = _order_rows_for_arrow_jsonl(eval_by_split.get(sp, []))
         with p.open("w", encoding="utf-8") as f:
-            for r in eval_by_split.get(sp, []):
+            for r in ordered_sp:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
         written_files.append(p)
 
     eval_union = out_dir / "eval.jsonl"
+    ordered_union = _order_rows_for_arrow_jsonl([_normalize_row_for_jsonl(r) for r in eval_rows])
     with eval_union.open("w", encoding="utf-8") as f:
-        for r in eval_rows:
+        for r in ordered_union:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
     written_files.append(eval_union)
 
@@ -673,7 +704,7 @@ def write_pantry_bundle(
     dec_sha = decontam_index.save(dec_path)
     written_files.append(dec_path)
 
-    # 4. Materialize drop-in root calib.jsonl from default recipe
+    # 4. Materialize drop-in root calib.jsonl from default recipe (Arrow-uniform schema!)
     mix_res = run_mix(
         pool_rows,
         default_ptq_recipe(),
@@ -681,10 +712,24 @@ def write_pantry_bundle(
         cli_on_shortfall=on_shortfall,
     )
     calib_path = out_dir / "calib.jsonl"
+    calib_out_rows: List[Dict[str, Any]] = []
+    for item in mix_res["selected"]:
+        out_row = _normalize_row_for_jsonl(item["row"])
+        out_row["target_effort"] = item["target_effort"]
+        calib_out_rows.append(out_row)
+    calib_out_rows = _order_rows_for_arrow_jsonl(calib_out_rows)
     with calib_path.open("w", encoding="utf-8") as f:
-        for item in mix_res["selected"]:
-            f.write(json.dumps(item["row"], ensure_ascii=False) + "\n")
+        for out_row in calib_out_rows:
+            f.write(json.dumps(out_row, ensure_ascii=False) + "\n")
     written_files.append(calib_path)
+
+    # Fail-closed PyArrow JSONL validation across ALL 5 slices so `datasets.load_dataset(..., "slices")` never crashes!
+    if has_arrow:
+        import pyarrow.json as paj  # type: ignore
+        for fname in ("calib.jsonl", "eval.jsonl", "eval_dev_384.jsonl", "eval_confirm_1152.jsonl", "eval_diagnostics_v12.jsonl"):
+            jp = out_dir / fname
+            if jp.is_file() and jp.stat().st_size > 0:
+                paj.read_json(jp)
 
     # 4b. Write CREDITS_AND_LICENSES.md, NOTICE, and Apache-2.0 LICENSE
     credits_md, notice_txt = _build_credits_and_notice(pool_rows, eval_rows)

@@ -57,7 +57,13 @@ def extract_reasoning_content(
         rc_parts.append(str(existing_reasoning).strip())
 
     text = str(content or "")
-    use_harmony = (family == "harmony") or (family == "auto" and "<|channel|>analysis<|message|>" in text)
+    has_harmony_marker = (
+        "<|channel|>analysis<|message|>" in text
+        or "<|channel|>final<|message|>" in text
+        or "<|channel|>commentary<|message|>" in text
+        or "<|start|>assistant<|channel|>" in text
+    )
+    use_harmony = (family == "harmony") or (family == "auto" and has_harmony_marker)
 
     if use_harmony:
         n_open = text.count("<|channel|>analysis<|message|>")
@@ -70,9 +76,10 @@ def extract_reasoning_content(
                 if seg:
                     rc_parts.append(seg)
             text = _HARMONY_BLOCK_RE.sub("", text).strip()
-            # Strip Harmony final channel wrapper if present
-            text = re.sub(r"^<\|start\|>assistant<\|channel\|>final<\|message\|>", "", text).strip()
-            text = re.sub(r"<\|return\|>$|<\|end\|>$", "", text).strip()
+        # Strip Harmony final/commentary channel wrappers even when unanchored or without an analysis block
+        text = re.sub(r"(?:<\|start\|>assistant)?<\|channel\|>(?:final|commentary)<\|message\|>", "", text)
+        text = re.sub(r"<\|start\|>assistant", "", text)
+        text = re.sub(r"<\|return\|>|<\|end\|>", "", text).strip()
     else:
         n_open = text.count("<think>")
         n_close = text.count("</think>")
@@ -130,33 +137,83 @@ def isolate_thinking_and_answer_spans(
     think_open_ids: Sequence[int],
     think_close_ids: Sequence[int],
     include_tags_in_thinking: bool = True,
+    prompt_opens_think: Optional[bool] = None,
+    allow_unclosed_thinking: bool = False,
 ) -> Dict[str, List[Tuple[int, int]]]:
     """Partition each `assistant_span` into exact token-level `thinking_spans` and `answer_spans`.
 
     Operates directly on verbatim `input_ids` (zero re-tokenization drift) so OPD/QAD/KLD can
     apply separate loss weights or diagnostic KLD metrics to thinking tokens vs final-answer tokens.
+
+    Supports BOTH completion-emitted `<think>...</think>` AND prompt-injected `<think>\\n` templates
+    (DeepSeek / Qwen3 / GLM where `add_generation_prompt=True` places `think_open_ids` right before
+    each assistant span `s`, so the assistant span starts inside thinking and emits `think_close_ids`
+    before the visible answer). When `prompt_opens_think` is `None`, auto-detects `think_open_ids`
+    within the 4 tokens immediately preceding `s`.
+
+    When `allow_unclosed_thinking=True` (useful for length-capped `finish_reason="length"` OPD/eval
+    rollouts), an unclosed thinking block classifies its truncated tail `[start, end)` into
+    `thinking_spans` instead of raising `ValueError`.
     """
     thinking_spans: List[Tuple[int, int]] = []
     answer_spans: List[Tuple[int, int]] = []
+    open_len = len(think_open_ids)
+    close_len = len(think_close_ids)
 
     for s, e in assistant_spans:
         cursor = int(s)
         end = int(e)
+        # Detect whether the chat template injected `think_open_ids` right before this assistant span
+        if prompt_opens_think is True:
+            starts_in_think = True
+        elif prompt_opens_think is False:
+            starts_in_think = False
+        else:
+            lookback_lo = max(0, cursor - open_len - 3)
+            starts_in_think = open_len > 0 and _find_subseq(input_ids, think_open_ids, lookback_lo, cursor) >= 0
+
+        if starts_in_think:
+            c_pos = _find_subseq(input_ids, think_close_ids, cursor, end)
+            if c_pos < 0:
+                if allow_unclosed_thinking:
+                    if cursor < end:
+                        thinking_spans.append((cursor, end))
+                    continue
+                raise ValueError(
+                    f"Unclosed prompt-opened thinking span inside assistant span [{s}, {e}) (missing think_close_ids)"
+                )
+            after_close = c_pos + close_len
+            if include_tags_in_thinking:
+                thinking_spans.append((cursor, after_close))
+            elif cursor < c_pos:
+                thinking_spans.append((cursor, c_pos))
+            cursor = after_close
+
         while cursor < end:
             o_pos = _find_subseq(input_ids, think_open_ids, cursor, end)
+            c_stray = _find_subseq(input_ids, think_close_ids, cursor, end)
+            if c_stray >= 0 and (o_pos < 0 or c_stray < o_pos):
+                raise ValueError(
+                    f"Stray think_close_ids at pos {c_stray} without matching open tag in assistant span [{s}, {e})"
+                )
             if o_pos < 0:
                 if cursor < end:
                     answer_spans.append((cursor, end))
                 break
             if o_pos > cursor:
                 answer_spans.append((cursor, o_pos))
-            after_open = o_pos + len(think_open_ids)
+            after_open = o_pos + open_len
             c_pos = _find_subseq(input_ids, think_close_ids, after_open, end)
             if c_pos < 0:
+                if allow_unclosed_thinking:
+                    t_lo = o_pos if include_tags_in_thinking else after_open
+                    if t_lo < end:
+                        thinking_spans.append((t_lo, end))
+                    break
                 raise ValueError(
                     f"Unclosed thinking token sequence inside assistant span [{s}, {e}) starting at {o_pos}"
                 )
-            after_close = c_pos + len(think_close_ids)
+            after_close = c_pos + close_len
             if include_tags_in_thinking:
                 thinking_spans.append((o_pos, after_close))
             elif after_open < c_pos:

@@ -12,12 +12,13 @@ pack_group_by: [domain, language, programming_language]
 drop_last_partial_block: false
 seed: 20261230
 on_shortfall: cap_and_redistribute
+long_row_policy: truncate_to_seq_len
 allow_single_row_above_budget: true
 cell_overshoot_tolerance: 1.25
 trace_effort:
   chat: none
   multiturn: high
-language_scope: per_domain
+language_scope: global
 languages:
   english: 40
   chinese: 15

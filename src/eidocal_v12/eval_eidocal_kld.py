@@ -15,11 +15,13 @@ Tier-2 fail-closed invariant:
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import math
 import os
 from collections import defaultdict
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
@@ -173,3 +175,57 @@ def aggregate_v12_kld_metrics(
 
 def validate_effort_flag(effort_str: str) -> Dict[str, str]:
     return parse_effort_cli(effort_str, ["raw_text", "chat", "multiturn"])
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description="EidoCal-PTQ v1.2.1 held-out KLD evaluation utilities CLI")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p_agg = sub.add_parser("aggregate", help="Aggregate per-row KLD JSONL results across all v1.2 diagnostic axes")
+    p_agg.add_argument("--in-jsonl", type=Path, required=True)
+    p_agg.add_argument("--out", type=Path, default=None)
+
+    p_proto = sub.add_parser("protocol-hash", help="Compute deterministic v1.2 KLD protocol_hash")
+    p_proto.add_argument("--eval-file", type=Path, required=True)
+    p_proto.add_argument("--effort", type=str, default="chat=none,multiturn=high")
+    p_proto.add_argument("--teacher-model", type=str, required=True)
+    p_proto.add_argument("--teacher-revision", type=str, required=True)
+    p_proto.add_argument("--tokenizer-digest", type=str, required=True)
+    p_proto.add_argument("--sidecar-manifest-sha256", type=str, default=None)
+    p_proto.add_argument("--top-k", type=int, default=64)
+    p_proto.add_argument("--positions-per-row", type=int, default=17)
+    p_proto.add_argument("--max-seq-len", type=int, default=8192)
+
+    args = ap.parse_args(argv)
+    if args.cmd == "aggregate":
+        rows = [json.loads(ln) for ln in args.in_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        summary = aggregate_v12_kld_metrics(rows)
+        txt = json.dumps(summary, indent=2)
+        if args.out:
+            args.out.write_text(txt + "\n", encoding="utf-8")
+        print(txt)
+        return 0
+    if args.cmd == "protocol-hash":
+        raw_bytes = args.eval_file.read_bytes()
+        eval_sha = hashlib.sha256(raw_bytes).hexdigest()
+        rids = [str(json.loads(ln)["row_id"]) for ln in raw_bytes.decode("utf-8").splitlines() if ln.strip()]
+        eff = validate_effort_flag(args.effort)
+        h = compute_protocol_hash(
+            eval_file_sha256=eval_sha,
+            sidecar_manifest_sha256=args.sidecar_manifest_sha256,
+            effort_map=eff,
+            teacher_model_id=args.teacher_model,
+            teacher_revision=args.teacher_revision,
+            tokenizer_digest=args.tokenizer_digest,
+            ordered_row_ids=rids,
+            top_k=args.top_k,
+            positions_per_row=args.positions_per_row,
+            max_seq_len=args.max_seq_len,
+        )
+        print(json.dumps({"protocol_hash": h, "eval_file_sha256": eval_sha, "n_rows": len(rids), "effort_map": eff}, indent=2))
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

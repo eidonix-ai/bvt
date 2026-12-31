@@ -18,6 +18,7 @@ Key guarantees (EidoCal-PTQ v1.2.0):
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -92,8 +93,15 @@ def check_completion_quality(
     *,
     finish_reason: str,
     expect_valid_think: bool = True,
+    prompt_opens_think: bool = False,
 ) -> Optional[str]:
-    """Fail-closed quality gate on generated completion. Returns rejection reason or None if PASS."""
+    """Fail-closed quality gate on generated completion. Returns rejection reason or None if PASS.
+
+    When `prompt_opens_think=True` (DeepSeek / Qwen3 / GLM chat templates where
+    `add_generation_prompt=True` injects `<think>\\n` into the prompt), a valid completion starts
+    inside thinking and closes it first (`n_close == n_open + 1`, with the first `</think>`
+    preceding any subsequent `<think>`).
+    """
     if finish_reason == "length":
         return "truncated_length_stop"
     if finish_reason not in ("stop", "eos", "tool_calls", ""):
@@ -101,10 +109,23 @@ def check_completion_quality(
     if expect_valid_think:
         n_open = text.count(_THINK_OPEN)
         n_close = text.count(_THINK_CLOSE)
-        if n_open != n_close:
-            return f"unclosed_think_tag(open={n_open},close={n_close})"
-        if n_open > 0 and text.rfind(_THINK_OPEN) > text.rfind(_THINK_CLOSE):
-            return "unclosed_think_tag_order"
+        if prompt_opens_think:
+            if n_close != n_open + 1:
+                return f"unclosed_prompt_think_tag(open={n_open},close={n_close})"
+            first_close = text.find(_THINK_CLOSE)
+            first_open = text.find(_THINK_OPEN)
+            if first_open != -1 and first_open < first_close:
+                return "malformed_prompt_think_tag_order"
+            rest = text[first_close + len(_THINK_CLOSE) :]
+            if rest.count(_THINK_OPEN) != rest.count(_THINK_CLOSE):
+                return "unbalanced_subsequent_think_tag"
+            if rest.count(_THINK_OPEN) > 0 and rest.rfind(_THINK_OPEN) > rest.rfind(_THINK_CLOSE):
+                return "unclosed_think_tag_order"
+        else:
+            if n_open != n_close:
+                return f"unclosed_think_tag(open={n_open},close={n_close})"
+            if n_open > 0 and text.rfind(_THINK_OPEN) > text.rfind(_THINK_CLOSE):
+                return "unclosed_think_tag_order"
     return detect_degeneration_loop(text)
 
 
@@ -262,12 +283,14 @@ def run_verbatim_mock_tool_loop(
     expect_bos: bool = True,
     think_open_ids: Optional[Sequence[int]] = None,
     think_close_ids: Optional[Sequence[int]] = None,
+    prompt_opens_think: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Run deterministic verbatim token-ID multi-turn agentic loop (zero BPE/JSON re-serialization drift!).
 
     Validates clean BOS/EOS start/stop boundaries and (when `think_open_ids`/`think_close_ids`
     are provided) isolates exact token-level `thinking_spans` and `answer_spans` inside every
     `assistant_span` so OPD/QAD/KLD can weight or audit reasoning and visible answers cleanly.
+    Automatically detects prompt-injected `<think>` tokens (`prompt_opens_think=None`).
     """
     if bos_token_id is not None:
         verify_clean_start_stop_tokens(
@@ -278,6 +301,19 @@ def run_verbatim_mock_tool_loop(
     assistant_spans: List[Tuple[int, int]] = []
     turns_log: List[Dict[str, Any]] = []
     parse_retries = 0
+
+    def _turn_prompt_opens_think(ids: Sequence[int]) -> bool:
+        if prompt_opens_think is not None:
+            return bool(prompt_opens_think)
+        if not think_open_ids:
+            return False
+        ol = len(think_open_ids)
+        lo = max(0, len(ids) - ol - 3)
+        sub = list(think_open_ids)
+        for pos in range(lo, len(ids) - ol + 1):
+            if list(ids[pos : pos + ol]) == sub:
+                return True
+        return False
 
     def _finalize_ok() -> Dict[str, Any]:
         if bos_token_id is not None or eos_token_ids:
@@ -296,6 +332,7 @@ def run_verbatim_mock_tool_loop(
                 assistant_spans,
                 think_open_ids=think_open_ids,
                 think_close_ids=think_close_ids,
+                prompt_opens_think=prompt_opens_think,
             )
             thinking_spans = part["thinking_spans"]
             answer_spans = part["answer_spans"]
@@ -316,7 +353,11 @@ def run_verbatim_mock_tool_loop(
 
     for turn in range(max_agent_turns):
         comp_ids, comp_text, finish_reason = generate_fn(running_ids)
-        bad = check_completion_quality(comp_text, finish_reason=finish_reason)
+        bad = check_completion_quality(
+            comp_text,
+            finish_reason=finish_reason,
+            prompt_opens_think=_turn_prompt_opens_think(running_ids),
+        )
         if bad is not None:
             return {"status": "dropped", "reason": bad, "turn": turn}
 
@@ -410,3 +451,53 @@ def validate_or_init_sidecar_manifest(
     manifest["efforts"] = {effort: {"decoding": decoding}}
     mp.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description="EidoCal-PTQ v1.2.1 OPD sidecar manifest & trace quality CLI")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p_init = sub.add_parser("init-manifest", help="Initialize or fail-closed verify trace_manifest.json")
+    p_init.add_argument("--sidecar-dir", type=Path, required=True)
+    p_init.add_argument("--model-id", required=True)
+    p_init.add_argument("--model-revision", required=True)
+    p_init.add_argument("--effort", required=True, choices=EFFORT_TIERS)
+    p_init.add_argument("--teacher-license", required=True)
+    p_init.add_argument("--sidecar-license", required=True)
+    p_init.add_argument("--pantry-manifest-sha256", required=True)
+    p_init.add_argument("--decoding-json", default="{}")
+
+    p_chk = sub.add_parser("check-completion", help="Run 3-channel loop and thinking-tag gate on a text file or string")
+    p_chk.add_argument("--text", type=str, default=None)
+    p_chk.add_argument("--file", type=Path, default=None)
+    p_chk.add_argument("--finish-reason", default="stop")
+    p_chk.add_argument("--prompt-opens-think", action="store_true")
+
+    args = ap.parse_args(argv)
+    if args.cmd == "init-manifest":
+        man = validate_or_init_sidecar_manifest(
+            args.sidecar_dir,
+            model_id=args.model_id,
+            model_revision=args.model_revision,
+            effort=args.effort,
+            teacher_license=args.teacher_license,
+            sidecar_license=args.sidecar_license,
+            pantry_manifest_sha256=args.pantry_manifest_sha256,
+            decoding=json.loads(args.decoding_json),
+        )
+        print(json.dumps(man, indent=2))
+        return 0
+    if args.cmd == "check-completion":
+        txt = args.text if args.text is not None else (args.file.read_text(encoding="utf-8") if args.file else "")
+        reason = check_completion_quality(
+            txt,
+            finish_reason=args.finish_reason,
+            prompt_opens_think=args.prompt_opens_think,
+        )
+        print(json.dumps({"status": "PASS" if reason is None else "REJECT", "reason": reason}))
+        return 0 if reason is None else 2
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

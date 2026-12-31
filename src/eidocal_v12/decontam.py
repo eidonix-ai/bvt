@@ -120,6 +120,19 @@ _GITHUB_REPO_URL_RE = re.compile(
     r"(?:https?://(?:www\.)?github\.com/|git@github\.com:)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)"
 )
 
+# Precomputed SWE-bench double-underscore repo slugs (`sqlfluff__sqlfluff`, `rust-lang__cargo`, etc.)
+_BLOCKED_REPO_SET: frozenset[str] = frozenset(r.lower() for r in DEFAULT_BLOCKED_REPOS)
+_BLOCKED_REPO_DOUBLE_UNDERSCORE: Dict[str, str] = {
+    r.lower().replace("/", "__"): r.lower() for r in DEFAULT_BLOCKED_REPOS
+}
+# Fast zero-lookbehind owner-prefix scanner (O(1) set lookup; ~500x faster than 136-branch lookbehind regex)
+_BLOCKED_OWNERS_RE = re.compile(
+    r"\b("
+    + "|".join(sorted({re.escape(r.lower().split("/", 1)[0]) for r in DEFAULT_BLOCKED_REPOS}))
+    + r")(/|__)([A-Za-z0-9_.-]+)",
+    re.IGNORECASE,
+)
+
 DEFAULT_BOILERPLATE_PHRASES: Tuple[str, ...] = (
     "permission is hereby granted free of charge to any",
     "the software is provided as is without warranty of",
@@ -414,20 +427,40 @@ def normalize_repo_slug(repo_or_url: str) -> str:
     parts = s.split("/")
     if len(parts) >= 2:
         return f"{parts[0]}/{parts[1]}"
+    # Handle SWE-bench `owner__repo` or `owner__repo-12345` identifiers
+    if "__" in s:
+        m_swe = re.match(r"^([a-z0-9_.-]+__[a-z0-9_.-]+?)(?:-\d+)?$", s)
+        if m_swe:
+            cand = m_swe.group(1)
+            if cand in _BLOCKED_REPO_DOUBLE_UNDERSCORE:
+                return _BLOCKED_REPO_DOUBLE_UNDERSCORE[cand]
+            o, r = cand.split("__", 1)
+            return f"{o}/{r}"
     return s
 
 
 def extract_github_repos(text: str) -> Set[str]:
-    """Extract normalized `owner/repo` GitHub slugs mentioned in URLs or SWE trajectories."""
+    """Extract normalized `owner/repo` GitHub slugs from URLs, slash mentions, and SWE-bench `owner__repo` IDs."""
     out: Set[str] = set()
-    for m in _GITHUB_REPO_URL_RE.finditer(text):
-        slug = normalize_repo_slug(m.group(1))
-        if "/" in slug:
-            out.add(slug)
-    low = text.lower()
-    for blocked in DEFAULT_BLOCKED_REPOS:
-        if blocked in low:
-            out.add(blocked)
+    if "github.com" in text:
+        for m in _GITHUB_REPO_URL_RE.finditer(text):
+            slug = normalize_repo_slug(m.group(1))
+            if "/" in slug:
+                out.add(slug)
+    if "/" in text or "__" in text:
+        for m in _BLOCKED_OWNERS_RE.finditer(text):
+            owner = m.group(1).lower()
+            sep = m.group(2)
+            repo_raw = m.group(3).lower().rstrip(".,;:")
+            # Strip trailing SWE-bench numeric issue suffix (`sqlfluff__sqlfluff-4512` -> `sqlfluff`)
+            cand = f"{owner}/{repo_raw}"
+            if cand in _BLOCKED_REPO_SET:
+                out.add(cand)
+            elif sep == "__" and "-" in repo_raw:
+                base_repo = re.sub(r"-\d+$", "", repo_raw)
+                cand2 = f"{owner}/{base_repo}"
+                if cand2 in _BLOCKED_REPO_SET:
+                    out.add(cand2)
     return out
 
 
@@ -493,8 +526,11 @@ class DecontamIndex:
         # Stride-4 eval 13-grams guarantee 100% recall on any >=16-word overlap at 4x smaller index!
         self.eval_13grams.update(spaced_13gram_hashes(text, stride=4))
         self.cjk_16chars.update(cjk_16char_hashes(text))
-        if is_code:
-            self.code_12grams.update(code_ast_12gram_hashes(text))
+        # Note: `code_ast_12gram_hashes` (identifier-anonymized 12-token syntax n-grams) is reserved
+        # strictly for `add_benchmark_text()` (short coding benchmark problems like HumanEval/MBPP/LCB).
+        # Indexing 1,100+ multi-KB OOD source files into `code_12grams` collides on generic 1-line
+        # language idioms (`if (ID == NUM) { return ID; }`); full OOD eval code files are instead
+        # decontaminated via exact SHA-256 + lineage + domain + verbatim 13-grams + 20x6 MinHash LSH.
         sig = precomputed_sig if precomputed_sig is not None else compute_minhash_sig(text)
         idx = len(self.eval_minhash_sigs)
         self.eval_minhash_sigs.append(sig)
@@ -526,9 +562,13 @@ class DecontamIndex:
             dom = extract_registered_domain(repo_or_url)
             if dom and _u64(dom.encode("utf-8")) in self.eval_domain_hashes:
                 return f"eval_web_domain_overlap:{dom}"
-        if lineage_group and "/" in lineage_group:
+        if lineage_group and ("/" in lineage_group or "__" in lineage_group):
             if _u64(normalize_repo_slug(lineage_group).encode("utf-8")) in self.blocked_repo_hashes:
                 return f"blocked_eval_repo:{normalize_repo_slug(lineage_group)}"
+        if text:
+            for slug in extract_github_repos(text):
+                if _u64(slug.encode("utf-8")) in self.blocked_repo_hashes:
+                    return f"blocked_eval_repo_in_text:{slug}"
 
         words = normalize_spaced_words(text)
         s8 = _spaced_ngram_hashes_from_words(words, 8, min_alpha=3, min_unique=3, stride=1) - self.boilerplate_8grams

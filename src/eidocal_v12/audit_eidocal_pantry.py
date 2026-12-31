@@ -40,15 +40,15 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
 import pyarrow.parquet as pq
 
-from .decontam import extract_registered_domain
-from .schema import ALLOWED_SPDX_SET, DOMAINS, FORMATS, HUMAN_LANGUAGES, PROGRAMMING_LANGUAGES
+from .decontam import DEFAULT_BLOCKED_REPOS, extract_github_repos, extract_registered_domain
+from .schema import ALLOWED_SPDX_SET, DOMAINS, FORMATS, HUMAN_LANGUAGES, PANTRY_VERSION, PROGRAMMING_LANGUAGES
 from .verify_eidocal_ptq import (
-    _COPYLEFT_HEADER_RE,
     _EMAIL_RE,
     _LEAKED_CONTROL_RE,
     _PII_PATTERNS,
     _SAFE_EMAIL_DOMAINS,
     parse_messages_field,
+    scan_copyleft_header,
 )
 
 # Unicode script regexes for non-Latin human-language purity checks
@@ -60,6 +60,38 @@ _SCRIPT_RE: Dict[str, re.Pattern[str]] = {
     "arabic": re.compile(r"[\u0600-\u06ff\u0750-\u077f]"),
     "hindi": re.compile(r"[\u0900-\u097f]"),
 }
+
+# Lightweight deterministic Latin-script language profiles (stopword + characteristic diacritic markers)
+_LATIN_WORD_RE = re.compile(r"[a-zA-Z\u00c0-\u024f\u1e00-\u1eff]{2,}")
+_LATIN_PROFILES: Dict[str, Tuple[frozenset[str], str]] = {
+    "english": (frozenset({"the", "and", "that", "with", "for", "this", "from", "have", "which", "are", "was", "not", "their", "been", "were", "will", "would", "there", "about", "into"}), ""),
+    "french": (frozenset({"les", "des", "dans", "pour", "une", "que", "qui", "sur", "pas", "plus", "avec", "est", "sont", "par", "cette", "aux", "nous", "vous", "mais", "comme"}), "éèêëàâùûôîïçœ"),
+    "german": (frozenset({"der", "die", "und", "den", "von", "zu", "das", "mit", "sich", "des", "auf", "für", "ist", "im", "dem", "nicht", "ein", "eine", "als", "auch", "werden", "sind"}), "äöüß"),
+    "spanish": (frozenset({"los", "las", "del", "que", "por", "para", "con", "una", "como", "más", "pero", "sus", "este", "esta", "entre", "sobre", "también", "cuando", "desde", "son"}), "ñáéíóúü¿¡"),
+    "italian": (frozenset({"che", "non", "per", "una", "sono", "della", "delle", "degli", "nella", "anche", "come", "più", "questo", "questa", "essere", "hanno", "stato", "dalla", "tutti", "sul"}), "àèéìòù"),
+    "dutch": (frozenset({"van", "het", "een", "dat", "voor", "zijn", "met", "niet", "aan", "ook", "maar", "door", "worden", "naar", "over", "bij", "deze", "uit", "heeft", "werd"}), "ëïé"),
+    "polish": (frozenset({"nie", "się", "jest", "oraz", "przez", "jako", "tylko", "może", "które", "który", "jego", "tego", "będzie", "przed", "można", "także", "bardzo", "wszystkich", "jednak", "dla"}), "ąćęłńóśźż"),
+    "portuguese": (frozenset({"que", "não", "para", "com", "uma", "por", "mais", "como", "dos", "das", "pelo", "pela", "seu", "sua", "sobre", "entre", "também", "são", "foi", "está"}), "ãõçáéíóúâêôà"),
+    "turkish": (frozenset({"bir", "ve", "bu", "için", "ile", "olarak", "daha", "olan", "gibi", "kadar", "ancak", "sonra", "tarafından", "değil", "var", "çok", "her", "üzerinde", "diğer", "aynı"}), "çğıİöşü"),
+    "vietnamese": (frozenset({"của", "và", "các", "trong", "cho", "không", "được", "một", "với", "những", "người", "này", "như", "khi", "đã", "có", "từ", "về", "nhiều", "theo"}), "ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ"),
+}
+
+
+def _detect_latin_lang(text: str) -> Tuple[Optional[str], float, float]:
+    """Score text against all 10 Latin-script language profiles; returns (best_lang, best_score, en_score)."""
+    words = [w.lower() for w in _LATIN_WORD_RE.findall(text[:4000])]
+    if len(words) < 15:
+        return None, 0.0, 0.0
+    n_w = float(len(words))
+    sample = text[:4000].lower()
+    n_ch = max(1.0, float(sum(1 for c in sample if c.isalpha())))
+    scores: Dict[str, float] = {}
+    for lang, (stops, diacs) in _LATIN_PROFILES.items():
+        sw_rate = sum(1 for w in words if w in stops) / n_w
+        diac_rate = (sum(1 for c in sample if c in diacs) / n_ch) if diacs else 0.0
+        scores[lang] = sw_rate + 1.5 * diac_rate
+    best_lang = max(scores, key=lambda k: scores[k])
+    return best_lang, scores[best_lang], scores["english"]
 
 _BASE64_BLOB_RE = re.compile(r"[A-Za-z0-9+/=]{240,}")
 _LOCKFILE_URL_RE = re.compile(
@@ -123,6 +155,8 @@ def _scan_row_chunk(
     flag_examples: Dict[str, List[str]] = collections.defaultdict(list)
     script_totals: collections.Counter[str] = collections.Counter()
     script_fails: collections.Counter[str] = collections.Counter()
+    latin_totals: collections.Counter[str] = collections.Counter()
+    latin_en_bleed: collections.Counter[str] = collections.Counter()
     norm_shas: collections.Counter[str] = collections.Counter()
     prefix160_counts: collections.Counter[str] = collections.Counter()
     prefix160_src: Dict[str, str] = {}
@@ -164,6 +198,19 @@ def _scan_row_chunk(
             if ratio < 0.15:
                 script_fails[str(lang)] += 1
                 record_flag(f"script_mismatch_{lang}", f"{rid} ({src}) ratio={ratio:.2f} sample={ntxt[:90]!r}")
+        elif lang in _LATIN_PROFILES and dom not in ("code", "structured_tools") and len(txt) >= 120:
+            best_l, best_sc, en_sc = _detect_latin_lang(txt)
+            if best_l is not None and best_sc >= 0.06:
+                latin_totals[str(lang)] += 1
+                if lang != "english" and best_l == "english" and en_sc >= 0.12:
+                    # Strong English dominance inside a non-English Latin-script shard
+                    own_stops, own_diacs = _LATIN_PROFILES[str(lang)]
+                    words_chk = [w.lower() for w in _LATIN_WORD_RE.findall(txt[:4000])]
+                    own_sw = sum(1 for w in words_chk if w in own_stops) / max(len(words_chk), 1)
+                    own_diac = sum(1 for c in txt[:4000].lower() if c in own_diacs) / max(sum(1 for c in txt[:4000] if c.isalpha()), 1) if own_diacs else 0.0
+                    if (own_sw + 1.5 * own_diac) < 0.04:
+                        latin_en_bleed[str(lang)] += 1
+                        record_flag(f"latin_english_bleed_{lang}", f"{rid} ({src}) en={en_sc:.2f} own={own_sw+1.5*own_diac:.2f}")
 
         if dom == "code" and fmt == "raw_text":
             url = str(r.get("source_url") or "")
@@ -203,8 +250,13 @@ def _scan_row_chunk(
                     record_flag("unbalanced_think_tags", f"{rid} ({src}) open={n_open} close={n_close}")
                     break
 
-        if _COPYLEFT_HEADER_RE.search(txt):
-            record_flag("copyleft_header_hit", f"{rid} ({src})")
+        copyleft_hit = scan_copyleft_header(txt)
+        if copyleft_hit:
+            record_flag("copyleft_header_hit", f"{rid} ({src}): {copyleft_hit!r}")
+        for slug in extract_github_repos(txt):
+            if slug in DEFAULT_BLOCKED_REPOS:
+                record_flag("blocked_repo_mention", f"{rid} ({dom}, {src}): {slug}")
+                break
         if _LEAKED_CONTROL_RE.search(txt):
             record_flag("leaked_control_token", f"{rid} ({src})")
         for pname, pat in _PII_PATTERNS:
@@ -220,6 +272,8 @@ def _scan_row_chunk(
         "flag_examples": dict(flag_examples),
         "script_totals": script_totals,
         "script_fails": script_fails,
+        "latin_totals": latin_totals,
+        "latin_en_bleed": latin_en_bleed,
         "norm_shas": norm_shas,
         "prefix160_counts": prefix160_counts,
         "prefix160_src": prefix160_src,
@@ -256,6 +310,8 @@ def audit_pantry(pantry_dir: Path, *, sample_seed: int = 20261230, workers: int 
     flag_examples: Dict[str, List[str]] = collections.defaultdict(list)
     script_totals: collections.Counter[str] = collections.Counter()
     script_fails: collections.Counter[str] = collections.Counter()
+    latin_totals: collections.Counter[str] = collections.Counter()
+    latin_en_bleed: collections.Counter[str] = collections.Counter()
     forbidden_licenses: List[str] = []
 
     def record_flag(name: str, detail: str) -> None:
@@ -324,10 +380,52 @@ def audit_pantry(pantry_dir: Path, *, sample_seed: int = 20261230, workers: int 
                     flag_examples[k].append(d_str)
         script_totals.update(pr["script_totals"])
         script_fails.update(pr["script_fails"])
+        latin_totals.update(pr["latin_totals"])
+        latin_en_bleed.update(pr["latin_en_bleed"])
         pool_norm_shas.update(pr["norm_shas"])
         prefix160_counts.update(pr["prefix160_counts"])
         for pref, src in pr["prefix160_src"].items():
             prefix160_src.setdefault(pref, src)
+
+    # Also scan eval_rows for copyleft / PII / leaked control tokens AND verify PyArrow JSONL readability across all slices!
+    eval_hygiene_flags: collections.Counter[str] = collections.Counter()
+    for r in eval_rows:
+        txt_e = _payload_text(r)
+        if scan_copyleft_header(txt_e):
+            eval_hygiene_flags["eval_copyleft_header_hit"] += 1
+        if _LEAKED_CONTROL_RE.search(txt_e):
+            eval_hygiene_flags["eval_leaked_control_token"] += 1
+        for pname, pat in _PII_PATTERNS:
+            if pat.search(txt_e):
+                eval_hygiene_flags[f"eval_pii_{pname}"] += 1
+    flags.update(eval_hygiene_flags)
+
+    # PyArrow read_json check on all 5 JSONL slices + calib.jsonl effort=none reasoning leak check
+    import pyarrow.json as paj  # type: ignore
+    pyarrow_slices: Dict[str, Any] = {}
+    for fname in ("calib.jsonl", "eval.jsonl", "eval_dev_384.jsonl", "eval_confirm_1152.jsonl", "eval_diagnostics_v12.jsonl"):
+        jp = pantry_dir / fname
+        if jp.is_file() and jp.stat().st_size > 0:
+            try:
+                tbl = paj.read_json(jp)
+                pyarrow_slices[fname] = {"ok": True, "rows": int(tbl.num_rows)}
+            except Exception as exc:
+                pyarrow_slices[fname] = {"ok": False, "error": str(exc)}
+                record_flag("pyarrow_slice_load_fail", f"{fname}: {exc}")
+
+    calib_p = pantry_dir / "calib.jsonl"
+    if calib_p.is_file():
+        with calib_p.open("r", encoding="utf-8") as cf:
+            for ln in cf:
+                ln = ln.strip()
+                if not ln:
+                    continue
+                cr = json.loads(ln)
+                if cr.get("target_effort") == "none":
+                    for m in (parse_messages_field(cr.get("messages")) or []):
+                        if isinstance(m, dict) and str(m.get("reasoning_content") or "").strip():
+                            record_flag("calib_effort_none_has_reasoning", str(cr.get("row_id")))
+                            break
 
     exact_dup_shas = sum(c - 1 for c in pool_shas.values() if c > 1)
     norm_dup_rows = sum(c - 1 for c in pool_norm_shas.values() if c > 1)
@@ -423,6 +521,15 @@ def audit_pantry(pantry_dir: Path, *, sample_seed: int = 20261230, workers: int 
             }
             for hl in sorted(_SCRIPT_RE.keys())
         },
+        "latin_lang_purity": {
+            hl: {
+                "checked": int(latin_totals[hl]),
+                "english_bleed": int(latin_en_bleed[hl]),
+                "bleed_pct": round(100.0 * latin_en_bleed[hl] / max(latin_totals[hl], 1), 3),
+            }
+            for hl in sorted(_LATIN_PROFILES.keys())
+        },
+        "pyarrow_slices": pyarrow_slices,
         "gigo_flags": dict(flags.most_common()),
         "gigo_flag_examples": dict(flag_examples),
         "spot_samples": spot_samples,
@@ -433,9 +540,9 @@ def render_markdown(rep: Dict[str, Any]) -> str:
     t = rep["totals"]
     d = rep["dedup_audit"]
     lines = [
-        "# EidoCal-PTQ v1.2.0 — Independent Empirical QA / QC Audit Report",
+        f"# EidoCal-PTQ v{PANTRY_VERSION} — Independent Empirical QA / QC Audit Report",
         "",
-        f"- **Pantry directory:** `{rep['pantry_dir']}`",
+        f"- **Dataset:** `eidonix/eidocal-ptq` (v{PANTRY_VERSION})",
         f"- **Pool:** `{t['pool_rows']:,}` rows · **`{t['pool_est_tokens'] / 1e6:.2f}M` est. tokens**",
         f"- **OOD Eval:** `{t['eval_rows']:,}` rows · `{t['eval_est_tokens'] / 1e6:.2f}M` est. tokens",
         f"- **Code languages:** `{t['code_langs_present']}/{t['code_langs_expected']}` (missing: `{t['missing_code_langs']}`)",
@@ -447,6 +554,17 @@ def render_markdown(rep: Dict[str, Any]) -> str:
         f"- Cross-split exact SHA leaks: **`{rep['gigo_flags'].get('cross_split_exact_sha_leak', 0)}`**",
         f"- Cross-split normalized-text leaks: **`{rep['gigo_flags'].get('cross_split_norm_text_leak', 0)}`**",
         f"- Top-15 prefix-160 collisions (`>=5` rows): `{len(d['top_prefix160_collisions'])}`",
+    ]
+    if d["top_prefix160_collisions"]:
+        lines += [
+            "",
+            "| Count | Source | Leading Prefix-160 Preview |",
+            "|---:|---|---|",
+        ]
+        for item in d["top_prefix160_collisions"][:15]:
+            prev = str(item["prefix"]).replace("|", "\\|").replace("\n", " ")[:100]
+            lines.append(f"| {item['count']} | `{item['source']}` | `{prev}` |")
+    lines += [
         "",
         "## 2. GIGO / Content Hygiene Flags",
     ]
@@ -457,12 +575,14 @@ def render_markdown(rep: Dict[str, Any]) -> str:
         lines.append("- **0 GIGO flags detected!**")
     lines += [
         "",
-        "## 3. Non-Latin Human-Language Script Purity",
-        "| Language | Checked Rows | Script Mismatches | Fail % |",
-        "|---|---:|---:|---:|",
+        "## 3. Human-Language Purity (Non-Latin Script & Latin-Script Language-ID)",
+        "| Language | Script / Check | Checked Rows | Mismatches / EN-Bleed | Fail % |",
+        "|---|---|---:|---:|---:|",
     ]
     for hl, st in rep["script_purity"].items():
-        lines.append(f"| `{hl}` | {st['checked']:,} | {st['failed']:,} | {st['fail_pct']:.2f}% |")
+        lines.append(f"| `{hl}` | Non-Latin script | {st['checked']:,} | {st['failed']:,} | {st['fail_pct']:.2f}% |")
+    for hl, st in rep.get("latin_lang_purity", {}).items():
+        lines.append(f"| `{hl}` | Latin lang-ID | {st['checked']:,} | {st['english_bleed']:,} | {st['bleed_pct']:.2f}% |")
     lines += [
         "",
         "## 4. Domain Token Distribution & Length Percentiles",
