@@ -1,0 +1,152 @@
+{
+  "schema": "muse_glimmer.reasoning_eval.v1",
+  "timestamp_utc": "2026-12-31T18:29:25Z",
+  "arm": "bf16",
+  "arm_label": "bvt_v4_hyb_e4m3_500bpw_hw_64k",
+  "model_dir": "<WORK_DIR>",
+  "hw_act_h128_e4m3": true,
+  "benchmark": "math500",
+  "input_jsonl": "<WORK_DIR>",
+  "input_sha256": "3497066c7fbc8d10ba11337d80290c390680e5b6493d8bd724926ff55791fcf5",
+  "current_date_lock": "2026-12-28",
+  "reasoning_effort": "xhigh",
+  "max_new_tokens": 65536,
+  "temperature": 0.0,
+  "top_p": 0.95,
+  "top_k": 64,
+  "seed_base": 20261228,
+  "batch_size": 32,
+  "ood15_parity": {
+    "n_rows": 15,
+    "n_pos": 29127,
+    "kl_mean": 0.018008553666404404,
+    "top1_pct": 95.49215504514711
+  },
+  "run_wall_s": 25512.94,
+  "run_new_tokens": 756131,
+  "run_agg_tok_per_s": 29.64,
+  "n_total": 500,
+  "correct": 478,
+  "acc_pct": 95.6,
+  "wilson_ci95_pct": [
+    93.43,
+    97.08
+  ],
+  "parse_fail_count": 0,
+  "parse_fail_rate_pct": 0.0,
+  "truncated_count": 2,
+  "truncation_rate_pct": 0.4,
+  "loop_detected_count": 2,
+  "hit_to_user_count": 498,
+  "parse_sources": {
+    "final_boxed": 498,
+    "truncated_reasoning_boxed": 2
+  },
+  "total_gen_tokens": {
+    "mean": 1512.26,
+    "median": 659.0,
+    "p95": 3992.0,
+    "max": 65536,
+    "sum": 756131
+  },
+  "reasoning_tokens": {
+    "mean": 1488.42,
+    "median": 642.5,
+    "p95": 3977.0,
+    "max": 65533,
+    "sum": 744212
+  },
+  "final_tokens": {
+    "mean": 13.87,
+    "median": 5.0,
+    "p95": 29.0,
+    "max": 528,
+    "sum": 6933
+  },
+  "by_subset": {
+    "Algebra": {
+      "correct": 120,
+      "total": 124,
+      "acc_pct": 96.77,
+      "ci95_pct": [
+        92.0,
+        98.74
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    },
+    "Counting & Probability": {
+      "correct": 37,
+      "total": 38,
+      "acc_pct": 97.37,
+      "ci95_pct": [
+        86.51,
+        99.53
+      ],
+      "truncated": 1,
+      "loop_detected": 1,
+      "parse_fail": 0
+    },
+    "Geometry": {
+      "correct": 40,
+      "total": 41,
+      "acc_pct": 97.56,
+      "ci95_pct": [
+        87.4,
+        99.57
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    },
+    "Intermediate Algebra": {
+      "correct": 95,
+      "total": 97,
+      "acc_pct": 97.94,
+      "ci95_pct": [
+        92.79,
+        99.43
+      ],
+      "truncated": 1,
+      "loop_detected": 1,
+      "parse_fail": 0
+    },
+    "Number Theory": {
+      "correct": 57,
+      "total": 62,
+      "acc_pct": 91.94,
+      "ci95_pct": [
+        82.47,
+        96.51
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    },
+    "Prealgebra": {
+      "correct": 78,
+      "total": 82,
+      "acc_pct": 95.12,
+      "ci95_pct": [
+        88.12,
+        98.09
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    },
+    "Precalculus": {
+      "correct": 51,
+      "total": 56,
+      "acc_pct": 91.07,
+      "ci95_pct": [
+        80.74,
+        96.13
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    }
+  }
+}
