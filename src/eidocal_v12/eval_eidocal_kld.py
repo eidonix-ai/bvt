@@ -24,8 +24,6 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
-
 from .eidocal_mix import parse_effort_cli
 
 
@@ -228,4 +226,5 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
     raise SystemExit(main())

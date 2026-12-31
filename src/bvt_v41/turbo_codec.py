@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
+import importlib.resources as importlib_resources
 import math
 import os
 import shutil
@@ -179,6 +180,18 @@ def build_canonical_p2_4k_d4_u16(perm_npy: Path, sigma: float = 16.0 * 1.07) -> 
 DEFAULT_TURBO_CU_PATH = Path(__file__).resolve().parent / "cuda" / "bvt4_l16_turbo_prod.cu"
 
 
+def default_luts_dir() -> Path:
+    """Resolve bundled canonical BVT v4 LUT directory (`src/bvt_v41/luts/`)."""
+    try:
+        res = importlib_resources.files("bvt_v41").joinpath("luts")
+        p = Path(str(res))
+        if p.is_dir():
+            return p
+    except Exception:
+        pass
+    return Path(__file__).resolve().parent / "luts"
+
+
 def compile_l16_turbo_so(
     out_so: str | Path,
     *,
@@ -201,8 +214,8 @@ def compile_l16_turbo_so(
     return out_p
 
 
-def load_bvt_v4_luts(luts_dir: str | Path) -> Dict[str, Any]:
-    ld = Path(luts_dir)
+def load_bvt_v4_luts(luts_dir: str | Path | None = None) -> Dict[str, Any]:
+    ld = Path(luts_dir) if luts_dir is not None else default_luts_dir()
     p1_8k = np.load(ld / "canonical_hyb_8k_d2_u16.npy").astype(np.uint16, copy=False)
     p1_4k = np.load(ld / "canonical_hyb_4k_d4_u16.npy").astype(np.uint16, copy=False)
     _assert_no_e4m3_nan(p1_8k, "P1_8K_D2")
@@ -211,7 +224,7 @@ def load_bvt_v4_luts(luts_dir: str | Path) -> Dict[str, Any]:
     sha_4k = hashlib.sha256(p1_4k.tobytes()).hexdigest()
     assert sha_8k == SHA256_P1_8K_D2, f"P1_8K_D2 SHA-256 mismatch: {sha_8k} != {SHA256_P1_8K_D2}"
     assert sha_4k == SHA256_P1_4K_D4, f"P1_4K_D4 SHA-256 mismatch: {sha_4k} != {SHA256_P1_4K_D4}"
-    return {
+    out: Dict[str, Any] = {
         "p1_8k_d2_u16": p1_8k,
         "p1_8k_d2_rms": _e4m3_lut_rms(p1_8k),
         "p1_8k_d2_sha256": sha_8k,
@@ -219,6 +232,13 @@ def load_bvt_v4_luts(luts_dir: str | Path) -> Dict[str, Any]:
         "p1_4k_d4_rms": _e4m3_lut_rms(p1_4k),
         "p1_4k_d4_sha256": sha_4k,
     }
+    p2_path = ld / "canonical_p2_4k_d4_u16.npy"
+    if p2_path.is_file():
+        p2_4k, p2_rms, p2_sha = load_p2_4k_d4_lut(p2_path)
+        out["p2_4k_d4_u16"] = p2_4k
+        out["p2_4k_d4_rms"] = p2_rms
+        out["p2_4k_d4_sha256"] = p2_sha
+    return out
 
 
 def load_bvt4_ultra_lib(so_path: str | Path) -> ctypes.CDLL:
@@ -421,16 +441,33 @@ class BvtV4EncoderContext:
         self,
         device: torch.device,
         so_path: str | Path,
-        luts_dir: str | Path,
-        grid_ctas: int = 188,
+        luts_dir: str | Path | None = None,
+        grid_ctas: int | None = None,
     ):
         self.device = device
-        self.grid_ctas = int(grid_ctas)
+        if grid_ctas is None:
+            if device.type == "cuda" and torch.cuda.is_available():
+                self.grid_ctas = int(torch.cuda.get_device_properties(device).multi_processor_count)
+            else:
+                self.grid_ctas = 188
+        else:
+            self.grid_ctas = int(grid_ctas)
         self.lib = load_bvt4_ultra_lib(so_path)
         self.luts = load_bvt_v4_luts(luts_dir)
         self.lut_8k_g = torch.from_numpy(self.luts["p1_8k_d2_u16"].view(np.int16)).to(device=device).view(torch.uint16).contiguous()
         self.lut_4k_g = torch.from_numpy(self.luts["p1_4k_d4_u16"].view(np.int16)).to(device=device).view(torch.uint16).contiguous()
-        # Safe scratch for up to WPC=8, S=2048 (or WPC=4, S=2048 -> 188*8*64*2048 = 192 MiB)
+        if "p2_4k_d4_u16" in self.luts:
+            self.lut_p2_g: Optional[torch.Tensor] = (
+                torch.from_numpy(self.luts["p2_4k_d4_u16"].view(np.int16))
+                .to(device=device)
+                .view(torch.uint16)
+                .contiguous()
+            )
+            self.rms_p2: Optional[float] = float(self.luts["p2_4k_d4_rms"])
+        else:
+            self.lut_p2_g = None
+            self.rms_p2 = None
+        # Safe scratch for up to WPC=8, S=2048 (grid_ctas*8*64*2048 bytes)
         self.bp_scratch = torch.empty((self.grid_ctas * 8 * 64 * 2048,), dtype=torch.uint8, device=device)
         self.cnt = torch.zeros((1,), dtype=torch.int32, device=device)
         self.k32_perm_t, self.k32_inv_t = get_k32_perm(device)
@@ -466,7 +503,7 @@ class BvtV4EncoderContext:
         return U, Hr.float(), h_rings
 
     def prep_ldlq_batch(self, H_list: list[torch.Tensor]) -> list[Tuple[torch.Tensor, torch.Tensor, list[torch.Tensor]]]:
-        """Batched FP32-first LDLQ Cholesky (11x faster on W2, zero per-matrix sync stalls)."""
+        """Batched FP32-first LDLQ Cholesky with per-index FP64 fallback (zero batch-wide regression)."""
         B = len(H_list)
         if B == 1:
             return [self.prep_ldlq(H_list[0])]
@@ -474,16 +511,33 @@ class BvtV4EncoderContext:
         Hr_b = fwht128_k32perm_torch(fwht128_k32perm_torch(H_b).transpose(-1, -2)).transpose(-1, -2)
         Hr_b = 0.5 * (Hr_b + Hr_b.transpose(-1, -2))
         L_b, info1 = torch.linalg.cholesky_ex(Hr_b)
-        if bool((info1 == 0).all().item()):
-            U_b, info2 = torch.linalg.cholesky_ex(torch.cholesky_inverse(L_b), upper=True)
-            if bool((info2 == 0).all().item()) and bool(torch.isfinite(U_b).all().item()):
-                K = H_b.shape[-1]
-                n_blk = K // 32
-                diag_u = torch.diagonal(U_b, dim1=-2, dim2=-1).clamp_min(1e-6)
-                wk_all = (1.0 / (diag_u * diag_u)).view(B, n_blk, 32)[:, :, self.k32_perm_t]
-                wk_rings = wk_all.view(B, n_blk, 4, 1, 8).expand(B, n_blk, 4, 4, 8).contiguous().view(B, n_blk, 128)
-                return [(U_b[i], Hr_b[i], [wk_rings[i, b] for b in range(n_blk)]) for i in range(B)]
-        return [self.prep_ldlq(h) for h in H_list]
+        bad1 = info1 != 0
+        if bool(bad1.all().item()):
+            return [self.prep_ldlq(h) for h in H_list]
+        # Replace failed Cholesky slots with identity so cholesky_inverse succeeds cleanly on good indices
+        if bool(bad1.any().item()):
+            eye = torch.eye(H_b.shape[-1], device=H_b.device, dtype=torch.float32)
+            L_safe = torch.where(bad1[:, None, None], eye.unsqueeze(0), L_b)
+        else:
+            L_safe = L_b
+        U_b, info2 = torch.linalg.cholesky_ex(torch.cholesky_inverse(L_safe), upper=True)
+        finite_ok = torch.isfinite(U_b).all(dim=(-1, -2))
+        bad_mask = bad1 | (info2 != 0) | (~finite_ok)
+
+        K = H_b.shape[-1]
+        n_blk = K // 32
+        diag_u = torch.diagonal(U_b, dim1=-2, dim2=-1).clamp_min(1e-6)
+        wk_all = (1.0 / (diag_u * diag_u)).view(B, n_blk, 32)[:, :, self.k32_perm_t]
+        wk_rings = wk_all.view(B, n_blk, 4, 1, 8).expand(B, n_blk, 4, 4, 8).contiguous().view(B, n_blk, 128)
+
+        bad_indices = set(bad_mask.nonzero(as_tuple=False).reshape(-1).cpu().tolist()) if bool(bad_mask.any().item()) else set()
+        out: list[Tuple[torch.Tensor, torch.Tensor, list[torch.Tensor]]] = []
+        for i in range(B):
+            if i in bad_indices:
+                out.append(self.prep_ldlq(H_list[i]))
+            else:
+                out.append((U_b[i], Hr_b[i], [wk_rings[i, b] for b in range(n_blk)]))
+        return out
 
     def encode_matrix_n32k64(
         self,
@@ -728,8 +782,9 @@ def encode_batch_matrices_n32k64(
     return results
 
 
-def load_p2_4k_d4_lut(p2_npy: str | Path) -> Tuple[np.ndarray, float, str]:
-    arr = np.load(p2_npy).astype(np.uint16, copy=False)
+def load_p2_4k_d4_lut(p2_npy: str | Path | None = None) -> Tuple[np.ndarray, float, str]:
+    p2_path = Path(p2_npy) if p2_npy is not None else (default_luts_dir() / "canonical_p2_4k_d4_u16.npy")
+    arr = np.load(p2_path).astype(np.uint16, copy=False)
     _assert_no_e4m3_nan(arr, "P2_4K_D4")
     sha = hashlib.sha256(arr.tobytes()).hexdigest()
     assert sha == SHA256_P2_4K_D4, f"P2_4K_D4 SHA-256 mismatch: {sha} != {SHA256_P2_4K_D4}"
@@ -743,6 +798,8 @@ def encode_coupled_vernier_n32k64(
     ldlq_prepped: Tuple[torch.Tensor, torch.Tensor, list[torch.Tensor]],
     lut_p2_g: torch.Tensor,
     rms_p2: float,
+    row_w: torch.Tensor | None = None,
+    row_w_list: list[torch.Tensor] | None = None,
     *,
     scale_iters: int = 2,
     mode_halo: int = 1,
@@ -751,8 +808,12 @@ def encode_coupled_vernier_n32k64(
     """Coupled per-block (blk_K=32, N32K64) 2-plane hardware UE8M0 Vernier (sfb_lo=125 -> 0.25).
 
     Supports rate_id=12 (4.5bpw: R250+R200, 1152B/sb) and rate_id=8 (5.0bpw: R250+R250, 1280B/sb)
-    with sign_xor_mode="pair_msb_swap" and [P1_4K_D4 (89f771da...) | P2_4K_D4 (2ec820ec...)].
+    with sign_xor_mode="pair_msb_swap", [P1_4K_D4 (89f771da...) | P2_4K_D4 (2ec820ec...)],
+    and optional per-row Output-Fisher weights `row_w` / `row_w_list` (`[N]`, using `h_per_row=1`).
     """
+    if row_w is None and row_w_list is not None:
+        assert len(row_w_list) == 1, f"encode_coupled_vernier_n32k64 expects 1 matrix, got {len(row_w_list)} row_w_list"
+        row_w = row_w_list[0]
     assert int(rate_id) in (8, 12), f"Unsupported Vernier rate_id={rate_id}"
     r_hi = 3
     r_lo = 1 if int(rate_id) == 12 else 3
@@ -769,13 +830,30 @@ def encode_coupled_vernier_n32k64(
     W_h = fwht128_k32perm_torch(W.to(dev, dtype=torch.float32))
     n_n32 = N // 32
     n_blk = K // 32
+    n_rings = n_n32 * 8
+    use_h_per_row = 1 if row_w is not None else 0
+    if row_w is not None:
+        rw_ring = (
+            row_w.to(dev, dtype=torch.float32)
+            .view(n_n32, 4, 8)
+            .permute(0, 2, 1)
+            .contiguous()
+            .view(n_rings, 1, 4, 1)
+        )
+        h_eff_rings = [
+            (h_rings[b].view(1, 4, 4, 8) * rw_ring).contiguous().view(n_rings, 128)
+            for b in range(n_blk)
+        ]
+    else:
+        h_eff_rings = h_rings
+
     s = W_h.pow(2).mean(dim=1).sqrt().clamp_min(1e-8)
     Q_unit = torch.empty_like(W_h)
     Q_scaled = torch.empty_like(W_h)
-    v1_g = torch.empty((n_blk, n_n32 * 8, 64), dtype=torch.uint8, device=dev)
-    v2_g = torch.empty((n_blk, n_n32 * 8, 64), dtype=torch.uint8, device=dev)
-    Q1_r = torch.empty((n_n32 * 8, 128), dtype=torch.float32, device=dev)
-    Q2_r = torch.empty((n_n32 * 8, 128), dtype=torch.float32, device=dev)
+    v1_g = torch.empty((n_blk, n_rings, 64), dtype=torch.uint8, device=dev)
+    v2_g = torch.empty((n_blk, n_rings, 64), dtype=torch.uint8, device=dev)
+    Q1_r = torch.empty((n_rings, 128), dtype=torch.float32, device=dev)
+    Q2_r = torch.empty((n_rings, 128), dtype=torch.float32, device=dev)
     stream = ctypes.c_void_p(torch.cuda.current_stream(dev).cuda_stream)
 
     for it in range(scale_iters):
@@ -787,21 +865,21 @@ def encode_coupled_vernier_n32k64(
             R1 = B_sc[:, ctx.k32_perm_t].view(n_n32, 4, 8, 4, 8).permute(0, 2, 3, 1, 4).contiguous().view(-1, 128)
             rc1 = ctx.lib.bvt4_ultra_encode_cuda(
                 0, ks1, sb1,
-                ctypes.c_void_p(R1.data_ptr()), ctypes.c_void_p(h_rings[b].data_ptr()),
+                ctypes.c_void_p(R1.data_ptr()), ctypes.c_void_p(h_eff_rings[b].data_ptr()),
                 ctypes.c_void_p(ctx.lut_4k_g.data_ptr()), ctypes.c_void_p(ctx.bp_scratch.data_ptr()),
                 ctypes.c_void_p(Q1_r.data_ptr()),
                 ctypes.c_void_p(v1_g[b].data_ptr()) if is_last else None,
-                None, n_n32 * 8, ctx.grid_ctas, 0, int(mode_halo), 1, rms1, stream,
+                None, n_rings, ctx.grid_ctas, use_h_per_row, int(mode_halo), 1, rms1, stream,
             )
             assert rc1 == 0, f"Vernier P1 encode failed rc={rc1}"
             R2 = ((R1 - Q1_r) / p2_scale).contiguous()
             rc2 = ctx.lib.bvt4_ultra_encode_cuda(
                 0, ks2, sb2,
-                ctypes.c_void_p(R2.data_ptr()), ctypes.c_void_p(h_rings[b].data_ptr()),
+                ctypes.c_void_p(R2.data_ptr()), ctypes.c_void_p(h_eff_rings[b].data_ptr()),
                 ctypes.c_void_p(lut_p2_g.data_ptr()), ctypes.c_void_p(ctx.bp_scratch.data_ptr()),
                 ctypes.c_void_p(Q2_r.data_ptr()),
                 ctypes.c_void_p(v2_g[b].data_ptr()) if is_last else None,
-                None, n_n32 * 8, ctx.grid_ctas, 0, int(mode_halo), 1, float(rms_p2), stream,
+                None, n_rings, ctx.grid_ctas, use_h_per_row, int(mode_halo), 1, float(rms_p2), stream,
             )
             assert rc2 == 0, f"Vernier P2 encode failed rc={rc2}"
             Q_comb_r = Q1_r + p2_scale * Q2_r
@@ -832,3 +910,157 @@ def encode_coupled_vernier_n32k64(
         "W_hat": W_hat,
         "W_hat_h": W_hat_h,
     }
+
+
+def _unpack_single_plane_n32k64_raw_f32(
+    codes_u8: np.ndarray,
+    rate_id: int,
+    s_bits: int,
+    lut_u16: np.ndarray,
+    sign_xor_mode: str,
+    n_k32_valid: Optional[int] = None,
+) -> np.ndarray:
+    """Bit-exact CPU reference unpack of one (N32, K64) plane into transform-domain [N, K] float32 (unscaled)."""
+    if sign_xor_mode not in (SIGN_XOR_D2, SIGN_XOR_D4):
+        raise ValueError(f"Unsupported sign_xor_mode={sign_xor_mode!r}; expected {SIGN_XOR_D2!r} or {SIGN_XOR_D4!r}")
+    ks = RATE_KSTEP[int(rate_id)]
+    sb_bytes = RATE_SB_BYTES[int(rate_id)]
+    arr = np.ascontiguousarray(codes_u8, dtype=np.uint8)
+    assert arr.ndim == 3 and arr.shape[2] == sb_bytes, f"Expected [n_n32, n_k64, {sb_bytes}], got {arr.shape}"
+    n_n32, n_k64, _ = arr.shape
+    out_u32 = arr.view(np.uint32)
+    lane_w = np.empty((n_n32, n_k64, 32, ks), dtype=np.uint32)
+    if ks == 3:
+        lane_w[:, :, :, 0:2] = out_u32[:, :, 0:64].reshape(n_n32, n_k64, 32, 2)
+        lane_w[:, :, :, 2] = out_u32[:, :, 64:96]
+    elif ks == 4:
+        lane_w[:, :, :, 0:4] = out_u32[:, :, 0:128].reshape(n_n32, n_k64, 32, 4)
+    elif ks == 5:
+        lane_w[:, :, :, 0:4] = out_u32[:, :, 0:128].reshape(n_n32, n_k64, 32, 4)
+        lane_w[:, :, :, 4] = out_u32[:, :, 128:160]
+    elif ks == 6:
+        lane_w[:, :, :, 0:4] = out_u32[:, :, 0:128].reshape(n_n32, n_k64, 32, 4)
+        lane_w[:, :, :, 4:6] = out_u32[:, :, 128:192].reshape(n_n32, n_k64, 32, 2)
+    elif ks == 7:
+        lane_w[:, :, :, 0:4] = out_u32[:, :, 0:128].reshape(n_n32, n_k64, 32, 4)
+        lane_w[:, :, :, 4:6] = out_u32[:, :, 128:192].reshape(n_n32, n_k64, 32, 2)
+        lane_w[:, :, :, 6] = out_u32[:, :, 192:224]
+    elif ks == 8:
+        lane_w[:, :, :, 0:4] = out_u32[:, :, 0:128].reshape(n_n32, n_k64, 32, 4)
+        lane_w[:, :, :, 4:8] = out_u32[:, :, 128:256].reshape(n_n32, n_k64, 32, 4)
+    else:
+        raise ValueError(f"Unsupported k_step={ks}")
+
+    lane_u16 = np.empty((n_n32, n_k64, 32, 2 * ks), dtype=np.uint16)
+    lane_u16[..., 0::2] = (lane_w & np.uint32(0xFFFF)).astype(np.uint16)
+    lane_u16[..., 1::2] = (lane_w >> np.uint32(16)).astype(np.uint16)
+    u16_ab = lane_u16.reshape(n_n32, n_k64, 8, 4, 2, ks).transpose(0, 1, 4, 2, 3, 5)
+    n_k32_full = n_k64 * 2
+    n_k32 = n_k32_full if n_k32_valid is None else int(n_k32_valid)
+    u16_rings = np.ascontiguousarray(u16_ab.reshape(n_n32, n_k32_full, 8, 4 * ks)[:, :n_k32])
+
+    n_rings = n_n32 * n_k32 * 8
+    ring_bits = 64 * ks
+    win_len = int(s_bits) + ks
+    win_mask = np.uint32((1 << win_len) - 1)
+    # Build uint64 word array per ring for exact uint32 circular window extraction
+    n_u64 = (ring_bits + 63) // 64
+    u16_pad = np.zeros((n_rings, n_u64 * 4), dtype=np.uint16)
+    u16_pad[:, : 4 * ks] = u16_rings.reshape(n_rings, 4 * ks)
+    words = u16_pad.view(np.uint64)
+
+    q_ring = np.empty((n_rings, 128), dtype=np.float32)
+    lut = np.asarray(lut_u16, dtype=np.uint16)
+    for p in range(64):
+        b0 = p * ks
+        if b0 + win_len <= ring_bits:
+            w_idx = b0 >> 6
+            sh = b0 & 63
+            lo = (words[:, w_idx] >> np.uint64(sh)).astype(np.uint64)
+            if sh + win_len > 64:
+                hi = words[:, w_idx + 1] << np.uint64(64 - sh)
+                win = (lo | hi).astype(np.uint32) & win_mask
+            else:
+                win = lo.astype(np.uint32) & win_mask
+        else:
+            lo_bits = ring_bits - b0
+            w_idx = b0 >> 6
+            sh = b0 & 63
+            part_lo = (words[:, w_idx] >> np.uint64(sh)).astype(np.uint64)
+            if sh + lo_bits > 64:
+                part_lo |= words[:, w_idx + 1] << np.uint64(64 - sh)
+            part_lo &= np.uint64((1 << lo_bits) - 1)
+            part_hi = words[:, 0] << np.uint64(lo_bits)
+            win = (part_lo | part_hi).astype(np.uint32) & win_mask
+
+        h = (win.astype(np.uint64) * np.uint64(HYB_HMUL) + np.uint64(HYB_HADD)).astype(np.uint32)
+        if sign_xor_mode == SIGN_XOR_D2:
+            raw_u16 = lut[(h >> np.uint32(18)) & np.uint32(0xFFF)]
+            b_lo = (raw_u16 & np.uint16(0xFF)).astype(np.uint8)
+            b_hi = ((raw_u16 >> np.uint16(8)) & np.uint16(0xFF)).astype(np.uint8)
+        else:
+            raw_u16 = lut[(h >> np.uint32(18)) & np.uint32(0x7FF)]
+            b0_r = (raw_u16 & np.uint16(0xFF)).astype(np.uint8)
+            b1_r = ((raw_u16 >> np.uint16(8)) & np.uint16(0xFF)).astype(np.uint8)
+            swap = (h & np.uint32(0x20000000)) != 0
+            b_lo = np.where(swap, b1_r, b0_r)
+            b_hi = np.where(swap, b0_r, b1_r)
+        s0 = ((h >> np.uint32(23)) & np.uint32(0x80)).astype(np.uint8)
+        s1 = ((h >> np.uint32(24)) & np.uint32(0x80)).astype(np.uint8)
+        q_ring[:, 2 * p] = E4M3_F32[b_lo ^ s0]
+        q_ring[:, 2 * p + 1] = E4M3_F32[b_hi ^ s1]
+
+    # Unpermute [n_n32, n_k32, 8 (r8), 4 (t4), 4 (r4), 8 (lane8)] -> [N, K] via inverse K32_PERM
+    N = n_n32 * 32
+    K = n_k32 * 32
+    k32_inv = np.argsort(np.asarray(K32_PERM_LIST, dtype=np.int64))
+    blocks = (
+        q_ring.reshape(n_n32, n_k32, 8, 4, 4, 8)
+        .transpose(0, 4, 2, 1, 3, 5)
+        .reshape(N, n_k32, 32)[:, :, k32_inv]
+        .reshape(N, K)
+    )
+    return np.ascontiguousarray(blocks, dtype=np.float32)
+
+
+def unpack_n32k64_to_w_hat(
+    codes_u8: np.ndarray,
+    row_scale_fp16: torch.Tensor | np.ndarray,
+    rate_id: int,
+    *,
+    s_bits_map: Dict[int, int] = RATE_SBITS_FLAGSHIP,
+    sign_xor_mode: str = SIGN_XOR_D2,
+    luts: Optional[Dict[str, Any]] = None,
+    n_k32_valid: Optional[int] = None,
+    device: Optional[torch.device] = None,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Gate-0 bit-exact unpack oracle returning `(W_hat_h, W_hat)` from serialized BVT v4 bytes."""
+    luts_d = luts if luts is not None else load_bvt_v4_luts()
+    rid = int(rate_id)
+    if rid in (8, 12):
+        assert sign_xor_mode == SIGN_XOR_D4, f"Vernier rate_id={rid} requires {SIGN_XOR_D4!r}"
+        r_hi = 3
+        r_lo = 1 if rid == 12 else 3
+        sb_hi = RATE_SB_BYTES[r_hi]
+        q1 = _unpack_single_plane_n32k64_raw_f32(
+            codes_u8[:, :, :sb_hi], r_hi, int(s_bits_map[r_hi]), luts_d["p1_4k_d4_u16"], SIGN_XOR_D4, n_k32_valid
+        )
+        q2 = _unpack_single_plane_n32k64_raw_f32(
+            codes_u8[:, :, sb_hi:], r_lo, int(s_bits_map[r_lo]), luts_d["p2_4k_d4_u16"], SIGN_XOR_D4, n_k32_valid
+        )
+        q_raw = q1 + 0.25 * q2
+    else:
+        lut_arr = luts_d["p1_8k_d2_u16"] if sign_xor_mode == SIGN_XOR_D2 else luts_d["p1_4k_d4_u16"]
+        q_raw = _unpack_single_plane_n32k64_raw_f32(
+            codes_u8, rid, int(s_bits_map[rid]), lut_arr, sign_xor_mode, n_k32_valid
+        )
+
+    dev = device or torch.device("cpu")
+    rs = (
+        row_scale_fp16.to(device=dev, dtype=torch.float16)
+        if isinstance(row_scale_fp16, torch.Tensor)
+        else torch.from_numpy(np.asarray(row_scale_fp16, dtype=np.float16)).to(device=dev)
+    )
+    w_hat_h = torch.from_numpy(q_raw).to(device=dev, dtype=torch.float32) * rs.float()[:, None]
+    w_hat = inv_fwht128_k32perm_torch(w_hat_h)
+    return w_hat_h, w_hat

@@ -26,8 +26,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
-
 from .schema import EFFORT_TIERS, derive_row_seed
 from .thinking_adapter import (
     THINKING_ADAPTERS,
@@ -500,4 +498,5 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
     raise SystemExit(main())

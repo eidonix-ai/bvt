@@ -50,10 +50,14 @@ from .turbo_codec import (
     BvtV4EncoderContext,
     DEFAULT_TURBO_CU_PATH,
     compile_l16_turbo_so,
+    default_luts_dir,
     encode_batch_matrices_n32k64,
     encode_coupled_vernier_n32k64,
+    load_bvt_v4_luts,
+    load_p2_4k_d4_lut,
     pack_vsteps_to_n32k64_u8,
     pack_vsteps_to_n32k64_u8_gpu,
+    unpack_n32k64_to_w_hat,
 )
 
 __all__ = [
@@ -79,12 +83,15 @@ __all__ = [
     "compute_swiglu_output_fisher",
     "compute_wiener_transfer_gain",
     "decode_e4m3fn_unsigned",
+    "default_luts_dir",
     "eb_moe_shrink_hessian",
     "encode_batch_matrices_n32k64",
     "encode_coupled_vernier_n32k64",
     "encode_e4m3fn_unsigned",
     "hann_smooth_log",
     "inverse_stride_perm_blocks",
+    "load_bvt_v4_luts",
+    "load_p2_4k_d4_lut",
     "monotone_tail_guard",
     "normalize_fisher_row_weights",
     "pack_vsteps_to_n32k64_u8",
@@ -92,5 +99,6 @@ __all__ = [
     "solve_direct_rd_v41_allocation",
     "solve_jackson_kkt_waterfill",
     "stride_perm_before_h128",
+    "unpack_n32k64_to_w_hat",
     "verify_dyadic_int8_alignment",
 ]
