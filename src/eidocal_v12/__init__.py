@@ -9,6 +9,7 @@ from .schema import (
     NATURAL_LANGUAGE_DOMAINS,
     PROGRAMMING_LANGUAGES,
     SCHEMA_VERSION,
+    contains_nul_byte,
 )
 
 __all__ = [
@@ -20,4 +21,5 @@ __all__ = [
     "NATURAL_LANGUAGE_DOMAINS",
     "PROGRAMMING_LANGUAGES",
     "SCHEMA_VERSION",
+    "contains_nul_byte",
 ]

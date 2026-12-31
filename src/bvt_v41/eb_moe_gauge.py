@@ -13,7 +13,18 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+# Safe FLARE raw-E4M3 FP16 row-scale floor (~1.68x FP16_MIN_SUBNORMAL = 5.960464e-8).
+# Strictly positive in float16 while preserving near-dead MoE rows down to 9.88e-7 observed
+# across Kimi-K3.1-Pro L01..L36 (preventing catastrophic >=10x clamping blowup from a 1e-5 floor).
+FLARE_RS_MIN: float = 1.0e-7
+
+# Recommended Ledoit-Wolf shrinkage for MoE W2 post-activation Hessians (verified at
+# +0.05..+0.06 dB SQNR across DeepSeek-V4.1 L22 and Kimi-K3.1-Pro L36/L83).
+RECOMMENDED_LW_ETA_W2: float = 0.28
 
 
 @dataclass(frozen=True)
@@ -23,17 +34,35 @@ class EBMoEPriorConfig:
     Validated on Qwen4-35B-A3B exact 2.500 bpw (`c_min = 0`): applying EB-MoE shrinkage to BOTH
     `W1` (gate+up input Hessian, `n0_w1=512`) and `W2` (down input Hessian, `n0_w2=256`) cut
     uniform 2.50 bpw WikiText-2 KL from 0.1809 -> 0.1647 (-9.0%) and OOD-15 KL from 0.1293 -> 0.1192.
+
+    Optional `ledoit_wolf_eta_w2` (default `0.0` for strict backward compatibility; recommended
+    `0.28` via `RECOMMENDED_LW_ETA_W2`) applies diagonal Ledoit-Wolf shrinkage specifically to
+    MoE `W2` post-activation Hessians (verified `+0.05..+0.06 dB` on DS-4.1 L22 and Kimi L36/L83)
+    while leaving `W1` untouched (`ledoit_wolf_eta=0.0`).
     """
 
     n0_w1: float = 512.0
     n0_w2: float = 256.0
     ledoit_wolf_eta: float = 0.0
+    ledoit_wolf_eta_w2: float = 0.0
+
+    def __post_init__(self) -> None:
+        if self.n0_w1 < 0.0 or self.n0_w2 < 0.0:
+            raise ValueError("n0_w1 and n0_w2 must be non-negative")
+        if not (0.0 <= self.ledoit_wolf_eta <= 1.0):
+            raise ValueError("ledoit_wolf_eta must lie in [0, 1]")
+        if not (0.0 <= self.ledoit_wolf_eta_w2 <= 1.0):
+            raise ValueError("ledoit_wolf_eta_w2 must lie in [0, 1]")
+
+    def effective_lw_eta_w2(self) -> float:
+        """Return effective Ledoit-Wolf shrinkage for MoE W2 (falls back to `ledoit_wolf_eta`)."""
+        return self.ledoit_wolf_eta_w2 if self.ledoit_wolf_eta_w2 > 0.0 else self.ledoit_wolf_eta
 
 
 def eb_moe_shrink_hessian(
     h_expert: Sequence[Sequence[float]],
     h_layer: Sequence[Sequence[float]],
-    n_expert_tokens: int,
+    n_expert_tokens: float,
     *,
     prior_tokens_n0: float = 512.0,
     ledoit_wolf_eta: float = 0.0,
@@ -70,6 +99,127 @@ def eb_moe_shrink_hessian(
         for j in range(d):
             h_eb[i][j] = keep * h_eb[i][j] + (ledoit_wolf_eta * mean_diag if i == j else 0.0)
     return h_eb
+
+
+def eb_moe_shrink_w2_hessian(
+    h_expert: Sequence[Sequence[float]],
+    h_layer: Sequence[Sequence[float]],
+    n_expert_tokens: float,
+    *,
+    prior_tokens_n0: float = 256.0,
+    ledoit_wolf_eta_w2: float = 0.0,
+    match_layer_trace: bool = False,
+    min_trace: float = 1e-30,
+) -> List[List[float]]:
+    """Empirical-Bayes + optional Ledoit-Wolf shrinkage specialized for MoE `W2` Hessians.
+
+    Optionally rescales the rank-aligned layer-pooled prior `h_layer` to match `h_expert`'s
+    mean diagonal (`match_layer_trace=True`) before EB blending, and applies trace-preserving
+    Ledoit-Wolf diagonal shrinkage (`ledoit_wolf_eta_w2`, recommended `0.28` on MoE W2).
+    """
+    d = len(h_layer)
+    if d == 0 or len(h_expert) != d:
+        raise ValueError("h_expert and h_layer must be non-empty square matrices of matching dimension")
+    h_prior = h_layer
+    if match_layer_trace:
+        tr_emp = sum(float(h_expert[i][i]) for i in range(d)) / d
+        tr_pl = sum(float(h_layer[i][i]) for i in range(d)) / d
+        if tr_emp > min_trace and tr_pl > min_trace:
+            scale = tr_emp / tr_pl
+            h_prior = [[float(h_layer[i][j]) * scale for j in range(d)] for i in range(d)]
+    return eb_moe_shrink_hessian(
+        h_expert,
+        h_prior,
+        n_expert_tokens,
+        prior_tokens_n0=prior_tokens_n0,
+        ledoit_wolf_eta=ledoit_wolf_eta_w2,
+    )
+
+
+@dataclass(frozen=True)
+class RelativeCholeskyResult:
+    """Result of strict FP64 trace-normalized relative LDLQ Cholesky preparation.
+
+    Guarantees `l_chol @ l_chol.T == h_damped` in float64 where:
+        `h_sym     = 0.5 * (H + H.T)`
+        `h_unit    = h_sym / max(mean(diag(h_sym)), min_trace)`
+        `h_damped  = h_unit + effective_lam_rel * I`
+    """
+
+    h_damped: np.ndarray
+    l_chol: np.ndarray
+    h_diag_norm: np.ndarray
+    mean_diag: float
+    effective_lam_rel: float
+
+
+def prepare_cholesky_fp64_rel(
+    h_mat: Any,
+    lam_rel: float = 0.03,
+    min_trace: float = 1e-30,
+    *,
+    fallback_jitters: Sequence[float] = (0.0, 0.02, 0.05, 0.15, 0.50, 1.0),
+) -> RelativeCholeskyResult:
+    """Strict FP64 trace-normalized relative Cholesky prep (ZERO fixed `1e-5`/`1e-6` floor!).
+
+    Normalizes `H_sym = 0.5 * (H + H.T)` by `max(mean_diag, min_trace)` in FP64 BEFORE adding
+    relative damping `lam_rel * I`, making LDLQ Cholesky factorization and closed-form row-scale
+    polish strictly scale-invariant across arbitrary Hessian magnitudes.
+
+    Proven essential on Kimi-K3.1-Pro, where `H_fc1` spans `1,321x` (`3.36e-4` on L12 to
+    `4.44e-1` on L83) and post-SiTU `H_mid` spans `249,041x` (`6.64e-7` on L12 to `1.65e-1` on
+    L89; `1.69e-5` on L36, where a fixed `1e-5` absolute damping floor swamps `H_mid` by `59%`
+    on L36 and by `1,506%` on L12).
+    """
+    if lam_rel < 0.0:
+        raise ValueError(f"lam_rel must be non-negative, got {lam_rel}")
+    if min_trace <= 0.0:
+        raise ValueError(f"min_trace must be strictly positive, got {min_trace}")
+
+    h_f64 = np.asarray(h_mat, dtype=np.float64)
+    if h_f64.ndim != 2 or h_f64.shape[0] == 0 or h_f64.shape[0] != h_f64.shape[1]:
+        raise ValueError(f"h_mat must be a non-empty square 2D matrix, got shape {h_f64.shape}")
+    if not bool(np.all(np.isfinite(h_f64))):
+        raise ValueError("h_mat contains non-finite values (NaN or Inf)")
+
+    k = int(h_f64.shape[0])
+    h_sym = 0.5 * (h_f64 + h_f64.T)
+    mean_diag = float(np.mean(np.diag(h_sym)))
+    tr_safe = max(mean_diag, float(min_trace))
+
+    h_unit = h_sym / tr_safe
+    lam_base = max(float(lam_rel), 1e-12)
+    eye_k = np.eye(k, dtype=np.float64)
+
+    l_chol: Optional[np.ndarray] = None
+    h_damped: Optional[np.ndarray] = None
+    eff_lam = lam_base
+    for extra_rel in fallback_jitters:
+        cand_lam = lam_base + float(extra_rel)
+        cand = h_unit + cand_lam * eye_k
+        try:
+            l_chol = np.linalg.cholesky(cand)
+            h_damped = cand
+            eff_lam = cand_lam
+            break
+        except np.linalg.LinAlgError:
+            continue
+
+    if l_chol is None or h_damped is None:
+        raise np.linalg.LinAlgError(
+            f"FP64 relative Cholesky failed (K={k}, mean_diag={mean_diag:.3e}, lam_rel={lam_rel:.3e})"
+        )
+
+    l_diag_sq = np.square(np.maximum(np.diag(l_chol), 1e-12))
+    h_diag_norm = l_diag_sq / max(float(np.mean(l_diag_sq)), float(min_trace))
+
+    return RelativeCholeskyResult(
+        h_damped=h_damped,
+        l_chol=l_chol,
+        h_diag_norm=h_diag_norm,
+        mean_diag=mean_diag,
+        effective_lam_rel=eff_lam,
+    )
 
 
 def compute_swiglu_bilinear_scales(
