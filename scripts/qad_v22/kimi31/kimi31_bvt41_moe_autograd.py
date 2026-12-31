@@ -77,9 +77,11 @@ def _get_batched_unpack_lib() -> ctypes.CDLL:
     return _BATCHED_UNPACK_LIB
 
 
-def _get_kimi31_butterfly_lib() -> Optional[ctypes.CDLL]:
+def _get_kimi31_butterfly_lib() -> ctypes.CDLL:
     global _KIMI31_BUTTERFLY_LIB
-    if _KIMI31_BUTTERFLY_LIB is None and _KIMI31_BUTTERFLY_SO.is_file():
+    if _KIMI31_BUTTERFLY_LIB is None:
+        if not _KIMI31_BUTTERFLY_SO.is_file():
+            raise RuntimeError(f"Missing required fused CUDA library: {_KIMI31_BUTTERFLY_SO}")
         lib = ctypes.CDLL(str(_KIMI31_BUTTERFLY_SO))
         lib.situ_fwht128_k32_qdq_fwd_cuda.argtypes = [
             ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int64, ctypes.c_int, ctypes.c_void_p,
@@ -275,9 +277,9 @@ class Kimi31Bvt41LayerExpertStore(nn.Module):
         self.w1_rates_gpu: Optional[torch.Tensor] = None
         self.w2_rates_gpu: Optional[torch.Tensor] = None
 
-        # Base scales stored DIRECTLY in raw-E4M3 FLARE (`sfb=127`) FP16-quantized domain -> mathematical 0-ULP parity!
-        self.register_buffer("w1_rs_flare_base", torch.ones((TP_SIZE, self.n_local, 2 * I_LOC), dtype=torch.float32, device=device))
-        self.register_buffer("w2_rs_flare_base", torch.ones((TP_SIZE, self.n_local, H_MOE), dtype=torch.float32, device=device))
+        # Base scales stored DIRECTLY in raw-E4M3 FLARE (`sfb=127`) FP16 domain -> mathematical 0-ULP parity + 50% VRAM!
+        self.register_buffer("w1_rs_flare_base", torch.ones((TP_SIZE, self.n_local, 2 * I_LOC), dtype=torch.float16, device=device))
+        self.register_buffer("w2_rs_flare_base", torch.ones((TP_SIZE, self.n_local, H_MOE), dtype=torch.float16, device=device))
         self.w1_gain = nn.Parameter(torch.ones((TP_SIZE, self.n_local, 2 * I_LOC), dtype=torch.float32, device=device))
         self.w2_gain = nn.Parameter(torch.ones((TP_SIZE, self.n_local, H_MOE), dtype=torch.float32, device=device))
 
@@ -355,8 +357,8 @@ class Kimi31Bvt41LayerExpertStore(nn.Module):
     def _eff_rs_flare(self, is_w1: bool, r: int) -> torch.Tensor:
         """0-ULP FLARE raw-E4M3 (`sfb=127`) FP16 row scale directly matching `Bvt33Pair8kNativeTPMoE`."""
         if is_w1:
-            return (self.w1_rs_flare_base[r] * self.w1_gain.data[r].clamp(min=0.5, max=2.0)).clamp(min=FLARE_RS_MIN).to(torch.float16).float()
-        return (self.w2_rs_flare_base[r] * self.w2_gain.data[r].clamp(min=0.5, max=2.0)).clamp(min=FLARE_RS_MIN).to(torch.float16).float()
+            return (self.w1_rs_flare_base[r].float() * self.w1_gain.data[r].clamp(min=0.5, max=2.0)).clamp(min=FLARE_RS_MIN).to(torch.float16).float()
+        return (self.w2_rs_flare_base[r].float() * self.w2_gain.data[r].clamp(min=0.5, max=2.0)).clamp(min=FLARE_RS_MIN).to(torch.float16).float()
 
     @torch.no_grad()
     def clamp_gains_(self) -> None:
@@ -367,8 +369,9 @@ class Kimi31Bvt41LayerExpertStore(nn.Module):
     def quantize_scales_fp16_(self) -> None:
         """Snap gains strictly to the 0-ULP raw-E4M3 FP16 grid."""
         for base, gain in ((self.w1_rs_flare_base, self.w1_gain), (self.w2_rs_flare_base, self.w2_gain)):
-            rs_q = (base * gain.data.clamp(min=0.5, max=2.0)).clamp(min=FLARE_RS_MIN).to(torch.float16).float()
-            gain.data.copy_(rs_q / base.clamp(min=1e-12))
+            base_f = base.float()
+            rs_q = (base_f * gain.data.clamp(min=0.5, max=2.0)).clamp(min=FLARE_RS_MIN).to(torch.float16).float()
+            gain.data.copy_(rs_q / base_f.clamp(min=1e-12))
 
     @torch.no_grad()
     def export_fp16_scales(self) -> Tuple[torch.Tensor, torch.Tensor]:

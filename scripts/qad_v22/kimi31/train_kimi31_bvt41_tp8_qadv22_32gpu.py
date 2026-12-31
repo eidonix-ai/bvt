@@ -933,7 +933,8 @@ class ContinuousParamEMA:
         self.n_upd_w2 = 0
         self.w1_params = model.scale_params() + model.norm_params() + model.carrier_params()
         self.w2_params = model.router_params()
-        self.w1_shadow = [p.data.detach().clone() for p in self.w1_params] if self.enabled else []
+        # Keep EMA shadows on CPU to free ~4 GiB/GPU of permanent VRAM for backward + AdamW headroom.
+        self.w1_shadow = [p.data.detach().cpu().clone() for p in self.w1_params] if self.enabled else []
         self.w2_shadow: List[torch.Tensor] = []
         self._w2_inited = False
 
@@ -944,17 +945,17 @@ class ContinuousParamEMA:
         self.n_upd_w1 += 1
         b1 = min(self.decay, float(self.n_upd_w1 + 1) / float(self.n_upd_w1 + 10))
         for p, sh in zip(self.w1_params, self.w1_shadow):
-            sh.mul_(b1).add_(p.data, alpha=1.0 - b1)
+            sh.mul_(b1).add_(p.data.detach().cpu(), alpha=1.0 - b1)
         if wave2_on and self.w2_params:
             if not self._w2_inited:
-                self.w2_shadow = [p.data.detach().clone() for p in self.w2_params]
+                self.w2_shadow = [p.data.detach().cpu().clone() for p in self.w2_params]
                 self._w2_inited = True
                 self.n_upd_w2 = 0
             else:
                 self.n_upd_w2 += 1
                 b2 = min(self.decay, float(self.n_upd_w2 + 1) / float(self.n_upd_w2 + 10))
                 for p, sh in zip(self.w2_params, self.w2_shadow):
-                    sh.mul_(b2).add_(p.data, alpha=1.0 - b2)
+                    sh.mul_(b2).add_(p.data.detach().cpu(), alpha=1.0 - b2)
 
     @contextmanager
     def apply_shadow(self):
@@ -967,14 +968,14 @@ class ContinuousParamEMA:
         backups = []
         with torch.no_grad():
             for p, sh in pairs:
-                backups.append(p.data.detach().clone())
-                p.data.copy_(sh)
+                backups.append(p.data.detach().cpu().clone())
+                p.data.copy_(sh.to(device=p.device, non_blocking=True))
         try:
             yield
         finally:
             with torch.no_grad():
                 for (p, _), bkp in zip(pairs, backups):
-                    p.data.copy_(bkp)
+                    p.data.copy_(bkp.to(device=p.device, non_blocking=True))
 
 
 # ==============================================================================
@@ -1117,6 +1118,65 @@ def save_qad_checkpoint(
         dist.barrier(group=ep_group)
 
 
+@torch.no_grad()
+def load_qad_checkpoint(
+    model: Kimi31Bvt41TP8QADModel,
+    ckpt_dir: Path,
+    ep_rank: int,
+    ep_world: int,
+) -> Tuple[int, float]:
+    """Restore 0-ULP FLARE FP16 scales + all trained non-expert weights across all EP/DP ranks."""
+    meta = json.loads((ckpt_dir / "meta.json").read_text())
+    step = int(meta["step"])
+    best_dag = float(meta.get("metrics", {}).get("dag_kl", float("inf")))
+
+    sc_pack = torch.load(ckpt_dir / f"expert_scales_ep{ep_rank:02d}.pt", map_location="cpu", weights_only=False)
+    assert int(sc_pack["ep_rank"]) == ep_rank and int(sc_pack["ep_world"]) == ep_world
+    sc_map = sc_pack["scales"]
+    for l in range(FIRST_K_DENSE, model.max_layers):
+        st = model.layers[l].expert_store
+        st.restore_fp16_scales(sc_map[f"L{l:03d}_w1_rs_flare"], sc_map[f"L{l:03d}_w2_rs_flare"])
+    del sc_pack, sc_map
+
+    ne = torch.load(ckpt_dir / "non_expert_trained.pt", map_location="cpu", weights_only=False)
+    dev = model.device
+    model.final_norm.data.copy_(ne[f"{PREFIX}.norm.weight"].to(device=dev, dtype=torch.float32))
+    model.output_attn_res_norm.data.copy_(ne[f"{PREFIX}.output_attn_res_norm.weight"].to(device=dev, dtype=torch.float32))
+    model.output_attn_res_proj.data.copy_(ne[f"{PREFIX}.output_attn_res_proj.weight"].to(device=dev, dtype=torch.float32))
+    for l in range(model.max_layers):
+        layer = model.layers[l]
+        lp = f"{PREFIX}.layers.{l}"
+        layer.input_layernorm.data.copy_(ne[f"{lp}.input_layernorm.weight"].to(device=dev, dtype=torch.float32))
+        layer.post_attention_layernorm.data.copy_(ne[f"{lp}.post_attention_layernorm.weight"].to(device=dev, dtype=torch.float32))
+        layer.self_attention_res_norm.data.copy_(ne[f"{lp}.self_attention_res_norm.weight"].to(device=dev, dtype=torch.float32))
+        layer.self_attention_res_proj.data.copy_(ne[f"{lp}.self_attention_res_proj.weight"].to(device=dev, dtype=torch.float32))
+        layer.mlp_res_norm.data.copy_(ne[f"{lp}.mlp_res_norm.weight"].to(device=dev, dtype=torch.float32))
+        layer.mlp_res_proj.data.copy_(ne[f"{lp}.mlp_res_proj.weight"].to(device=dev, dtype=torch.float32))
+        if layer.is_moe:
+            mp = f"{lp}.block_sparse_moe"
+            layer.routed_expert_norm.data.copy_(ne[f"{mp}.routed_expert_norm.weight"].to(device=dev, dtype=torch.float32))
+            key_map = {
+                "routed_expert_down_proj": f"{mp}.routed_expert_down_proj.weight",
+                "routed_expert_up_proj": f"{mp}.routed_expert_up_proj.weight",
+                "shared_gate_proj": f"{mp}.shared_experts.gate_proj.weight",
+                "shared_up_proj": f"{mp}.shared_experts.up_proj.weight",
+                "shared_down_proj": f"{mp}.shared_experts.down_proj.weight",
+                "router_weight": f"{mp}.gate.weight",
+            }
+            for sk, fk in key_map.items():
+                mod = layer.sharded_trainable[sk]
+                full_t = ne[fk]
+                if mod.is_sharded:
+                    n_loc = full_t.shape[0] // ep_world
+                    s0 = ep_rank * n_loc
+                    shard_t = full_t[s0 : s0 + n_loc]
+                else:
+                    shard_t = full_t
+                mod.weight_shard.data.copy_(shard_t.to(device=dev, dtype=torch.float32))
+    del ne
+    return step, best_dag
+
+
 # ==============================================================================
 # 7. Main 32-GPU QAD v2.2 Training Loop (`DP=2 x EP=16`)
 # ==============================================================================
@@ -1163,6 +1223,9 @@ def main() -> None:
     ap.add_argument("--grad-clip", type=float, default=1.0)
     ap.add_argument("--max-layers", type=int, default=NUM_LAYERS)
     ap.add_argument("--skip-step0-eval", action="store_true")
+    ap.add_argument("--resume-ckpt", type=Path, default=None)
+    ap.add_argument("--resume-step", type=int, default=-1)
+    ap.add_argument("--resume-warmup-steps", type=int, default=12)
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
@@ -1198,17 +1261,24 @@ def main() -> None:
     model = Kimi31Bvt41TP8QADModel(
         args.model_dir, args.sidecar_dir, ep_rank, ep_world, ep_group, device, max_layers=args.max_layers
     )
+    start_step = 0
+    best_dag = float("inf")
+    if args.resume_ckpt is not None:
+        r_step, r_best = load_qad_checkpoint(model, args.resume_ckpt, ep_rank, ep_world)
+        start_step = int(args.resume_step) if args.resume_step >= 0 else r_step
+        best_dag = r_best
+        if rank == 0:
+            print(f"  [RESUMED] Loaded {args.resume_ckpt} -> start_step={start_step}, best_dag={best_dag:.6f}", flush=True)
     ema = ContinuousParamEMA(model, decay=args.ema_decay)
 
     corpus = torch.load(args.corpus, map_location="cpu", weights_only=False)
     all_tokens = corpus["tokens"]
-    all_roles = corpus["roles"]
+    all_roles = corpus["roles"] if "roles" in corpus else corpus["role_mask"]
     n_corpus = int(all_tokens.shape[0])
     qual_pack = torch.load(args.qual_pack, map_location="cpu", weights_only=False) if dp_rank == 0 else None
 
-    best_dag = float("inf")
     log_path = args.out_dir / "train_metrics.jsonl"
-    if not args.skip_step0_eval and dp_rank == 0 and args.max_layers == NUM_LAYERS:
+    if start_step == 0 and not args.skip_step0_eval and dp_rank == 0 and args.max_layers == NUM_LAYERS:
         t_e0 = time.perf_counter()
         q0 = evaluate_qualification_fp64(model, qual_pack, ep_rank, ep_world, ep_group, max_ctxs=64)
         best_dag = q0["dag_kl"]
@@ -1266,9 +1336,9 @@ def main() -> None:
     decay_start = int(0.70 * args.steps) if args.decay_start_step < 0 else int(args.decay_start_step)
     inv_global_mb = 1.0 / float(world_size * args.grad_accum)
     wave2_on = False
-    cursor = 0
+    cursor = start_step * world_size * args.grad_accum
 
-    for step in range(1, args.steps + 1):
+    for step in range(start_step + 1, args.steps + 1):
         ts0 = time.perf_counter()
 
         if not wave2_on and step >= args.wave2_step:
@@ -1278,11 +1348,15 @@ def main() -> None:
             if rank == 0:
                 print(f"  [Wave-2 ACTIVATED @ step {step}] Routers unfrozen (lr={args.lr_router:.1e})", flush=True)
 
-        opt.param_groups[0]["lr"] = _wsd_lr(step, args.steps, args.warmup_steps, decay_start, args.lr_scale, 0.05 * args.lr_scale)
-        opt.param_groups[1]["lr"] = _wsd_lr(step, args.steps, args.warmup_steps, decay_start, args.lr_norm, 0.05 * args.lr_norm)
-        opt.param_groups[2]["lr"] = _wsd_lr(step, args.steps, args.warmup_steps, decay_start, args.lr_carrier, 0.05 * args.lr_carrier)
+        rw_mult = 1.0
+        if start_step > 0 and args.resume_warmup_steps > 0 and (step - start_step) <= args.resume_warmup_steps:
+            rw_mult = 0.15 + 0.85 * float(step - start_step) / float(args.resume_warmup_steps)
+
+        opt.param_groups[0]["lr"] = rw_mult * _wsd_lr(step, args.steps, args.warmup_steps, decay_start, args.lr_scale, 0.05 * args.lr_scale)
+        opt.param_groups[1]["lr"] = rw_mult * _wsd_lr(step, args.steps, args.warmup_steps, decay_start, args.lr_norm, 0.05 * args.lr_norm)
+        opt.param_groups[2]["lr"] = rw_mult * _wsd_lr(step, args.steps, args.warmup_steps, decay_start, args.lr_carrier, 0.05 * args.lr_carrier)
         if wave2_on:
-            opt.param_groups[3]["lr"] = _wsd_lr(
+            opt.param_groups[3]["lr"] = rw_mult * _wsd_lr(
                 step - args.wave2_step + 1, max(1, args.steps - args.wave2_step + 1),
                 15, max(15, decay_start - args.wave2_step + 1), args.lr_router, 0.05 * args.lr_router,
             )
@@ -1327,8 +1401,10 @@ def main() -> None:
                     continue
                 flat = torch._utils._flatten_dense_tensors(grads)
                 dist.all_reduce(flat, op=dist.ReduceOp.SUM, group=dp_group)
-                for g, synced in zip(grads, torch._utils._unflatten_dense_tensors(flat, grads)):
+                synced_list = torch._utils._unflatten_dense_tensors(flat, grads)
+                for g, synced in zip(grads, synced_list):
                     g.copy_(synced)
+                del flat, synced_list
 
         # Exact global per-group L2 clipping across EP for sharded groups (scales/carriers/routers)!
         gnorms: Dict[str, float] = {}
