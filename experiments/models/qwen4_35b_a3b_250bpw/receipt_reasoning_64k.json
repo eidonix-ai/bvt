@@ -50,7 +50,7 @@
     "power_default_limit_w": null,
     "zero_offset_verified": true,
     "cold_l2_flush_mib": 0,
-    "notes": "NVIDIA DGX Spark GB10 (sm_121a, 48 SMs, 128 GiB unified LPDDR5X, spark-node). NVML verified nvml_gpc_vf_offset=0 (rc=0) and NVML_ERROR_NOT_SUPPORTED (rc=3) for nvml_mem_vf_offset, clocks.mem, and power.limit. Uniform 64K (max_new_tokens=65536) uncapped circle-back across all 72 16K/32K-truncated items (BF16: 34, 2.50bpw: 38), with 80/80 SHA-256 cryptographic bit-exact weight parity on local 2.50bpw unpack."
+    "notes": "NVIDIA DGX Spark GB10 (sm_121a, 48 SMs, 128 GiB unified LPDDR5X, gb10b:0). NVML verified nvml_gpc_vf_offset=0 (rc=0) and NVML_ERROR_NOT_SUPPORTED (rc=3) for nvml_mem_vf_offset, clocks.mem, and power.limit. Uniform 64K (max_new_tokens=65536) uncapped circle-back across all 72 16K/32K-truncated items (BF16: 34, 2.50bpw: 38), with 80/80 SHA-256 cryptographic bit-exact weight parity on local 2.50bpw unpack."
   },
   "safety": {
     "memcheck_errors": 0,
@@ -537,5 +537,19 @@
       "hyb_gpqa64k_ext": "c8f198e4d1d1081565de73e18209b387c776ec8a22a00ea68250a058c5370677",
       "hyb_math500_64k_ext": "5950aa2e291acbf81db558539291d3870a2287675902f21b8dd48198d0481266"
     }
-  }
+  },
+  "artifacts": [
+    "data/rev7/bvt_v4_frozen_spark_builds/qwen4_35b_a3b_250bpw/reasoning_64k_circleback/bf16/aime2425_bf16_ext64k_5trunc_predictions.jsonl",
+    "data/rev7/bvt_v4_frozen_spark_builds/qwen4_35b_a3b_250bpw/reasoning_64k_circleback/bf16/gpqa_diamond_bf16_ext64k_26trunc_predictions.jsonl",
+    "data/rev7/bvt_v4_frozen_spark_builds/qwen4_35b_a3b_250bpw/reasoning_64k_circleback/bf16/math500_bf16_ext64k_3trunc_predictions.jsonl",
+    "data/rev7/bvt_v4_frozen_spark_builds/qwen4_35b_a3b_250bpw/reasoning_64k_circleback/hyb_e4m3_250bpw/aime2425_250bpw_ext64k_5trunc_predictions.jsonl",
+    "data/rev7/bvt_v4_frozen_spark_builds/qwen4_35b_a3b_250bpw/reasoning_64k_circleback/hyb_e4m3_250bpw/gpqa_diamond_250bpw_ext64k_30trunc_predictions.jsonl",
+    "data/rev7/bvt_v4_frozen_spark_builds/qwen4_35b_a3b_250bpw/reasoning_64k_circleback/hyb_e4m3_250bpw/math500_250bpw_ext64k_3trunc_predictions.jsonl",
+    "data/rev7/bvt_v4_frozen_spark_builds/qwen4_35b_a3b_250bpw/reasoning_64k_circleback/qwen4_paired_3bench_64k_audit.json",
+    "data/rev7/bvt_v4_frozen_spark_builds/qwen4_35b_a3b_250bpw/reasoning_64k_circleback/qwen4_paired_3bench_64k_audit.md",
+    "data/rev7/bvt_v4_frozen_spark_builds/qwen4_35b_a3b_250bpw/reasoning_64k_circleback/loop_and_truncation_audit.json",
+    "data/rev7/bvt_v4_frozen_spark_builds/qwen4_35b_a3b_250bpw/reasoning_64k_circleback/README.md",
+    "data/rev7/bvt_v4_frozen_spark_builds/qwen4_35b_a3b_250bpw/reasoning_64k_circleback/gpu_release.txt",
+    "data/rev7/bvt_v4_frozen_spark_builds/qwen4_35b_a3b_250bpw/reasoning_64k_circleback/SHA256SUMS.txt"
+  ]
 }
