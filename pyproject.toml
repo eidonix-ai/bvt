@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bvt"
-version = "4.1.0"
+version = "4.2.0"
 description = "QuantKit & BVT (Block-Scaled Vernier Trellis): Universal quantization workbench and mixed-rate register-native MoE CUDA kernels"
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -52,6 +52,7 @@ package-dir = { "" = "src" }
 [tool.setuptools.packages.find]
 where = ["src"]
 include = [
+    "bvt*",
     "quantkit*",
     "bvt_v41*",
     "eidocal_v12*",

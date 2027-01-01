@@ -176,23 +176,47 @@ def build_within_tp_free_swiglu_perm_gpu(
     *,
     block_size: int,
     snake: bool = True,
+    sub_block_size: Optional[int] = None,
+    tp_perm_divisor: Optional[int] = None,
 ) -> torch.Tensor:
     """100% vectorized GPU Within-TP Free SwiGLU Perm matching `build_within_tp_free_swiglu_perm` bit-for-bit."""
     i_loc = int(imp_mid_rank.shape[-1])
-    if i_loc <= 0 or i_loc % block_size != 0:
-        raise ValueError(f"I_local={i_loc} must be a positive multiple of block_size={block_size}")
-    n_blocks = i_loc // block_size
+    if i_loc <= 0:
+        raise ValueError(f"I_local={i_loc} must be positive")
+    if tp_perm_divisor is not None:
+        if tp_perm_divisor <= 0 or i_loc % tp_perm_divisor != 0:
+            raise ValueError(f"I_local={i_loc} must be divisible by positive tp_perm_divisor={tp_perm_divisor}")
+        div_sub = i_loc // tp_perm_divisor
+        if sub_block_size is not None and sub_block_size != div_sub:
+            raise ValueError(
+                f"Conflicting sub_block_size={sub_block_size} and tp_perm_divisor={tp_perm_divisor} for I_local={i_loc}"
+            )
+        sub_block_size = div_sub
+    sub_len = i_loc if sub_block_size is None else int(sub_block_size)
+    if sub_len <= 0 or i_loc % sub_len != 0:
+        raise ValueError(f"I_local={i_loc} must be divisible by positive sub_block_size={sub_len}")
+    if block_size <= 0 or sub_len % block_size != 0:
+        raise ValueError(f"sub_block_size={sub_len} must be a positive multiple of block_size={block_size}")
+
+    n_sub = i_loc // sub_len
+    n_blocks = sub_len // block_size
+    lead = imp_mid_rank.shape[:-1]
+    grouped = imp_mid_rank.float().view(*lead, n_sub, sub_len)
     # Stable descending sort preserves exact tie-breaking by ascending index
-    desc = torch.argsort(-imp_mid_rank.float(), dim=-1, stable=True)  # [..., i_loc]
-    strata = desc.view(*imp_mid_rank.shape[:-1], block_size, n_blocks)
+    desc = torch.argsort(-grouped, dim=-1, stable=True)  # [..., n_sub, sub_len]
+    strata = desc.view(*lead, n_sub, block_size, n_blocks)
     if snake and block_size > 1:
         # Reverse block order on odd strata rows (boustrophedon round-robin)
         rev = torch.flip(strata, dims=(-1,))
         row_mask = (torch.arange(block_size, device=imp_mid_rank.device) % 2 == 1).view(
-            *([1] * (imp_mid_rank.ndim - 1)), block_size, 1
+            *([1] * (len(lead) + 1)), block_size, 1
         )
         strata = torch.where(row_mask, rev, strata)
-    return strata.transpose(-1, -2).contiguous().view(*imp_mid_rank.shape[:-1], i_loc)
+    local_perm = strata.transpose(-1, -2).contiguous().view(*lead, n_sub, sub_len)
+    offsets = (torch.arange(n_sub, device=imp_mid_rank.device, dtype=local_perm.dtype) * sub_len).view(
+        *([1] * len(lead)), n_sub, 1
+    )
+    return (local_perm + offsets).view(*lead, i_loc)
 
 
 @torch.no_grad()
@@ -582,6 +606,7 @@ class HessianAndTransformEngine:
                     if self.constraints.supports_hessian_ldlq
                     else None
                 )
+                layer_ctx.state["current_role"] = "w13"
                 enc_batch = self.protocol.encode_matrix_batch(
                     ctx,
                     w_batch,
@@ -671,6 +696,7 @@ class HessianAndTransformEngine:
                     if self.constraints.supports_hessian_ldlq
                     else None
                 )
+                layer_ctx.state["current_role"] = "w2"
                 enc_batch = self.protocol.encode_matrix_batch(
                     ctx,
                     w_batch,

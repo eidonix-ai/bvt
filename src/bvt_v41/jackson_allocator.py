@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import List, Mapping, Optional, Sequence, Tuple
+from typing import List, Mapping, Optional, Sequence, Tuple, Union
 
 
 def hann_smooth_log(log_vals: Sequence[float], radius: int = 2) -> List[float]:
@@ -134,21 +134,71 @@ def _lower_convex_hull_rates(rate_bpw: Sequence[float], rate_mse: Sequence[float
     return hull
 
 
+def _normalize_causal_layer_sens(
+    causal_layer_sens: Union[Sequence[float], Mapping[int, float]],
+    n_layers: int,
+    *,
+    eps: float = 1e-6,
+) -> List[float]:
+    """Extract and mean-normalize per-layer causal sensitivity weights to mean == 1.0."""
+    if n_layers <= 0:
+        raise ValueError(f"n_layers must be positive, got {n_layers}")
+    if isinstance(causal_layer_sens, Mapping):
+        if len(causal_layer_sens) < n_layers:
+            raise ValueError(
+                f"causal_layer_sens mapping has {len(causal_layer_sens)} entries < n_layers={n_layers}"
+            )
+        if all(i in causal_layer_sens for i in range(n_layers)):
+            raw = [float(causal_layer_sens[i]) for i in range(n_layers)]
+        else:
+            sorted_keys = sorted(int(k) for k in causal_layer_sens.keys())
+            if len(sorted_keys) != n_layers:
+                raise ValueError(
+                    f"causal_layer_sens mapping length {len(sorted_keys)} != n_layers={n_layers}"
+                )
+            raw = [float(causal_layer_sens[k]) for k in sorted_keys]
+    else:
+        if len(causal_layer_sens) != n_layers:
+            raise ValueError(
+                f"causal_layer_sens length {len(causal_layer_sens)} != n_layers={n_layers}"
+            )
+        raw = [float(v) for v in causal_layer_sens]
+
+    clamped: List[float] = []
+    for idx, v in enumerate(raw):
+        if not math.isfinite(v) or v < 0.0:
+            raise ValueError(f"causal_layer_sens[{idx}] must be finite and non-negative, got {v}")
+        clamped.append(max(v, eps))
+    mean_v = sum(clamped) / float(n_layers)
+    denom = max(mean_v, eps)
+    return [v / denom for v in clamped]
+
+
 def solve_jackson_kkt_waterfill(
-    layer_gains: Sequence[float],
+    layer_gains: Optional[Sequence[float]],
     expert_energy: Sequence[Sequence[float]],
     rate_bpw: Sequence[float],
     rate_mse: Sequence[float],
     target_bpw: float,
+    *,
+    causal_layer_sens: Optional[Union[Sequence[float], Mapping[int, float]]] = None,
 ) -> JacksonAllocationResult:
     """Exact global KKT reverse water-filling across `(layer, expert)` with ZERO expert `c_min` floor.
 
     Minimizes `sum_{l, e} G_l * w_{l, e} * MSE(r_{l, e})` subject to `mean(bpw(r_{l, e})) <= target_bpw`,
     where `w_{l, e}` is the normalized raw calibration routing/energy share inside layer `l` (no floor).
+    When `causal_layer_sens` is provided, it supplies exact mean-normalized causal logit-KL layer gains
+    (replacing any residual-norm proxy in `layer_gains`).
     """
-    n_layers = len(layer_gains)
-    if n_layers == 0 or len(expert_energy) != n_layers:
-        raise ValueError("layer_gains and expert_energy must match in length")
+    n_layers = len(expert_energy)
+    if n_layers == 0:
+        raise ValueError("expert_energy must be non-empty")
+    if causal_layer_sens is not None:
+        eff_gains: Sequence[float] = _normalize_causal_layer_sens(causal_layer_sens, n_layers)
+    else:
+        if layer_gains is None or len(layer_gains) != n_layers:
+            raise ValueError("layer_gains and expert_energy must match in length")
+        eff_gains = layer_gains
     if len(rate_bpw) != len(rate_mse) or len(rate_bpw) < 2:
         raise ValueError("rate_bpw and rate_mse must have matching length >= 2")
 
@@ -165,7 +215,7 @@ def solve_jackson_kkt_waterfill(
         row = [max(0.0, float(x)) for x in expert_energy[l_idx]]
         s = sum(row)
         norm = [x / s if s > 0.0 else 1.0 / len(row) for x in row]
-        g_l = max(0.0, float(layer_gains[l_idx]))
+        g_l = max(0.0, float(eff_gains[l_idx]))
         weights.append([g_l * w for w in norm])
         n_total += len(row)
 
@@ -286,7 +336,7 @@ def compute_early_cascade_weights(
 
 
 def solve_direct_rd_v41_allocation(
-    layer_kl_curves: Sequence[Sequence[float]],
+    layer_kl_curves: Optional[Sequence[Sequence[float]]],
     route_counts: Sequence[Sequence[float]],
     rate_bpw: Sequence[float],
     rate_mse: Sequence[float],
@@ -295,40 +345,50 @@ def solve_direct_rd_v41_allocation(
     route_exp: float = 0.50,
     layer_step_bpw: float = 0.05,
     smooth_waterfill: bool = False,
-    cascade_amp: float = 0.0,
+    cascade_amp: Optional[float] = None,
     cascade_cutoff: int = 20,
     cascade_power: float = 1.2,
     layer_min_bpw: Optional[Mapping[int, float]] = None,
+    causal_layer_sens: Optional[Union[Sequence[float], Mapping[int, float]]] = None,
 ) -> DirectRDAllocationResult:
-    """Locked BVT v4.1 allocator: Direct Routed-Expert 5-pt Layer RD + sqrt(rc) water-filling (c_min=0).
+    """Locked BVT v4.1/v4.2 allocator: Direct Routed-Expert RD / Causal Logit-KL + sqrt(rc) water-filling (c_min=0).
 
     Silicon-locked on Qwen4-35B-A3B exact 2.500 bpw (10,066,317,312 B, zero extra bytes, EB-MoE W1+W2):
       - WikiText-2: KL 0.2287 -> 0.1609 (-29.7%), PPL 7.7047 -> 7.4971, Top-1 81.93% -> 84.64%
       - OOD-15:     KL 0.1431 -> 0.1076 (-24.8%, within +0.0016 of dev/v4 3.00 bpw!), Top-1 90.03%
       - dev384:     ALL 0.1958 -> 0.1687 (-13.8%), COMPL 0.1331 -> 0.1006 (-24.4%, Top-1 90.39%)
 
-    Stage 1 (Layer-Level Direct RD, with optional Early-Cascade Smooth Waterfill & Layer Floors):
-      - Default (``smooth_waterfill=False, cascade_amp=0.0``): For each layer ``l``, compute the
-        lower convex hull of ``(rate_bpw[r], layer_kl_curves[l][r])`` measured by perturbing ONLY
-        the routed experts (``W1``, ``W2``) at the exact codec NMSE menu, and allocate per-layer
-        bit budgets ``B_l`` by exact global marginal-slope (``-dKL_l / dBPW``) Lagrangian search.
-      - Cascade-weighted smooth waterfill (enabled with 1 flag via ``cascade_amp=1.60`` or
+    Stage 1 (Layer-Level Allocation):
+      - **Causal Logit-KL Sensitivity (BVT v4.2, ``causal_layer_sens`` provided):** Uses exact
+        block-perturbation causal logit-KL sensitivity ``causal_sens[l]`` (mean-normalized to 1.0)
+        directly in smooth KKT log-linear water-filling ``B_l = clip(mu + 0.5 * log2(causal_sens[l]
+        + c_casc(l)), floor_l, max_bpw)`` with ``cascade_amp=0.0`` by default (since causal logit-KL
+        already captures exact downstream amplification across looped and non-looped layers,
+        preventing Prelude-vs-Coda inversion). ``layer_kl_curves`` may be ``None`` when
+        ``causal_layer_sens`` is supplied.
+      - Default (``causal_layer_sens=None, smooth_waterfill=False, cascade_amp=0.0``): For each
+        layer ``l``, compute the lower convex hull of ``(rate_bpw[r], layer_kl_curves[l][r])``
+        measured by perturbing ONLY the routed experts (``W1``, ``W2``) at the exact codec NMSE
+        menu, and allocate per-layer bit budgets ``B_l`` by exact global marginal-slope
+        (``-dKL_l / dBPW``) Lagrangian search.
+      - Cascade-weighted smooth waterfill (enabled via ``cascade_amp=1.60`` or
         ``smooth_waterfill=True``): Combines normalized 5-pt RD slope ``c_rd(l)`` with the
         early-layer routing/DSA cascade prior ``c_casc(l)`` from
-        :func:`compute_early_cascade_weights` (correcting DeepSeek-V4.1's iso-2.55 bpw causal
-        swap finding where ``L00..L10`` carry ``2.0x-4.3x`` higher unfrozen ``dKL/dB``) and solves
-        continuous log-linear water-filling ``B_l = clip(mu + 0.5 * log2(c_rd(l) + c_casc(l)),
-        floor_l, max_bpw)`` so ``mean(B_l) == target_bpw``.
+        :func:`compute_early_cascade_weights`.
       - Optional ``layer_min_bpw`` (e.g. DSpark / MTP feeder guards ``{36: 2.35, 37: 2.45,
-        38: 2.45, 39: 2.50}``) enforces hard per-layer lower floors in both Stage 1 modes.
+        38: 2.45, 39: 2.50}``) enforces hard per-layer lower floors in all Stage 1 modes.
 
     Stage 2 (Within-Layer Sublinear Square-Root Water-Filling, ``c_min = 0.0``):
       Inside each layer ``l``, allocate discrete expert rates ``r_{l, e}`` to match ``B_l`` using
       ``w_{l, e} = max(route_counts[l][e], 0.0) ** route_exp`` (default ``route_exp = 0.50``, ZERO
       artificial ``c_min`` floor; cold experts are protected by EB-MoE Hessian shrinkage on W1+W2).
     """
-    n_layers = len(layer_kl_curves)
-    if n_layers == 0 or len(route_counts) != n_layers:
+    n_layers = len(route_counts)
+    if n_layers == 0:
+        raise ValueError("route_counts must be non-empty")
+    if layer_kl_curves is None and causal_layer_sens is None:
+        raise ValueError("Provide layer_kl_curves and/or causal_layer_sens")
+    if layer_kl_curves is not None and len(layer_kl_curves) != n_layers:
         raise ValueError("layer_kl_curves and route_counts must be non-empty and match in length")
     if len(rate_bpw) != len(rate_mse) or len(rate_bpw) < 2:
         raise ValueError("rate_bpw and rate_mse must have matching length >= 2")
@@ -336,8 +396,10 @@ def solve_direct_rd_v41_allocation(
         raise ValueError("route_exp must be non-negative")
     if layer_step_bpw <= 0.0:
         raise ValueError("layer_step_bpw must be strictly positive")
-    if cascade_amp < 0.0:
-        raise ValueError(f"cascade_amp must be non-negative, got {cascade_amp}")
+
+    eff_cascade_amp = 0.0 if cascade_amp is None else float(cascade_amp)
+    if eff_cascade_amp < 0.0:
+        raise ValueError(f"cascade_amp must be non-negative, got {eff_cascade_amp}")
     if cascade_cutoff < 0:
         raise ValueError(f"cascade_cutoff must be non-negative, got {cascade_cutoff}")
     if cascade_power <= 0.0:
@@ -368,14 +430,26 @@ def solve_direct_rd_v41_allocation(
             f"target_bpw * n_layers ({total_budget:.4f})"
         )
 
+    causal_norm: Optional[List[float]] = (
+        _normalize_causal_layer_sens(causal_layer_sens, n_layers)
+        if causal_layer_sens is not None
+        else None
+    )
+
     # Stage 1: Per-layer lower convex hull of (bpw, measured routed-expert KL)
     # Build piecewise-linear convex KL_l(b) for every layer l (used both for hull allocation
-    # and for predicted/uniform KL diagnostics).
+    # and for predicted/uniform KL diagnostics). When causal_layer_sens is provided, synthesize
+    # exact causal-weighted RD curves `causal_norm[l] * rate_mse[r]` so diagnostics reflect true
+    # causal KL sensitivity rather than any proxy curve.
     layer_hulls: List[Tuple[List[float], List[float]]] = []
     for l_idx in range(n_layers):
-        kls = [float(v) for v in layer_kl_curves[l_idx]]
-        if len(kls) != len(rate_bpw):
-            raise ValueError(f"Layer {l_idx} curve length {len(kls)} != {len(rate_bpw)}")
+        if causal_norm is not None:
+            kls = [causal_norm[l_idx] * m for m in mse_f]
+        else:
+            assert layer_kl_curves is not None
+            kls = [float(v) for v in layer_kl_curves[l_idx]]
+            if len(kls) != len(rate_bpw):
+                raise ValueError(f"Layer {l_idx} curve length {len(kls)} != {len(rate_bpw)}")
         h_idx = _lower_convex_hull_rates(bpw_f, kls)
         h_b = [bpw_f[i] for i in h_idx]
         h_k = [kls[i] for i in h_idx]
@@ -392,20 +466,24 @@ def solve_direct_rd_v41_allocation(
                 return (1.0 - t) * h_k[k] + t * h_k[k + 1]
         return h_k[-1]
 
-    use_smooth = bool(smooth_waterfill) or (cascade_amp > 0.0)
+    use_smooth = (causal_norm is not None) or bool(smooth_waterfill) or (eff_cascade_amp > 0.0)
     if use_smooth:
-        i_lo = min(range(len(bpw_f)), key=lambda i: bpw_f[i])
-        i_hi = max(range(len(bpw_f)), key=lambda i: bpw_f[i])
-        mse_span = max(mse_f[i_lo] - mse_f[i_hi], 1e-12)
-        c_rd_raw = [
-            max((float(layer_kl_curves[l_idx][i_lo]) - float(layer_kl_curves[l_idx][i_hi])) / mse_span, 1e-6)
-            for l_idx in range(n_layers)
-        ]
-        c_rd_mean = max(sum(c_rd_raw) / n_layers, 1e-12)
-        c_rd = [v / c_rd_mean for v in c_rd_raw]
+        if causal_norm is not None:
+            c_rd = causal_norm
+        else:
+            assert layer_kl_curves is not None
+            i_lo = min(range(len(bpw_f)), key=lambda i: bpw_f[i])
+            i_hi = max(range(len(bpw_f)), key=lambda i: bpw_f[i])
+            mse_span = max(mse_f[i_lo] - mse_f[i_hi], 1e-12)
+            c_rd_raw = [
+                max((float(layer_kl_curves[l_idx][i_lo]) - float(layer_kl_curves[l_idx][i_hi])) / mse_span, 1e-6)
+                for l_idx in range(n_layers)
+            ]
+            c_rd_mean = max(sum(c_rd_raw) / n_layers, 1e-12)
+            c_rd = [v / c_rd_mean for v in c_rd_raw]
         c_casc = compute_early_cascade_weights(
             n_layers,
-            cascade_amp=cascade_amp,
+            cascade_amp=eff_cascade_amp,
             cascade_cutoff=cascade_cutoff,
             cascade_power=cascade_power,
         )

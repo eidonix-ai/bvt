@@ -23,6 +23,7 @@ import math
 import os
 import shutil
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
@@ -46,6 +47,39 @@ RATE_SBITS_FLAGSHIP = {0: 11, 1: 11, 3: 11, 5: 10, 6: 9, 7: 8}
 RATE_SBITS_FAST = {0: 11, 1: 11, 3: 10, 5: 10, 6: 9, 7: 8}
 RATE_SB_BYTES = {r: 128 * ks for r, ks in RATE_KSTEP.items()}
 RATE_CODE_BPW = {0: 1.5, 1: 2.0, 3: 2.5, 5: 3.0, 6: 3.5, 7: 4.0}
+
+
+@dataclass(frozen=True)
+class VernierRateSpec:
+    """Canonical dual-plane coupled UE8M0 Vernier superblock specification (`hyb_n32k64`)."""
+
+    rate_id: int
+    name: str
+    code_bpw: float
+    r_hi: int
+    r_lo: int
+    delta: int
+    sfb_lo: int
+    scale: float
+    sb_bytes: int
+
+
+VERNIER_RATE_SPECS: Dict[int, VernierRateSpec] = {
+    12: VernierRateSpec(12, "R450_DUAL2", 4.5, r_hi=3, r_lo=1, delta=2, sfb_lo=125, scale=0.25, sb_bytes=1152),
+    8: VernierRateSpec(8, "R500_DUAL2", 5.0, r_hi=3, r_lo=3, delta=2, sfb_lo=125, scale=0.25, sb_bytes=1280),
+    9: VernierRateSpec(9, "R550_DUAL2", 5.5, r_hi=5, r_lo=3, delta=3, sfb_lo=124, scale=0.125, sb_bytes=1408),
+    10: VernierRateSpec(10, "R600_DUAL2", 6.0, r_hi=5, r_lo=5, delta=3, sfb_lo=124, scale=0.125, sb_bytes=1536),
+}
+VERNIER_RATE_IDS = (12, 8, 9, 10)
+ALL_RATE_IDS = (0, 1, 3, 5, 6, 7, 12, 8, 9, 10)
+ALL_RATE_CODE_BPW: Dict[int, float] = {
+    **RATE_CODE_BPW,
+    **{r: sp.code_bpw for r, sp in VERNIER_RATE_SPECS.items()},
+}
+ALL_RATE_SB_BYTES: Dict[int, int] = {
+    **RATE_SB_BYTES,
+    **{r: sp.sb_bytes for r, sp in VERNIER_RATE_SPECS.items()},
+}
 
 HYB_HMUL = 0x61C86A4D
 HYB_HADD = 0x85EBCA6B
@@ -814,6 +848,57 @@ def load_p2_4k_d4_lut(p2_npy: str | Path | None = None) -> Tuple[np.ndarray, flo
     return arr, _e4m3_lut_rms(arr), sha
 
 
+def pack_coupled_vernier_n32k64(
+    v1_blocks: np.ndarray,
+    v2_blocks: np.ndarray,
+    rate_id: int,
+    *,
+    s_bits_map: Dict[int, int] = RATE_SBITS_FLAGSHIP,
+) -> np.ndarray:
+    """Bit-exact CPU packer for all 4 canonical dual-plane Vernier rates (`12, 8, 9, 10`).
+
+    Packs plane-1 `v1_blocks` (`[n_n32, n_k32, 8, 64]`) at `spec.r_hi` and plane-2 `v2_blocks`
+    at `spec.r_lo`, concatenating them along the superblock byte axis into
+    `[n_n32, (n_k32 + 1) // 2, spec.sb_bytes]`:
+      - `12: R450_DUAL2` (`R250 + R200`, `1152 B/SB`, `delta=2`, `sfb_lo=125`)
+      - ` 8: R500_DUAL2` (`R250 + R250`, `1280 B/SB`, `delta=2`, `sfb_lo=125`)
+      - ` 9: R550_DUAL2` (`R300 + R250`, `1408 B/SB`, `delta=3`, `sfb_lo=124`)
+      - `10: R600_DUAL2` (`R300 + R300`, `1536 B/SB`, `delta=3`, `sfb_lo=124`)
+    """
+    rid = int(rate_id)
+    if rid not in VERNIER_RATE_SPECS:
+        raise ValueError(f"Unsupported Vernier rate_id={rate_id}; expected one of {VERNIER_RATE_IDS}")
+    spec = VERNIER_RATE_SPECS[rid]
+    sb_hi = pack_vsteps_to_n32k64_u8(v1_blocks, rate_id=spec.r_hi, s_bits=int(s_bits_map[spec.r_hi]))
+    sb_lo = pack_vsteps_to_n32k64_u8(v2_blocks, rate_id=spec.r_lo, s_bits=int(s_bits_map[spec.r_lo]))
+    out = np.ascontiguousarray(np.concatenate([sb_hi, sb_lo], axis=-1))
+    assert out.shape[-1] == spec.sb_bytes
+    return out
+
+
+@torch.no_grad()
+def pack_coupled_vernier_n32k64_gpu(
+    v1_blocks_g: torch.Tensor,
+    v2_blocks_g: torch.Tensor,
+    rate_id: int,
+    *,
+    s_bits_map: Dict[int, int] = RATE_SBITS_FLAGSHIP,
+) -> np.ndarray:
+    """Bit-exact PyTorch CPU/GPU batched packer for all 4 canonical dual-plane Vernier rates (`12, 8, 9, 10`).
+
+    Inputs: `[B, n_n32, n_k32, 8, 64]` uint8 -> `[B, n_n32, n_k64, spec.sb_bytes]` uint8 on CPU.
+    """
+    rid = int(rate_id)
+    if rid not in VERNIER_RATE_SPECS:
+        raise ValueError(f"Unsupported Vernier rate_id={rate_id}; expected one of {VERNIER_RATE_IDS}")
+    spec = VERNIER_RATE_SPECS[rid]
+    sb_hi = pack_vsteps_to_n32k64_u8_gpu(v1_blocks_g, rate_id=spec.r_hi, s_bits=int(s_bits_map[spec.r_hi]))
+    sb_lo = pack_vsteps_to_n32k64_u8_gpu(v2_blocks_g, rate_id=spec.r_lo, s_bits=int(s_bits_map[spec.r_lo]))
+    out = np.ascontiguousarray(np.concatenate([sb_hi, sb_lo], axis=-1))
+    assert out.shape[-1] == spec.sb_bytes
+    return out
+
+
 def encode_coupled_vernier_n32k64(
     ctx: BvtV4EncoderContext,
     W: torch.Tensor,
@@ -828,18 +913,24 @@ def encode_coupled_vernier_n32k64(
     mode_halo: int = 1,
     s_bits_map: Dict[int, int] = RATE_SBITS_FLAGSHIP,
 ) -> Dict[str, Any]:
-    """Coupled per-block (blk_K=32, N32K64) 2-plane hardware UE8M0 Vernier (sfb_lo=125 -> 0.25).
+    """Coupled per-block (blk_K=32, N32K64) 2-plane hardware UE8M0 Vernier across all 4 rates.
 
-    Supports rate_id=12 (4.5bpw: R250+R200, 1152B/sb) and rate_id=8 (5.0bpw: R250+R250, 1280B/sb)
-    with sign_xor_mode="pair_msb_swap", [P1_4K_D4 (89f771da...) | P2_4K_D4 (2ec820ec...)],
+    Supports all 4 canonical dual-plane Vernier rates with `sign_xor_mode="pair_msb_swap"` and
+    `[P1_4K_D4 (89f771da...) | P2_4K_D4 (2ec820ec...)]`:
+      - `12: R450_DUAL2` (`R250 + R200`, `1152 B/SB`, `delta=2`, `sfb_lo=125`, `scale=0.25`)
+      - ` 8: R500_DUAL2` (`R250 + R250`, `1280 B/SB`, `delta=2`, `sfb_lo=125`, `scale=0.25`)
+      - ` 9: R550_DUAL2` (`R300 + R250`, `1408 B/SB`, `delta=3`, `sfb_lo=124`, `scale=0.125`)
+      - `10: R600_DUAL2` (`R300 + R300`, `1536 B/SB`, `delta=3`, `sfb_lo=124`, `scale=0.125`)
     and optional per-row Output-Fisher weights `row_w` / `row_w_list` (`[N]`, using `h_per_row=1`).
     """
     if row_w is None and row_w_list is not None:
         assert len(row_w_list) == 1, f"encode_coupled_vernier_n32k64 expects 1 matrix, got {len(row_w_list)} row_w_list"
         row_w = row_w_list[0]
-    assert int(rate_id) in (8, 12), f"Unsupported Vernier rate_id={rate_id}"
-    r_hi = 3
-    r_lo = 1 if int(rate_id) == 12 else 3
+    rid = int(rate_id)
+    if rid not in VERNIER_RATE_SPECS:
+        raise ValueError(f"Unsupported Vernier rate_id={rate_id}; expected one of {VERNIER_RATE_IDS}")
+    spec = VERNIER_RATE_SPECS[rid]
+    r_hi, r_lo = spec.r_hi, spec.r_lo
     ks1, sb1 = RATE_KSTEP[r_hi], int(s_bits_map[r_hi])
     ks2, sb2 = RATE_KSTEP[r_lo], int(s_bits_map[r_lo])
 
@@ -848,7 +939,7 @@ def encode_coupled_vernier_n32k64(
     assert N % 32 == 0 and K % 64 == 0
     U, Hr, h_rings = ldlq_prepped
     rms1 = float(ctx.luts["p1_4k_d4_rms"])
-    p2_scale = 0.25 * (float(rms_p2) / rms1)  # exact sfb_lo=125 (0.25) hardware scale ratio
+    p2_scale = spec.scale * (float(rms_p2) / rms1)  # exact hardware 2^(-delta) scale ratio
 
     W_h = fwht128_k32perm_torch(W.to(dev, dtype=torch.float32))
     n_n32 = N // 32
@@ -918,20 +1009,20 @@ def encode_coupled_vernier_n32k64(
         ratio = ((W_h * QH).sum(dim=1) / (Q_scaled * QH).sum(dim=1).clamp_min(1e-12)).clamp(0.5, 2.0)
         s = s * ratio
 
-    rs_fp16_g = (s / rms1).to(torch.float16)
+    rs_fp16_g = (s / rms1).clamp_min(FLARE_RS_MIN).to(torch.float16)
     W_hat_h = (Q_unit * rms1) * rs_fp16_g.float()[:, None]
     W_hat = inv_fwht128_k32perm_torch(W_hat_h)
 
     v1_ord = v1_g.view(1, n_blk, n_n32, 8, 64).permute(0, 2, 1, 3, 4).contiguous()
     v2_ord = v2_g.view(1, n_blk, n_n32, 8, 64).permute(0, 2, 1, 3, 4).contiguous()
-    sb_hi = pack_vsteps_to_n32k64_u8_gpu(v1_ord, rate_id=r_hi, s_bits=sb1)[0]
-    sb_lo = pack_vsteps_to_n32k64_u8_gpu(v2_ord, rate_id=r_lo, s_bits=sb2)[0]
-    codes_u8 = np.ascontiguousarray(np.concatenate([sb_hi, sb_lo], axis=-1))
+    codes_u8 = pack_coupled_vernier_n32k64_gpu(v1_ord, v2_ord, rate_id=rid, s_bits_map=s_bits_map)[0]
     return {
         "codes_u8": codes_u8,
         "row_scale_fp16": rs_fp16_g.cpu(),
         "W_hat": W_hat,
         "W_hat_h": W_hat_h,
+        "delta": spec.delta,
+        "sfb_lo": spec.sfb_lo,
     }
 
 
@@ -1057,26 +1148,32 @@ def unpack_n32k64_to_w_hat(
     n_k32_valid: Optional[int] = None,
     device: Optional[torch.device] = None,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
-    """Gate-0 bit-exact unpack oracle returning `(W_hat_h, W_hat)` from serialized BVT v4 bytes."""
+    """Gate-0 bit-exact unpack oracle returning `(W_hat_h, W_hat)` across all 10 BVT v4/v4.2 rates."""
     luts_d = luts if luts is not None else load_bvt_v4_luts()
     rid = int(rate_id)
-    if rid in (8, 12):
-        assert sign_xor_mode == SIGN_XOR_D4, f"Vernier rate_id={rid} requires {SIGN_XOR_D4!r}"
-        r_hi = 3
-        r_lo = 1 if rid == 12 else 3
-        sb_hi = RATE_SB_BYTES[r_hi]
+    if rid in VERNIER_RATE_SPECS:
+        if sign_xor_mode != SIGN_XOR_D4:
+            raise ValueError(f"Vernier rate_id={rid} requires sign_xor_mode={SIGN_XOR_D4!r}, got {sign_xor_mode!r}")
+        spec = VERNIER_RATE_SPECS[rid]
+        if codes_u8.ndim != 3 or codes_u8.shape[2] != spec.sb_bytes:
+            raise ValueError(
+                f"Vernier rate_id={rid} ({spec.name}) expects [n_n32, n_k64, {spec.sb_bytes}], got {codes_u8.shape}"
+            )
+        sb_hi = RATE_SB_BYTES[spec.r_hi]
         q1 = _unpack_single_plane_n32k64_raw_f32(
-            codes_u8[:, :, :sb_hi], r_hi, int(s_bits_map[r_hi]), luts_d["p1_4k_d4_u16"], SIGN_XOR_D4, n_k32_valid
+            codes_u8[:, :, :sb_hi], spec.r_hi, int(s_bits_map[spec.r_hi]), luts_d["p1_4k_d4_u16"], SIGN_XOR_D4, n_k32_valid
         )
         q2 = _unpack_single_plane_n32k64_raw_f32(
-            codes_u8[:, :, sb_hi:], r_lo, int(s_bits_map[r_lo]), luts_d["p2_4k_d4_u16"], SIGN_XOR_D4, n_k32_valid
+            codes_u8[:, :, sb_hi:], spec.r_lo, int(s_bits_map[spec.r_lo]), luts_d["p2_4k_d4_u16"], SIGN_XOR_D4, n_k32_valid
         )
-        q_raw = q1 + 0.25 * q2
-    else:
+        q_raw = q1 + np.float32(spec.scale) * q2
+    elif rid in RATE_KSTEP:
         lut_arr = luts_d["p1_8k_d2_u16"] if sign_xor_mode == SIGN_XOR_D2 else luts_d["p1_4k_d4_u16"]
         q_raw = _unpack_single_plane_n32k64_raw_f32(
             codes_u8, rid, int(s_bits_map[rid]), lut_arr, sign_xor_mode, n_k32_valid
         )
+    else:
+        raise ValueError(f"Unsupported rate_id={rid}; expected one of {ALL_RATE_IDS}")
 
     dev = device or torch.device("cpu")
     rs = (

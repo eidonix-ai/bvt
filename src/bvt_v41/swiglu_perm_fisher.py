@@ -139,13 +139,21 @@ def build_within_tp_free_swiglu_perm(
     *,
     block_size: Optional[int] = None,
     snake: bool = True,
+    sub_block_size: Optional[int] = None,
+    tp_perm_divisor: Optional[int] = None,
 ) -> List[int]:
-    """Build an energy-balanced round-robin permutation (`0..I_local-1`) within one TP rank.
+    """Build an energy-balanced round-robin permutation (`0..I_local-1`) within one TP rank or disjoint sub-blocks.
 
     Sorts channels by descending `imp_mid_rank`, then deals consecutive rank strata across
-    all `n_blocks = I_local // block_size` FWHT blocks so every block receives an equal share
-    of hot/mid/cold channels AND every expert's channels follow a canonical rank layout
-    suitable for pooling `H_mid_pool` across experts in `EB-MoE`.
+    all `n_blocks = sub_len // block_size` FWHT blocks inside each disjoint sub-block so every
+    block receives an equal share of hot/mid/cold channels AND every expert's channels follow
+    a canonical rank layout suitable for pooling `H_mid_pool` across experts in `EB-MoE`.
+
+    Universal `tp_degree = 1` checkpoints (BVT v4.2):
+      Pass `sub_block_size=256` (`2 x H128`) or `tp_perm_divisor=8` so permutations stay strictly
+      inside disjoint `256`-wide sub-blocks. Slicing a universal `tp_degree=1` checkpoint (`I=2048`
+      on GLM-5.4, `I=4096` on NemoChonk) online to `TP=1, 2, 4, 8` then commutes bit-exactly
+      (`0.0e+00`) with per-rank permutation while preserving cross-H128 energy equalization.
 
     With `snake=True` (default, boustrophedon round-robin), alternating strata reverse block
     direction so block 0 does not accumulate the top rank of every stratum; `snake=False`
@@ -154,25 +162,60 @@ def build_within_tp_free_swiglu_perm(
     i_loc = len(imp_mid_rank)
     if i_loc == 0:
         raise ValueError("imp_mid_rank must be non-empty")
+
+    if tp_perm_divisor is not None:
+        if tp_perm_divisor <= 0:
+            raise ValueError(f"tp_perm_divisor must be positive, got {tp_perm_divisor}")
+        if i_loc % tp_perm_divisor != 0:
+            raise ValueError(
+                f"I_local={i_loc} must be divisible by tp_perm_divisor={tp_perm_divisor}"
+            )
+        div_sub = i_loc // tp_perm_divisor
+        if sub_block_size is not None and sub_block_size != div_sub:
+            raise ValueError(
+                f"Conflicting sub_block_size={sub_block_size} and tp_perm_divisor={tp_perm_divisor} "
+                f"for I_local={i_loc} (expected sub_block_size={div_sub})"
+            )
+        sub_block_size = div_sub
+
+    if sub_block_size is None:
+        sub_len = i_loc
+    else:
+        if sub_block_size <= 0:
+            raise ValueError(f"sub_block_size must be positive, got {sub_block_size}")
+        if i_loc % sub_block_size != 0:
+            raise ValueError(
+                f"I_local={i_loc} must be divisible by sub_block_size={sub_block_size}"
+            )
+        sub_len = int(sub_block_size)
+
     if block_size is None:
-        if i_loc % 128 == 0:
+        if sub_len % 128 == 0:
             block_size = 128
-        elif i_loc % 64 == 0:
+        elif sub_len % 64 == 0:
             block_size = 64
         else:
             raise ValueError(
-                f"I_local={i_loc} must be divisible by 128 or 64 when block_size is None"
+                f"sub_block_size={sub_len} must be divisible by 128 or 64 when block_size is None"
             )
-    if i_loc % block_size != 0:
-        raise ValueError(f"I_local={i_loc} must be divisible by block_size={block_size}")
+    if block_size <= 0 or sub_len % block_size != 0:
+        raise ValueError(
+            f"sub_block_size={sub_len} must be a positive multiple of block_size={block_size}"
+        )
 
-    n_blocks = i_loc // block_size
-    desc = sorted(range(i_loc), key=lambda idx: (-float(imp_mid_rank[idx]), idx))
+    n_sub = i_loc // sub_len
+    n_blocks = sub_len // block_size
     perm: List[int] = []
-    for b in range(n_blocks):
-        for j in range(block_size):
-            col = b if (not snake or (j % 2 == 0)) else (n_blocks - 1 - b)
-            perm.append(desc[j * n_blocks + col])
+    for sb_idx in range(n_sub):
+        base = sb_idx * sub_len
+        desc = sorted(
+            range(sub_len),
+            key=lambda off: (-float(imp_mid_rank[base + off]), off),
+        )
+        for b in range(n_blocks):
+            for j in range(block_size):
+                col = b if (not snake or (j % 2 == 0)) else (n_blocks - 1 - b)
+                perm.append(base + desc[j * n_blocks + col])
     return perm
 
 

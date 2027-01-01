@@ -55,9 +55,24 @@
 
 - **Exact coordinate transform:** Normalized `FWHT128` followed by **one** `K32_PERM` (matching production `PrepA`, never double-permuted) mapped into hardware ring order `[t4, ni, 8]` across rows `(r, r+8, r+16, r+24)`.
 - **Scale ledger:** Unity `UE8M0` weight microscale (`sfb = 127`, `0 B` microscales) + one continuous `FP16` `row_scale` per output row (`0.006713 bpw` on `K = 2304..5120`).
-- **Dual-plane `UE8M0` Vernier RVQ (`4.5–6.0+ bpw`):**
+- **Dual-plane `UE8M0` Vernier RVQ (`4.5–6.0 bpw`, 4 canonical dual-plane rates):**
   - Reconstruction: `Q = row_scale * (Q1 + 2^(-delta) * Q2)` with Blackwell hardware scale register `sfb = 127 | ((127 - delta) << 8)` (`0` extra scale bytes).
-  - Every `bvt_manifest.json` explicitly declares per-plane `rate_id`, `lut_sha256`, `lut_entries`, `sign_xor_mode`, `byte_offset`, and `delta`.
+  - Plane 1 uses `P1_4K_D4` (`89f771da...`) and Plane 2 uses `P2_4K_D4` (`2ec820ec...`), both decoded with `sign_xor_mode = "pair_msb_swap"` (`4 + 4 = 8 KiB` total SMEM). Each dual-plane superblock concatenates `[plane1_sb | plane2_sb]` with exact `128 B` alignment:
+
+| `rate_id` | Canonical Name | Rate (`bpw`) | Planes (`r_hi + r_lo`) | `delta` | `sfb_lo` (`2^-delta`) | `SB_BYTES` |
+|---:|---|---:|---|---:|---:|---:|
+| `12` | `R450_DUAL2` | `4.5` | `R250 (3) + R200 (1)` | `2` | `125` (`0.25`) | `1,152 B` |
+| `8` | `R500_DUAL2` | `5.0` | `R250 (3) + R250 (3)` | `2` | `125` (`0.25`) | `1,280 B` |
+| `9` | `R550_DUAL2` | `5.5` | `R300 (5) + R250 (3)` | `3` | `124` (`0.125`) | `1,408 B` |
+| `10` | `R600_DUAL2` | `6.0` | `R300 (5) + R300 (5)` | `3` | `124` (`0.125`) | `1,536 B` |
+
+- **Per-matrix `w1_sign_xor_mode` / `w2_sign_xor_mode` & optional `w2_lut` (`w2_codebook_lut_u16`):**
+  - Every `bvt_manifest.json` and per-layer shard metadata JSON explicitly declares per-plane `rate_id`, `lut_sha256`, `lut_entries`, `sign_xor_mode`, `byte_offset`, and `delta` (plus `vernier_rate_deltas` when mixed `delta=2` and `delta=3` rates coexist in one layer).
+  - To let `w1` (`w13`) stay on the full `8 KiB` single-plane `P1_8K_D2` (`"hash_msb_d2"`) codebook while `w2` uses dual-plane Vernier (`"pair_msb_swap"`, `[P1_4K_D4 | P2_4K_D4]`) within the same layer (or vice versa), layer metadata supports explicit **`w1_sign_xor_mode`** and **`w2_sign_xor_mode`**:
+    - When `w1_sign_xor_mode == w2_sign_xor_mode` (default), both matrices share `codebook_lut_u16`, `w2_lut` is `null` (omitted), and `w2_codebook_lut_u16` is not emitted.
+    - When `w1_sign_xor_mode != w2_sign_xor_mode`, `codebook_lut_u16` (and legacy `sign_xor_mode` / `lut`) describes `w1`, and the shard emits an additional **`w2_codebook_lut_u16`** tensor (`4,096 × u16`, zero E4M3 `0x7F` NaN bytes, canonical SHA-256) described by **`w2_lut`**:
+      `{"tensor_name": "w2_codebook_lut_u16", "lut_entries": 4096, "num_luts": 1, "sign_xor_mode": "<w2_sign_xor_mode>", "sha256": "<sha256>"}`.
+    - Gate-3 validation rejects any shard where `w1_sign_xor_mode != w2_sign_xor_mode` (or `w2_lut` is set) without a matching, SHA-verified `w2_codebook_lut_u16` tensor.
 - **Mandatory parity gate:** Any new encoder/packer or runtime kernel must pass inhomogeneous `row_scale` (`[0.02..2.50]` / `[0.01..0.25]`) parity (`rel_err < 1e-4`), `compute-sanitizer --tool memcheck` (`0` errors), and `0 B LOCAL` (`STL/LDL = 0/0`).
 
 ---
@@ -66,7 +81,7 @@
 
 Because every `hyb_n32k64` superblock is stored row-major `[n_n32, n_k64, SB_BYTES]` with exact `128 B` alignment and `FWHT128 + K32_PERM` acts independently on disjoint `128`-element intermediate blocks (`2` consecutive `K64` superblocks), any `hyb_n32k64` checkpoint encoded at `tp_degree` supports **fail-closed, bit-exact (`0.0e+00`) online TP-splitting** to any serving `world_size = S * tp_degree` (`S >= 1`) with **zero re-quantization and zero bytes re-uploaded**:
 
-- **Canonical publishing standard:** Encode all future `hyb_n32k64` MoE checkpoints with **`tp_degree = 1`** (single shard per layer) so ONE standalone Hugging Face upload natively serves `TP = 1, 2, 4, 8` (and any valid divisor `S`). Existing `tp_degree > 1` `hyb_n32k64` checkpoints also split upward immediately (`TP=2 -> TP=4/8`, `TP=4 -> TP=8`).
+- **Canonical publishing standard:** Encode all future `hyb_n32k64` MoE checkpoints with **`tp_degree = 1`** (single shard per layer) and **`256`-block-aligned `within_tp_perm`** (`sub_block_size = 256` = `2 × H128`) so ONE standalone Hugging Face upload natively serves `TP = 1, 2, 4, 8` (and any valid divisor `S`) with bit-exact (`0.0e+00`) online TP-slicing commutation. Existing `tp_degree > 1` `hyb_n32k64` checkpoints also split upward immediately (`TP=2 -> TP=4/8`, `TP=4 -> TP=8`).
 - **Exact rank mapping (`sub_idx = tp_rank % S`, `src_rank = tp_rank // S`, `I_sub = I_src // S`):**
   - **`w1_codes`:** Row-major `[planes * (I_src // 32), (H + 63) // 64, SB_BYTES]` (`planes = 2` vertically stacked `[gate, up]` for gated SwiGLU; `planes = 1` for ungated `clamped_relu2`). Slice `[sub_idx * (I_sub // 32) : (sub_idx + 1) * (I_sub // 32)]` on gate (and identically on the `up` half when `gated=True`).
   - **`w1_row_scales` (`[E, planes * I_src]` FP16):** Slice `[sub_idx * I_sub : (sub_idx + 1) * I_sub]` on gate (and `I_src + [sub_idx * I_sub : (sub_idx + 1) * I_sub]` on up when `gated=True`).
