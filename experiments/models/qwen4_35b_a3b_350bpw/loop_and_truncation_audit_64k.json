@@ -531,7 +531,7 @@
       "onset_char": 31078,
       "onset_frac": 0.1429,
       "exact_onset_token_qwen4": 9258,
-      "est_onset_token": 13,
+      "est_onset_token": 9363,
       "repeat_count": 76,
       "repeated_motif": "dicarboxylic acid containing a cis-alkene was dehydrated to the corresponding anhydride. This anhydr",
       "detection_kind": "sliding_100char",

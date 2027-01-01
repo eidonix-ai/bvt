@@ -1984,7 +1984,7 @@
         "gpqa_diamond_predictions.jsonl": "f7493d1b790ec668200d955187172db87ba80c91981a702e106894228e33996b",
         "math500_predictions.jsonl": "588235c481b59b8fba9c36adcc355c89740801cd4584c1d7e5f4603af05a798c",
         "grading_audit_758.json": "dade73a850ea0c5ec6762bbe6c8f0822c8019b3c71fce3f1846f229981d62de8",
-        "loop_and_truncation_audit.json": "e799b724769944f9c3ca1745e274e39db89090cee92e609b14b4ad18937ddbca",
+        "loop_and_truncation_audit.json": "0a6773abb44e52966276e50db5e67754fef97815f1003f620887c55dc2a81142",
         "gpu_release_gb10a.txt": "e6ed26a043bf9b4ee4352f0b5657848447e1916f8c0e8dae8717ddc433fe6e82",
         "gpu_release_gb10b.txt": "7381bde2848734b6f93a9548bc5ea31eab55cc5cdd367cda3fa95bcc320c534c"
       }

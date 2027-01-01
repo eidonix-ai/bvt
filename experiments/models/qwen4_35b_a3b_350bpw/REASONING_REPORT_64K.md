@@ -36,11 +36,11 @@ Completes the full 4-point `Qwen4-35B-A3B` Uniform-`64K` reasoning ladder (`2.50
 | — AIME 25 | `30` | `28/30` (`93.33%`) `[78.68, 98.15]` | `28/30` (`93.33%`) `[78.68, 98.15]` | `0` (`0.00`) | `100.00%` | `1 : 1` | `1.000000` |
 | **GPQA Diamond** | `198` | **`173/198` (`87.37%`)** `[82.03, 91.30]` | `173/198` (`87.37%`) `[82.03, 91.30]` | `0` (`0.00`) | `100.00%` | `6 : 6` | `1.000000` |
 | — GPQA Mutually Non-Trunc | `188` | `172/188` (`91.49%`) `[86.62, 94.69]` | `172/188` (`91.49%`) `[86.62, 94.69]` | `0` (`0.00`) | `100.00%` | `5 : 5` | `1.000000` |
-| **Pooled AIME+GPQA** | `258` | **`230/258` (`89.15%`)** `[84.76, 92.39]` | `229/258` (`88.76%`) `[84.32, 92.06]` | `+1` (`+0.39`) | `100.44%` | `8 : 7` | `1.000000` |
+| **Pooled AIME+GPQA** | `258` | **`230/258` (`89.15%`)** `[84.76, 92.38]` | `229/258` (`88.76%`) `[84.32, 92.06]` | `+1` (`+0.39`) | `100.44%` | `8 : 7` | `1.000000` |
 | **MATH-500 (`8ef59a64`)** | `500` | `430/500` (`86.00%`) `[82.68, 88.77]` | `430/500` (`86.00%`) `[82.68, 88.77]` | `0` (`0.00`) | `100.00%` | `12 : 12` | `1.000000` |
 | **MATH-500 (`uniform_v1`)** | `500` | **`485/500` (`97.00%`)** `[95.11, 98.17]` | `485/500` (`97.00%`) `[95.11, 98.17]` | `0` (`0.00`) | `100.00%` | `6 : 6` | `1.000000` |
-| **Pooled ALL 758 (`8ef59a64`)** | `758` | `660/758` (`87.07%`) `[84.49, 89.28]` | `659/758` (`86.94%`) `[84.35, 89.15]` | `+1` (`+0.13`) | `100.15%` | `20 : 19` | `1.000000` |
-| **Pooled ALL 758 (`uniform_v1`)** | `758` | **`715/758` (`94.33%`)** `[92.44, 95.76]` | `714/758` (`94.20%`) `[92.30, 95.65]` | `+1` (`+0.13`) | `100.14%` | `14 : 13` | `1.000000` |
+| **Pooled ALL 758 (`8ef59a64`)** | `758` | `660/758` (`87.07%`) `[84.49, 89.27]` | `659/758` (`86.94%`) `[84.35, 89.15]` | `+1` (`+0.13`) | `100.15%` | `20 : 19` | `1.000000` |
+| **Pooled ALL 758 (`uniform_v1`)** | `758` | **`715/758` (`94.33%`)** `[92.45, 95.76]` | `714/758` (`94.20%`) `[92.30, 95.65]` | `+1` (`+0.13`) | `100.14%` | `14 : 13` | `1.000000` |
 
 ### 2.2 `3.50bpw 64K` vs `3.00bpw 64K` & `2.50bpw 64K`
 
@@ -85,7 +85,7 @@ Completes the full 4-point `Qwen4-35B-A3B` Uniform-`64K` reasoning ladder (`2.50
 | `gpqa_diamond_081` | GPQA / Chem | `False` | `—` | `—` | `0` | Clean non-loop long exploration |
 | `gpqa_diamond_115` | GPQA / Chem | `False` | `—` | `—` | `0` | Clean non-loop long exploration |
 | `gpqa_diamond_127` | GPQA / Bio | `False` | `8,194`* | `17,965`* | `16×`* | Clean truncation; sliding 100-char hits quoted 100-bp DNA prompt sequence (`tail_probe=1×`, active codon indexing at tail) |
-| `gpqa_diamond_130` | GPQA / Chem | **`True`** | **`9,258`** | `31,078` | `74×` | **Genuine loop** (`~2,551`-char verbatim re-read cycle: `'Maybe the question is about a different reaction. Let\'s re-read carefully.'`) |
+| `gpqa_diamond_130` | GPQA / Chem | **`True`** | **`9,258`** | `31,078` | `76×` (`74×` cycle) | **Genuine loop** (`~2,551`-char verbatim re-read cycle: `'Maybe the question is about a different reaction. Let\'s re-read carefully.'`) |
 | `gpqa_diamond_145` | GPQA / Chem | `False` | `—` | `—` | `0` | Clean non-loop long exploration (max line rep `2×`) |
 | `gpqa_diamond_147` | GPQA / Chem | **`True`** | **`39,942`** (tail `41,768`) | `93,706` | `6×` | **Genuine loop** (`~10,121`-char periodic cycle: `'try to think about which compound is "A4" given the story...'`) |
 
