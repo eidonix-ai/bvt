@@ -59,3 +59,29 @@
   - Reconstruction: `Q = row_scale * (Q1 + 2^(-delta) * Q2)` with Blackwell hardware scale register `sfb = 127 | ((127 - delta) << 8)` (`0` extra scale bytes).
   - Every `bvt_manifest.json` explicitly declares per-plane `rate_id`, `lut_sha256`, `lut_entries`, `sign_xor_mode`, `byte_offset`, and `delta`.
 - **Mandatory parity gate:** Any new encoder/packer or runtime kernel must pass inhomogeneous `row_scale` (`[0.02..2.50]` / `[0.01..0.25]`) parity (`rel_err < 1e-4`), `compute-sanitizer --tool memcheck` (`0` errors), and `0 B LOCAL` (`STL/LDL = 0/0`).
+
+---
+
+## 5. Universal `tp_degree = 1` Checkpoints & Bit-Exact Online TP-Splitting
+
+Because every `hyb_n32k64` superblock is stored row-major `[n_n32, n_k64, SB_BYTES]` with exact `128 B` alignment and `FWHT128 + K32_PERM` acts independently on disjoint `128`-element intermediate blocks (`2` consecutive `K64` superblocks), any `hyb_n32k64` checkpoint encoded at `tp_degree` supports **fail-closed, bit-exact (`0.0e+00`) online TP-splitting** to any serving `world_size = S * tp_degree` (`S >= 1`) with **zero re-quantization and zero bytes re-uploaded**:
+
+- **Canonical publishing standard:** Encode all future `hyb_n32k64` MoE checkpoints with **`tp_degree = 1`** (single shard per layer) so ONE standalone Hugging Face upload natively serves `TP = 1, 2, 4, 8` (and any valid divisor `S`). Existing `tp_degree > 1` `hyb_n32k64` checkpoints also split upward immediately (`TP=2 -> TP=4/8`, `TP=4 -> TP=8`).
+- **Exact rank mapping (`sub_idx = tp_rank % S`, `src_rank = tp_rank // S`, `I_sub = I_src // S`):**
+  - **`w1_codes`:** Row-major `[planes * (I_src // 32), (H + 63) // 64, SB_BYTES]` (`planes = 2` vertically stacked `[gate, up]` for gated SwiGLU; `planes = 1` for ungated `clamped_relu2`). Slice `[sub_idx * (I_sub // 32) : (sub_idx + 1) * (I_sub // 32)]` on gate (and identically on the `up` half when `gated=True`).
+  - **`w1_row_scales` (`[E, planes * I_src]` FP16):** Slice `[sub_idx * I_sub : (sub_idx + 1) * I_sub]` on gate (and `I_src + [sub_idx * I_sub : (sub_idx + 1) * I_sub]` on up when `gated=True`).
+  - **`w2_codes`:** Row-major `[H // 32, I_src // 64, SB_BYTES]`. Slice axis-1 `[:, sub_idx * (I_sub // 64) : (sub_idx + 1) * (I_sub // 64), :]` (commutes identically with `within_tp_perm` and `H128_mid`).
+  - **`w1_expert_offsets` / `w2_expert_offsets`:** Recomputed tightly as cumulative `128 B`-aligned byte offsets.
+  - **`w2_row_scales` (`[E, H]` FP16, including folded `beta_e`), `w1/w2_expert_rates`, and `codebook_lut_u16`:** Preserved identical (un-divided) across all `S` sub-ranks by linearity/distributivity of scalar row-scale multiplication.
+- **Fail-closed rejection rules (zero silent fallback):**
+  1. `world_size < tp_degree` — **rejected** (distinct `w2_row_scales` across source shards cannot be merged without re-quantization).
+  2. `world_size % tp_degree != 0` — **rejected**.
+  3. `S > 1` with `tile_layout != "hyb_n32k64"` or `w2_output_h512_fused == True` or unexpected extra tensor keys — **rejected**.
+  4. `I_sub < 128`, `I_sub > 4096`, `I_sub % 128 != 0` when `apply_h128_mid == True` (or `I_sub % 64 != 0` when `apply_h128_mid == False`) — **rejected**.
+
+| Model | `I_global` | Source `tp_degree` | Valid Online Serving `TP` (`I_local`) | Rejected Fail-Closed |
+|---|---:|---:|---|---|
+| **GLM-5.4** (`silu`, gated) | `2048` | `4` (`I_src=512`) or `1` | `TP=4` (`512`), `TP=8` (`256`) (plus `1, 2` if `tp_degree=1`) | `TP < tp_degree`, `TP=6` |
+| **NemoChonk-Flash-422B** (`clamped_relu2`) | `7168` | `2` (`I_src=3584`) or `1` | `TP=2` (`3584`), `TP=4` (`1792`), `TP=8` (`896`) | `TP=1` (when `tp_degree=2`) |
+| **NemoChonk-Nano-95B** (`clamped_relu2`) | `4096` | `1` (`I_src=4096`) | `TP=1` (`4096`), `TP=2` (`2048`), `TP=4` (`1024`), `TP=8` (`512`) | `TP=3, 6` |
+| **DeepSeek-V4.1** (`silu`, gated) | `2304` | `1` (`I_src=2304`) | `TP=1` (`2304`), `TP=2` (`1152`), `TP=3` (`768`), `TP=6` (`384`) | `TP=4` (`576 % 128 != 0`), `TP=8` (`288 % 128 != 0`) |
