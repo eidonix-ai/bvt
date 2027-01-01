@@ -1,0 +1,113 @@
+{
+  "timestamp_utc": "2027-01-01T04:05:32Z",
+  "model_name": "Qwen4-35B-A3B-BVT-HYB-E4M3-3.50bpw",
+  "benchmark": "gpqa_diamond",
+  "benchmark_file": "gpqa_diamond_198.jsonl",
+  "benchmark_sha256": "418479b961369e254dc6aa0633339000d09358653d85c35536c1342f809de337",
+  "precision_disclosure": "W_q_bf16_emul + A16 (BF16-dequantized HYB-E4M3 3.50bpw Uniform R350 routed experts + BF16 activations, FP32 DeltaNet state, FP32 softmax/sampling, allow_tf32=False, allow_bf16_reduced_precision_reduction=False)",
+  "serving_engine": "Qwen4FastEngine (PyTorch 2.14.1+cu132, transformers 5.23.0, torch._grouped_mm BF16 MoE, SDPA GQA + O(1) QSA block cache, NVMe-mmap PLE)",
+  "chat_template": "Qwen4Tokenizer.apply_chat_template(add_generation_prompt=True, tokenize=True) [default thinking enabled, reasoning_effort=high]",
+  "decoding": {
+    "temperature": 0.7,
+    "top_p": 0.95,
+    "top_k": 20,
+    "max_new_tokens": 65536,
+    "reasoning_effort": "high",
+    "seed": 42,
+    "per_item_seed_rule": "42 + item_index"
+  },
+  "hardware": {
+    "gpu_sku": "DGX Spark GB10",
+    "gpu_count": 1,
+    "memory_architecture": "unified_lpddr5x",
+    "nvml_gpc_vf_offset": 0,
+    "nvml_mem_vf_offset": null,
+    "nvml_gpc_rc": 0,
+    "nvml_mem_rc": 3,
+    "driver": "580.178.04",
+    "cuda": "13.2",
+    "gpu_name_raw": "NVIDIA GB10"
+  },
+  "batch_size": 12,
+  "wall_s": 53579.64,
+  "emitted_tokens_run": 1431090,
+  "agg_tok_per_s": 26.71,
+  "total_tokens_all": 1431090,
+  "n_total": 198,
+  "correct": 173,
+  "acc_pct": 87.374,
+  "wilson_ci95_pct": [
+    82.03,
+    91.3
+  ],
+  "parse_fail_count": 9,
+  "parse_fail_rate_pct": 4.545,
+  "truncated_count": 9,
+  "truncation_rate_pct": 4.545,
+  "loop_detected_count": 3,
+  "hit_end_think_count": 189,
+  "parse_sources": {
+    "final_boxed": 188,
+    "final_regex": 1,
+    "parse_fail": 9
+  },
+  "total_gen_tokens": {
+    "mean": 7227.73,
+    "median": 1065.0,
+    "p95": 51188.0,
+    "max": 65536,
+    "sum": 1431090
+  },
+  "reasoning_tokens": {
+    "mean": 6800.59,
+    "median": 646.0,
+    "p95": 50432.0,
+    "max": 65536,
+    "sum": 1346516
+  },
+  "final_tokens": {
+    "mean": 425.23,
+    "median": 434.0,
+    "p95": 625.0,
+    "max": 754,
+    "sum": 84196
+  },
+  "by_subset": {
+    "Biology": {
+      "correct": 15,
+      "total": 19,
+      "acc_pct": 78.95,
+      "ci95_pct": [
+        56.67,
+        91.49
+      ],
+      "truncated": 2,
+      "loop_detected": 1,
+      "parse_fail": 2
+    },
+    "Chemistry": {
+      "correct": 74,
+      "total": 93,
+      "acc_pct": 79.57,
+      "ci95_pct": [
+        70.28,
+        86.51
+      ],
+      "truncated": 7,
+      "loop_detected": 2,
+      "parse_fail": 7
+    },
+    "Physics": {
+      "correct": 84,
+      "total": 86,
+      "acc_pct": 97.67,
+      "ci95_pct": [
+        91.91,
+        99.36
+      ],
+      "truncated": 0,
+      "loop_detected": 0,
+      "parse_fail": 0
+    }
+  }
+}

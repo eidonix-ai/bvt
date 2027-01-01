@@ -1,0 +1,618 @@
+{
+  "schema": "qwen4.loop_and_truncation_audit_758_64k.v1",
+  "timestamp_utc": "2027-01-01T04:16:14Z",
+  "model_name": "Qwen4-35B-A3B-BVT-HYB-E4M3-3.50bpw",
+  "tokenizer_source": "Exact Qwen4Tokenizer (Qwen4-35B-A3B-BVT-HYB-E4M3-3.50bpw-bf16eval/tokenization_qwen4.py)",
+  "summary_758": {
+    "n_total": 758,
+    "total_truncated": 10,
+    "truncation_rate_pct": 1.32,
+    "truncated_by_bench": {
+      "aime2425": 1,
+      "gpqa_diamond": 9,
+      "math500": 0
+    },
+    "harness_loops_count": 3,
+    "genuine_degenerative_loops_count": 3,
+    "genuine_degenerative_loop_ids": [
+      "gpqa_diamond_079",
+      "gpqa_diamond_130",
+      "gpqa_diamond_147"
+    ],
+    "clean_non_loop_truncations_count": 7,
+    "clean_non_loop_truncation_ids": [
+      "aime25_14",
+      "gpqa_diamond_008",
+      "gpqa_diamond_032",
+      "gpqa_diamond_081",
+      "gpqa_diamond_115",
+      "gpqa_diamond_127",
+      "gpqa_diamond_145"
+    ],
+    "non_truncated_total": 748,
+    "non_truncated_parse_fails": 0,
+    "non_truncated_parse_fail_rate_pct": 0.0
+  },
+  "non_truncated_gt16k_rescues": {
+    "aime2425": {
+      "n_non_trunc_gt16k": 6,
+      "n_correct_gt16k": 5,
+      "items": [
+        {
+          "id": "aime24_03",
+          "tokens": 54743,
+          "correct": false
+        },
+        {
+          "id": "aime24_21",
+          "tokens": 59354,
+          "correct": true
+        },
+        {
+          "id": "aime25_13",
+          "tokens": 27863,
+          "correct": true
+        },
+        {
+          "id": "aime25_24",
+          "tokens": 28670,
+          "correct": true
+        },
+        {
+          "id": "aime25_28",
+          "tokens": 23274,
+          "correct": true
+        },
+        {
+          "id": "aime25_29",
+          "tokens": 21952,
+          "correct": true
+        }
+      ]
+    },
+    "gpqa_diamond": {
+      "n_non_trunc_gt16k": 12,
+      "n_correct_gt16k": 8,
+      "items": [
+        {
+          "id": "gpqa_diamond_010",
+          "tokens": 20987,
+          "correct": true
+        },
+        {
+          "id": "gpqa_diamond_012",
+          "tokens": 18472,
+          "correct": true
+        },
+        {
+          "id": "gpqa_diamond_048",
+          "tokens": 25931,
+          "correct": true
+        },
+        {
+          "id": "gpqa_diamond_069",
+          "tokens": 55960,
+          "correct": true
+        },
+        {
+          "id": "gpqa_diamond_071",
+          "tokens": 25320,
+          "correct": false
+        },
+        {
+          "id": "gpqa_diamond_074",
+          "tokens": 26233,
+          "correct": true
+        },
+        {
+          "id": "gpqa_diamond_076",
+          "tokens": 46177,
+          "correct": false
+        },
+        {
+          "id": "gpqa_diamond_088",
+          "tokens": 37181,
+          "correct": false
+        },
+        {
+          "id": "gpqa_diamond_093",
+          "tokens": 51188,
+          "correct": true
+        },
+        {
+          "id": "gpqa_diamond_118",
+          "tokens": 50126,
+          "correct": false
+        },
+        {
+          "id": "gpqa_diamond_121",
+          "tokens": 26591,
+          "correct": true
+        },
+        {
+          "id": "gpqa_diamond_185",
+          "tokens": 43936,
+          "correct": true
+        }
+      ]
+    },
+    "math500": {
+      "n_non_trunc_gt16k": 4,
+      "n_correct_gt16k": 3,
+      "items": [
+        {
+          "id": "math500_154",
+          "tokens": 19023,
+          "correct": true
+        },
+        {
+          "id": "math500_264",
+          "tokens": 18971,
+          "correct": false
+        },
+        {
+          "id": "math500_286",
+          "tokens": 21085,
+          "correct": true
+        },
+        {
+          "id": "math500_400",
+          "tokens": 22015,
+          "correct": true
+        }
+      ]
+    }
+  },
+  "cross_arm_64k_truncation_and_loops": {
+    "bf16": {
+      "total_truncated_758": 12,
+      "truncated_by_bench": {
+        "aime2425": 3,
+        "gpqa_diamond": 9,
+        "math500": 0
+      },
+      "harness_loops_758": 2,
+      "non_truncated_parse_fails": 0,
+      "non_truncated_total": 746,
+      "truncated_gpqa_ids": [
+        "gpqa_diamond_008",
+        "gpqa_diamond_032",
+        "gpqa_diamond_079",
+        "gpqa_diamond_081",
+        "gpqa_diamond_127",
+        "gpqa_diamond_130",
+        "gpqa_diamond_145",
+        "gpqa_diamond_147",
+        "gpqa_diamond_185"
+      ],
+      "truncated_aime_ids": [
+        "aime24_03",
+        "aime24_21",
+        "aime25_14"
+      ]
+    },
+    "hyb_350bpw": {
+      "total_truncated_758": 10,
+      "truncated_by_bench": {
+        "aime2425": 1,
+        "gpqa_diamond": 9,
+        "math500": 0
+      },
+      "harness_loops_758": 3,
+      "non_truncated_parse_fails": 0,
+      "non_truncated_total": 748,
+      "truncated_gpqa_ids": [
+        "gpqa_diamond_008",
+        "gpqa_diamond_032",
+        "gpqa_diamond_079",
+        "gpqa_diamond_081",
+        "gpqa_diamond_115",
+        "gpqa_diamond_127",
+        "gpqa_diamond_130",
+        "gpqa_diamond_145",
+        "gpqa_diamond_147"
+      ],
+      "truncated_aime_ids": [
+        "aime25_14"
+      ]
+    },
+    "hyb_300bpw": {
+      "total_truncated_758": 13,
+      "truncated_by_bench": {
+        "aime2425": 4,
+        "gpqa_diamond": 9,
+        "math500": 0
+      },
+      "harness_loops_758": 3,
+      "non_truncated_parse_fails": 0,
+      "non_truncated_total": 745,
+      "truncated_gpqa_ids": [
+        "gpqa_diamond_008",
+        "gpqa_diamond_032",
+        "gpqa_diamond_069",
+        "gpqa_diamond_079",
+        "gpqa_diamond_081",
+        "gpqa_diamond_127",
+        "gpqa_diamond_130",
+        "gpqa_diamond_145",
+        "gpqa_diamond_147"
+      ],
+      "truncated_aime_ids": [
+        "aime24_03",
+        "aime24_21",
+        "aime25_14",
+        "aime25_29"
+      ]
+    },
+    "hyb_250bpw": {
+      "total_truncated_758": 15,
+      "truncated_by_bench": {
+        "aime2425": 2,
+        "gpqa_diamond": 13,
+        "math500": 0
+      },
+      "harness_loops_758": 4,
+      "non_truncated_parse_fails": 0,
+      "non_truncated_total": 743,
+      "truncated_gpqa_ids": [
+        "gpqa_diamond_008",
+        "gpqa_diamond_010",
+        "gpqa_diamond_015",
+        "gpqa_diamond_032",
+        "gpqa_diamond_069",
+        "gpqa_diamond_079",
+        "gpqa_diamond_081",
+        "gpqa_diamond_115",
+        "gpqa_diamond_127",
+        "gpqa_diamond_130",
+        "gpqa_diamond_145",
+        "gpqa_diamond_147",
+        "gpqa_diamond_185"
+      ],
+      "truncated_aime_ids": [
+        "aime24_21",
+        "aime25_14"
+      ]
+    }
+  },
+  "truncated_and_looped_item_diagnostics": [
+    {
+      "id": "aime25_14",
+      "item_index": 44,
+      "benchmark": "aime2425",
+      "domain_or_subset": "aime25",
+      "gold": 735,
+      "extracted": null,
+      "correct": false,
+      "truncated": true,
+      "parse_fail": true,
+      "harness_loop_flag": false,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "text_len_chars": 127543,
+      "total_gen_tokens": 65536,
+      "harness_loop_detected": false,
+      "sliding_loop_detected": false,
+      "repeated_line_detected": false,
+      "repeated_chunk_detected": false,
+      "onset_char": null,
+      "onset_frac": null,
+      "exact_onset_token_qwen4": null,
+      "est_onset_token": null,
+      "repeat_count": 0,
+      "repeated_motif": null,
+      "detection_kind": null,
+      "classification": "clean_long_reasoning_truncation",
+      "top_repeated_line_count": 2,
+      "top_repeated_line_preview": "- 1 unit + 2 nonunits: 0.",
+      "top_repeated_60char_count": 1,
+      "tail_preview_300": "m 15... Actually I now strongly suspect this is 2016 AIME I or II. Let me think about the answer 372: is there a known AIME answer of 372? Hmm.\n\nActually, let me reconsider: maybe I recall the problem \"Find the number of ordered triples (a,b,c) with a,b,c \u2264 3^6...\" Hmm.\n\nLet me try to verify N = 885"
+    },
+    {
+      "id": "gpqa_diamond_008",
+      "item_index": 8,
+      "benchmark": "gpqa_diamond",
+      "domain_or_subset": "Chemistry",
+      "gold": "A",
+      "extracted": null,
+      "correct": false,
+      "truncated": true,
+      "parse_fail": true,
+      "harness_loop_flag": false,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "text_len_chars": 168815,
+      "total_gen_tokens": 65536,
+      "harness_loop_detected": false,
+      "sliding_loop_detected": false,
+      "repeated_line_detected": false,
+      "repeated_chunk_detected": false,
+      "onset_char": null,
+      "onset_frac": null,
+      "exact_onset_token_qwen4": null,
+      "est_onset_token": null,
+      "repeat_count": 0,
+      "repeated_motif": null,
+      "detection_kind": null,
+      "classification": "clean_long_reasoning_truncation",
+      "top_repeated_line_count": 2,
+      "top_repeated_line_preview": "H2 vertices: (0.866,0.5), (0.866,-0.5), (1.732,1), (2.598,0.5), (2.598,-0.5), (1.732,-1).",
+      "top_repeated_60char_count": 1,
+      "tail_preview_300": "nsistent.\n\nSo the fusion locants 1,2; 5,6; 9,10 correspond to edges (A1,A2), (B1,B2), (C1,C2) \u2014 i.e., the edges between a bay-adjacent carbon and its neighbor. These are C3-related but NOT D3h-related (as I showed, the C2' axes pass through the middle of rings, mapping A1\u2194A4 and A2\u2194A3, so edge (A1,A"
+    },
+    {
+      "id": "gpqa_diamond_032",
+      "item_index": 32,
+      "benchmark": "gpqa_diamond",
+      "domain_or_subset": "Chemistry",
+      "gold": "A",
+      "extracted": null,
+      "correct": false,
+      "truncated": true,
+      "parse_fail": true,
+      "harness_loop_flag": false,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "text_len_chars": 157444,
+      "total_gen_tokens": 65536,
+      "harness_loop_detected": false,
+      "sliding_loop_detected": false,
+      "repeated_line_detected": false,
+      "repeated_chunk_detected": false,
+      "onset_char": null,
+      "onset_frac": null,
+      "exact_onset_token_qwen4": null,
+      "est_onset_token": null,
+      "repeat_count": 0,
+      "repeated_motif": null,
+      "detection_kind": null,
+      "classification": "clean_long_reasoning_truncation",
+      "top_repeated_line_count": 3,
+      "top_repeated_line_preview": "Rule 1a: higher atomic number precedes lower.",
+      "top_repeated_60char_count": 1,
+      "tail_preview_300": ". By the mirror symmetry (mirror plane swaps 3a\u21947a and 4\u21947), C7a = R. And C4 = R, C7 = S (unchanged from exo).\n\nHmm, but wait: if C4 = R and C7 = S in both isomers, and the molecule has a mirror plane, that's consistent.\n\nHmm, but hold on: for the endo isomer, the descriptor set would be (3aS, 4R, 7"
+    },
+    {
+      "id": "gpqa_diamond_079",
+      "item_index": 79,
+      "benchmark": "gpqa_diamond",
+      "domain_or_subset": "Biology",
+      "gold": "B",
+      "extracted": null,
+      "correct": false,
+      "truncated": true,
+      "parse_fail": true,
+      "harness_loop_flag": true,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "text_len_chars": 157404,
+      "total_gen_tokens": 65536,
+      "harness_loop_detected": true,
+      "sliding_loop_detected": true,
+      "repeated_line_detected": true,
+      "repeated_chunk_detected": false,
+      "onset_char": 93228,
+      "onset_frac": 0.5923,
+      "exact_onset_token_qwen4": 37629,
+      "est_onset_token": 38817,
+      "repeat_count": 128,
+      "repeated_motif": "m.\\n\\nLet me try: maybe the algorithm is: f(s) = sum over characters of (ASCII value) where A=1, C=2",
+      "detection_kind": "sliding_100char",
+      "classification": "genuine_degenerative_loop",
+      "top_repeated_line_count": 10,
+      "top_repeated_line_preview": "OK, let me try to think about the problem from the perspective of the answer choices and the \"permut",
+      "top_repeated_60char_count": 5,
+      "tail_probe_onset_char": 95865,
+      "tail_probe_exact_onset_token_qwen4": 38744,
+      "tail_probe_repeats": 10,
+      "cycle_chars_approx": 6811,
+      "tail_preview_300": ": slope = (176-115)/(17-7) = 61/10 = 6.1. Intercept = 115 - 6.1*7 = 115 - 42.7 = 72.3. Hmm.\n\nFor the target: position sum 19 \u2192 6.1*19 + 72.3 = 115.9 + 72.3 = 188.2. Hmm, close to 185! Hmm!\n\nHmm, interesting. But 6.1 and 72.3 aren't nice.\n\nHmm, but wait: maybe the intended formula uses the ASCII sum:"
+    },
+    {
+      "id": "gpqa_diamond_081",
+      "item_index": 81,
+      "benchmark": "gpqa_diamond",
+      "domain_or_subset": "Chemistry",
+      "gold": "A",
+      "extracted": null,
+      "correct": false,
+      "truncated": true,
+      "parse_fail": true,
+      "harness_loop_flag": false,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "text_len_chars": 187651,
+      "total_gen_tokens": 65536,
+      "harness_loop_detected": false,
+      "sliding_loop_detected": false,
+      "repeated_line_detected": false,
+      "repeated_chunk_detected": false,
+      "onset_char": null,
+      "onset_frac": null,
+      "exact_onset_token_qwen4": null,
+      "est_onset_token": null,
+      "repeat_count": 0,
+      "repeated_motif": null,
+      "detection_kind": null,
+      "classification": "clean_long_reasoning_truncation",
+      "top_repeated_line_count": 2,
+      "top_repeated_line_preview": "O=C(OC)[C@H]1[C@@H](C=C2)[C@@H]3[C@@H]([C@@H]4[C@H]3[C@@H]5C=C[C@H]4C5)[C@@H]2[C@H]1C(OC)=O",
+      "top_repeated_60char_count": 1,
+      "tail_preview_300": " is far from the diene's reacting termini? Hmm, the cyclobutene is attached to C1 and C6, which are attached to C2 and C5 (the diene termini). So the cyclobutene is near the reaction site.\n\nHmm, in the bicyclo[4.2.0]octatriene, the 4-ring is folded down; the diene is in the plane. The MA approaching"
+    },
+    {
+      "id": "gpqa_diamond_115",
+      "item_index": 115,
+      "benchmark": "gpqa_diamond",
+      "domain_or_subset": "Chemistry",
+      "gold": "C",
+      "extracted": null,
+      "correct": false,
+      "truncated": true,
+      "parse_fail": true,
+      "harness_loop_flag": false,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "text_len_chars": 155488,
+      "total_gen_tokens": 65536,
+      "harness_loop_detected": false,
+      "sliding_loop_detected": false,
+      "repeated_line_detected": false,
+      "repeated_chunk_detected": false,
+      "onset_char": null,
+      "onset_frac": null,
+      "exact_onset_token_qwen4": null,
+      "est_onset_token": null,
+      "repeat_count": 0,
+      "repeated_motif": null,
+      "detection_kind": null,
+      "classification": "clean_long_reasoning_truncation",
+      "top_repeated_line_count": 7,
+      "top_repeated_line_preview": "det = a1(b2 c3 - b3 c2) - b1(a2 c3 - a3 c2) + c1(a2 b3 - b2 a3)",
+      "top_repeated_60char_count": 2,
+      "tail_preview_300": "butene.\n\nHmm, hold on. Let me reconsider whether the problem intends something else. Let me re-read the problem.\n\n\"Compound A shows two signals in the proton NMR, a triplet at 0.9 ppm for 6H and a quartet at 1.3 ppm for 4H.\"\n\nHmm, 6H triplet + 4H quartet. For n-butane, the CH2 would be a multiplet ("
+    },
+    {
+      "id": "gpqa_diamond_127",
+      "item_index": 127,
+      "benchmark": "gpqa_diamond",
+      "domain_or_subset": "Biology",
+      "gold": "C",
+      "extracted": null,
+      "correct": false,
+      "truncated": true,
+      "parse_fail": true,
+      "harness_loop_flag": false,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "text_len_chars": 130686,
+      "total_gen_tokens": 65536,
+      "harness_loop_detected": false,
+      "sliding_loop_detected": true,
+      "repeated_line_detected": false,
+      "repeated_chunk_detected": false,
+      "onset_char": 17965,
+      "onset_frac": 0.1375,
+      "exact_onset_token_qwen4": 8194,
+      "est_onset_token": 9011,
+      "repeat_count": 16,
+      "repeated_motif": "ACTACTTCCTGAAAACAACGTTCTGTCCCCGTTGCCGTCCCAAGCAATGGATGATTTGATGCTGTCCCCGGACGATATTGAACAATGGTTCACTGAAGAC",
+      "detection_kind": "sliding_100char",
+      "classification": "clean_truncation_prompt_dna_quote_artifact",
+      "top_repeated_line_count": 4,
+      "top_repeated_line_preview": "L2: \"AACTACTTCCTGAAAACAACGTTCTGTCCCCGTTGCCGTCCCAAGCAATGGATGATTTGATGCTGTCCCC\"",
+      "top_repeated_60char_count": 2,
+      "tail_probe_onset_char": null,
+      "tail_probe_exact_onset_token_qwen4": null,
+      "tail_probe_repeats": 1,
+      "cycle_chars_approx": null,
+      "diagnostic_note": "Harness loop=False; tail_probe appears 1x (active non-repeating codon indexing at tail). Sliding 100-char detector triggers 16x solely on repeated quotation of the 100-bp DNA reference sequence from the Biology prompt.",
+      "tail_preview_300": "],[45],[46] = G,A,A = GAA (E) \u2713\nCodon 187-189 = L3[47],[48],[49] = G,C,T = GCT (A) \u2713\nCodon 190-192 = L3[50],[51],[52] = C,C,C = CCC (P) \u2713\nCodon 193-195 = L3[53],[54],[55] = A,G,A = AGA (R) \u2713 [B] / CGC (R) [C]\nCodon 196-198 = L3[56],[57],[58] = A,T,G = ATG (M) \u2713\nCodon 199-201 = L3[59],[60],[61] = C,C"
+    },
+    {
+      "id": "gpqa_diamond_130",
+      "item_index": 130,
+      "benchmark": "gpqa_diamond",
+      "domain_or_subset": "Chemistry",
+      "gold": "A",
+      "extracted": null,
+      "correct": false,
+      "truncated": true,
+      "parse_fail": true,
+      "harness_loop_flag": true,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "text_len_chars": 217541,
+      "total_gen_tokens": 65536,
+      "harness_loop_detected": true,
+      "sliding_loop_detected": true,
+      "repeated_line_detected": true,
+      "repeated_chunk_detected": false,
+      "onset_char": 31078,
+      "onset_frac": 0.1429,
+      "exact_onset_token_qwen4": 9258,
+      "est_onset_token": 13,
+      "repeat_count": 76,
+      "repeated_motif": "dicarboxylic acid containing a cis-alkene was dehydrated to the corresponding anhydride. This anhydr",
+      "detection_kind": "sliding_100char",
+      "classification": "genuine_degenerative_loop",
+      "top_repeated_line_count": 74,
+      "top_repeated_line_preview": "So the anhydride is maleic anhydride.",
+      "top_repeated_60char_count": 3,
+      "tail_probe_onset_char": 31078,
+      "tail_probe_exact_onset_token_qwen4": 9258,
+      "tail_probe_repeats": 74,
+      "cycle_chars_approx": 2551,
+      "diagnostic_note": "Periodic verbatim ~2,551-char re-read/re-derivation cycle repeating 74x from char=31,078 / exact tok=9,258 (initial problem quote appears once at char=37 / tok=10 before periodic cycling begins).",
+      "tail_preview_300": "here does the doublet come from?\n\nMaybe the question is about a different reaction. Let's re-read carefully.\n\n\"A dicarboxylic acid containing a cis-alkene was dehydrated to the corresponding anhydride. This anhydride, which has a single peak (7 ppm) in its 1H NMR spectrum and two peaks (137 ppm, 165"
+    },
+    {
+      "id": "gpqa_diamond_145",
+      "item_index": 145,
+      "benchmark": "gpqa_diamond",
+      "domain_or_subset": "Chemistry",
+      "gold": "B",
+      "extracted": null,
+      "correct": false,
+      "truncated": true,
+      "parse_fail": true,
+      "harness_loop_flag": false,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "text_len_chars": 168958,
+      "total_gen_tokens": 65536,
+      "harness_loop_detected": false,
+      "sliding_loop_detected": false,
+      "repeated_line_detected": false,
+      "repeated_chunk_detected": false,
+      "onset_char": null,
+      "onset_frac": null,
+      "exact_onset_token_qwen4": null,
+      "est_onset_token": null,
+      "repeat_count": 0,
+      "repeated_motif": null,
+      "detection_kind": null,
+      "classification": "clean_long_reasoning_truncation",
+      "top_repeated_line_count": 2,
+      "top_repeated_line_preview": "C2 (0.70, 1.05, -0.65), C3 (-0.70, 1.05, -0.65) [alkene]",
+      "top_repeated_60char_count": 1,
+      "tail_preview_300": "65, y=0. So the C2=C3 bond is perpendicular to the mirror plane and centered in it \u2713. OK.\n\nSimilarly, y6 = 0, and (1.15)\u00b2 + (z6-0.3)\u00b2 = 1.779 \u2192 (z6-0.3)\u00b2 = 0.4565 \u2192 z6 = 0.3 - 0.676 = -0.376.\nSo C6 = (0.77, 0, -0.376), C5 = (-0.77, 0, -0.376).\n\nHmm, but now C2, C3, C5, C6 are all at y=0, and C1, C4,"
+    },
+    {
+      "id": "gpqa_diamond_147",
+      "item_index": 147,
+      "benchmark": "gpqa_diamond",
+      "domain_or_subset": "Chemistry",
+      "gold": "B",
+      "extracted": null,
+      "correct": false,
+      "truncated": true,
+      "parse_fail": true,
+      "harness_loop_flag": true,
+      "reasoning_tokens": 65536,
+      "final_tokens": 0,
+      "text_len_chars": 152417,
+      "total_gen_tokens": 65536,
+      "harness_loop_detected": true,
+      "sliding_loop_detected": true,
+      "repeated_line_detected": false,
+      "repeated_chunk_detected": false,
+      "onset_char": 93706,
+      "onset_frac": 0.6148,
+      "exact_onset_token_qwen4": 39942,
+      "est_onset_token": 40292,
+      "repeat_count": 6,
+      "repeated_motif": "ry to think about which compound is \"A4\" given the story: A4 is in a hot colorless concentrated solu",
+      "detection_kind": "sliding_100char",
+      "classification": "genuine_degenerative_loop",
+      "top_repeated_line_count": 6,
+      "top_repeated_line_preview": "Hmm, let me try to think about which compound is \"A4\" given the story: A4 is in a hot colorless conc",
+      "top_repeated_60char_count": 2,
+      "tail_probe_onset_char": 97782,
+      "tail_probe_exact_onset_token_qwen4": 41768,
+      "tail_probe_repeats": 6,
+      "cycle_chars_approx": 10121,
+      "tail_preview_300": "ated solution? Hmm, PtF2 is insoluble.\n\nHmm.\n\nHmm, but wait: if Y = Pt, then all fluorides have MW \u2265 233. Only PtF2 (233.08) falls in the given ranges. So the answer would be A.\n\nHmm! That's a strong argument IF Y = Pt.\n\nHmm, but is Y = Pt? Hmm.\n\nHmm, let's double check: PtF2 = 195.08 + 38.00 = 233."
+    }
+  ]
+}
