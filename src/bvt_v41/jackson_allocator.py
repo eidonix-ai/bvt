@@ -359,13 +359,15 @@ def solve_direct_rd_v41_allocation(
       - dev384:     ALL 0.1958 -> 0.1687 (-13.8%), COMPL 0.1331 -> 0.1006 (-24.4%, Top-1 90.39%)
 
     Stage 1 (Layer-Level Allocation):
-      - **Causal Logit-KL Sensitivity (BVT v4.2, ``causal_layer_sens`` provided):** Uses exact
-        block-perturbation causal logit-KL sensitivity ``causal_sens[l]`` (mean-normalized to 1.0)
+      - **Causal Logit-KL / 1-Pass Backward-Fisher Sensitivity (BVT v4.2, ``causal_layer_sens``
+        provided):** Accepts mean-normalized per-layer sensitivity from either
+        :func:`bvt.compute_backward_fisher_sensitivity` (recommended 1-pass Weight-Space
+        Rademacher-sqrt(p) Backward-Fisher) or :func:`bvt.compute_block_causal_kl_sensitivity`
         directly in smooth KKT log-linear water-filling ``B_l = clip(mu + 0.5 * log2(causal_sens[l]
-        + c_casc(l)), floor_l, max_bpw)`` with ``cascade_amp=0.0`` by default (since causal logit-KL
-        already captures exact downstream amplification across looped and non-looped layers,
-        preventing Prelude-vs-Coda inversion). ``layer_kl_curves`` may be ``None`` when
-        ``causal_layer_sens`` is supplied.
+        + c_casc(l)), floor_l, max_bpw)`` with ``cascade_amp=0.0`` by default (since causal
+        Backward-Fisher already captures exact downstream amplification, SwiGLU conditioning, and
+        multi-cycle loop accumulation with zero hardcoded U/J heuristics). ``layer_kl_curves`` may
+        be ``None`` when ``causal_layer_sens`` is supplied.
       - Default (``causal_layer_sens=None, smooth_waterfill=False, cascade_amp=0.0``): For each
         layer ``l``, compute the lower convex hull of ``(rate_bpw[r], layer_kl_curves[l][r])``
         measured by perturbing ONLY the routed experts (``W1``, ``W2``) at the exact codec NMSE

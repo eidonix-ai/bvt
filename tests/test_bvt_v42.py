@@ -31,6 +31,9 @@ from bvt import (
     ALL_RATE_CODE_BPW,
     ALL_RATE_IDS,
     ALL_RATE_SB_BYTES,
+    BackwardFisherHookManager,
+    BackwardFisherResult,
+    DEFAULT_R300_CODE_MSE,
     DEFAULT_R300_NOISE_REL,
     RATE_IDS,
     RATE_KSTEP,
@@ -43,11 +46,16 @@ from bvt import (
     SIGN_XOR_D4,
     VERNIER_RATE_IDS,
     VERNIER_RATE_SPECS,
+    accumulate_linear_weight_fisher,
+    accumulate_output_delta_fisher,
     add_calibrated_relative_noise,
     apply_within_tp_swiglu_perm,
     build_within_tp_free_swiglu_perm,
+    compute_backward_fisher_sensitivity,
     compute_block_causal_kl_sensitivity,
+    compute_ldlq_coding_gain,
     compute_logit_kl,
+    fisher_pseudo_loss,
     interpolate_block_to_layer_sensitivity,
     load_bvt_v4_luts,
     pack_coupled_vernier_n32k64,
@@ -55,6 +63,7 @@ from bvt import (
     pack_vsteps_to_n32k64_u8,
     pack_vsteps_to_n32k64_u8_gpu,
     partition_layer_blocks,
+    sample_rademacher_fisher_grad,
     solve_direct_rd_v41_allocation,
     solve_jackson_kkt_waterfill,
     summarize_stage_sensitivity,
@@ -680,3 +689,251 @@ def test_bvt_protocol_10_rate_menu_and_per_matrix_manifest_contract(tmp_path: Pa
     with safe_open(str(art_same.shard_paths[0]), framework="numpy") as f:
         assert "w2_codebook_lut_u16" not in set(f.keys())
     proto.validate_shard_abi(art_same.shard_paths[0], art_same.meta_paths[0], opts)
+
+
+# ---------------------------------------------------------------------------
+# 6. 1-Pass Weight-Space Backward-Fisher Sensitivity (Rademacher-sqrt(p))
+# ---------------------------------------------------------------------------
+
+def test_rademacher_fisher_exact_covariance_variance_reduction_and_mask() -> None:
+    """Verify E[v v^T] == diag(p) - p p^T, shift invariance, mask zeroing, and variance reduction."""
+    # Confident distribution where 1-draw categorical spikes violently while Rademacher-sqrt(p) is tight
+    z = torch.tensor([4.6, 0.0, -1.2, -2.4, -3.0], dtype=torch.float32)
+    p = torch.softmax(z, dim=-1)
+    f_exact = torch.diag(p) - torch.outer(p, p)
+
+    n_mc = 25000
+    gen = torch.Generator().manual_seed(1234)
+    z_rep = z.unsqueeze(0).expand(n_mc, -1)
+    v_rad = sample_rademacher_fisher_grad(z_rep, generator=gen)
+
+    # Exact shift invariance: sum_j v_{t,j} == 0 for every sample
+    assert float(v_rad.sum(dim=-1).abs().max().item()) < 1e-6
+    # Exact zero mean and exact Fisher covariance diag(p) - p p^T
+    assert float(v_rad.mean(dim=0).abs().max().item()) < 0.015
+    f_est = (v_rad.T @ v_rad) / float(n_mc)
+    assert float((f_est - f_exact).abs().max().item()) < 0.005
+
+    # Compare variance of ||v||^2 vs 1-draw categorical (e_c - p) on confident p (p_0 ~= 0.985)
+    c_draws = torch.multinomial(p.unsqueeze(0).expand(n_mc, -1), num_samples=1, generator=gen).squeeze(-1)
+    v_cat = torch.nn.functional.one_hot(c_draws, num_classes=5).float() - p.unsqueeze(0)
+    var_rad = float(v_rad.pow(2).sum(dim=-1).var().item())
+    var_cat = float(v_cat.pow(2).sum(dim=-1).var().item())
+    assert var_rad < 0.05 * var_cat, f"Expected >20x variance reduction, got rad={var_rad:.4e}, cat={var_cat:.4e}"
+
+    # Verify valid_mask zeroes masked tokens cleanly in both sample_rademacher_fisher_grad and fisher_pseudo_loss
+    logits_bt = torch.randn(2, 6, 12, requires_grad=True)
+    mask = torch.tensor([[True, True, True, False, False, False], [True, True, False, False, False, False]])
+    v_m = sample_rademacher_fisher_grad(logits_bt, valid_mask=mask, generator=gen)
+    assert float(v_m[~mask].abs().max().item()) == 0.0
+    loss, n_val = fisher_pseudo_loss(logits_bt, valid_mask=mask, mode="rademacher_sqrt_p", generator=gen)
+    assert n_val == 5
+    loss.backward()
+    assert logits_bt.grad is not None
+    assert float(logits_bt.grad[~mask].abs().max().item()) == 0.0
+
+
+def test_backward_fisher_looped_swiglu_and_moe_matches_exact_weight_kl(tmp_path: Path) -> None:
+    """Prove 1-pass Weight-Space Backward-Fisher correlates r > 0.95 with exact single-layer
+    weight-perturbation causal KL across a looped Prelude/Loop/Coda SwiGLU + MoE model with
+    use_reentrant=False activation checkpointing and zero weight-gradient allocation.
+    """
+    torch.manual_seed(2026)
+
+    class _SwiGLUBlock(torch.nn.Module):
+        def __init__(self, d: int, inter: int, out_scale: float, cancel_factor: float) -> None:
+            super().__init__()
+            self.gate_proj = torch.nn.Linear(d, inter, bias=False)
+            self.up_proj = torch.nn.Linear(d, inter, bias=False)
+            self.down_proj = torch.nn.Linear(inter, d, bias=False)
+            self.out_scale = float(out_scale)
+            # Induce realistic layer-varying conditioning / weight scale differences
+            with torch.no_grad():
+                self.gate_proj.weight.mul_(0.5)
+                self.up_proj.weight.mul_(0.5)
+                self.down_proj.weight.mul_(0.5 * cancel_factor)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            y = self.down_proj(torch.nn.functional.silu(self.gate_proj(x)) * self.up_proj(x))
+            return x + self.out_scale * y
+
+    class _ToyLoopedModel(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            # 6 physical layers: Prelude [0, 1] (weak), Loop [2, 3] (executed 2x!), Coda [4, 5] (strong!)
+            scales = [0.25, 0.30, 0.65, 0.70, 1.45, 1.85]
+            cancels = [0.6, 0.7, 1.0, 1.1, 1.6, 1.8]
+            self.layers = torch.nn.ModuleList(
+                [_SwiGLUBlock(24, 48, s, c) for s, c in zip(scales, cancels)]
+            )
+            self.loop_gate = torch.nn.Linear(24, 24, bias=False)
+            self.lm_head = torch.nn.Linear(24, 32, bias=False)
+
+        def forward(self, x: torch.Tensor, use_ckpt: bool = False) -> torch.Tensor:
+            def _run_layer(lay: torch.nn.Module, h: torch.Tensor) -> torch.Tensor:
+                if use_ckpt:
+                    return torch.utils.checkpoint.checkpoint(lay, h, use_reentrant=False)
+                return lay(h)
+
+            # Prelude L0..L1
+            h = _run_layer(self.layers[0], x)
+            h = _run_layer(self.layers[1], h)
+            # Loop Cycle 0: L2..L3
+            h_in = h
+            h = _run_layer(self.layers[2], h)
+            h = _run_layer(self.layers[3], h)
+            g = torch.sigmoid(self.loop_gate(h))
+            h = h_in + g * (h - h_in)
+            # Loop Cycle 1: L2..L3 executed a SECOND time!
+            h = _run_layer(self.layers[2], h)
+            h = _run_layer(self.layers[3], h)
+            # Coda L4..L5
+            h = _run_layer(self.layers[4], h)
+            h = _run_layer(self.layers[5], h)
+            return self.lm_head(h)
+
+    model = _ToyLoopedModel()
+    batches = [torch.randn(4, 16, 24) for _ in range(4)]
+    layer_mods = {
+        i: {
+            "gate_proj": model.layers[i].gate_proj,
+            "up_proj": model.layers[i].up_proj,
+            "down_proj": model.layers[i].down_proj,
+        }
+        for i in range(6)
+    }
+    stages = {"prelude": [0, 1], "loop": [2, 3], "coda": [4, 5]}
+
+    # 1. Run 1-pass Weight-Space Backward-Fisher WITHOUT and WITH use_reentrant=False checkpointing
+    res_plain = compute_backward_fisher_sensitivity(
+        layer_mods,
+        batches,
+        lambda x: model(x.detach().requires_grad_(True), use_ckpt=False),
+        freeze_model=model,
+        mode="rademacher_sqrt_p",
+        n_draws=2,
+        seed=2026,
+        stage_map=stages,
+    )
+    res_ckpt = compute_backward_fisher_sensitivity(
+        layer_mods,
+        batches,
+        lambda x: model(x.detach().requires_grad_(True), use_ckpt=True),
+        freeze_model=model,
+        mode="rademacher_sqrt_p",
+        n_draws=2,
+        seed=2026,
+        stage_map=stages,
+    )
+
+    # Zero parameter gradients allocated, and all original requires_grad=True flags restored cleanly!
+    for p in model.parameters():
+        assert p.grad is None
+        assert p.requires_grad is True
+
+    # Checkpointed vs non-checkpointed must match bit-for-bit (<= 1e-6) and count Loop layers 2x!
+    for m_p, m_c in zip(res_plain.layers, res_ckpt.layers):
+        assert abs(m_p.raw_fisher - m_c.raw_fisher) / max(m_p.raw_fisher, 1e-12) < 1e-5
+        expected_execs = (2 if m_p.layer_idx in (2, 3) else 1) * len(batches) * 2  # n_draws=2
+        assert m_c.n_executions == expected_execs
+
+    # 2. Measure exact ground-truth single-layer row-scaled weight-perturbation causal KL (sigma^2 = 0.01775)
+    sigma = math.sqrt(DEFAULT_R300_CODE_MSE)
+    with torch.no_grad():
+        refs = [model(b, use_ckpt=False) for b in batches]
+        gt_kls: list[float] = []
+        for l_idx in range(6):
+            kl_trials = 0.0
+            n_trials = 8
+            for tr in range(n_trials):
+                g_noise = torch.Generator().manual_seed(5000 + 100 * l_idx + tr)
+                saved = {}
+                for name, mod in layer_mods[l_idx].items():
+                    w = mod.weight.data
+                    saved[name] = w.clone()
+                    row_rms = w.pow(2).mean(dim=-1, keepdim=True).sqrt()
+                    mod.weight.data = w + (sigma * row_rms) * torch.randn(w.shape, generator=g_noise)
+                kl_trials += sum(
+                    compute_logit_kl(r, model(b, use_ckpt=False)) for b, r in zip(batches, refs)
+                ) / len(batches)
+                for name, w_orig in saved.items():
+                    layer_mods[l_idx][name].weight.data.copy_(w_orig)
+            gt_kls.append(kl_trials / n_trials)
+
+    pred_kls = [res_ckpt.predicted_r300_kl[i] for i in range(6)]
+    x_arr = np.asarray(pred_kls, dtype=np.float64)
+    y_arr = np.asarray(gt_kls, dtype=np.float64)
+    r_lin = float(np.corrcoef(x_arr, y_arr)[0, 1])
+    r_log = float(np.corrcoef(np.log(x_arr), np.log(y_arr))[0, 1])
+    assert r_lin > 0.95, f"Expected linear r > 0.95 vs exact weight-pert KL, got {r_lin:.4f}"
+    assert r_log > 0.95, f"Expected log r > 0.95 vs exact weight-pert KL, got {r_log:.4f}"
+
+    # Stage summary automatically discovers Coda > Loop > Prelude without any hardcoded curve!
+    assert res_ckpt.stage_summary is not None
+    assert res_ckpt.stage_summary["coda"].mean_sensitivity > res_ckpt.stage_summary["loop"].mean_sensitivity
+    assert res_ckpt.stage_summary["loop"].mean_sensitivity > res_ckpt.stage_summary["prelude"].mean_sensitivity
+
+    # JSON roundtrip into quantkit LoadedSensitivityJsonProfile & direct KKT allocation
+    sens_path = tmp_path / "layer_sensitivity_bwfisher.json"
+    sens_path.write_text(json.dumps(res_ckpt.to_sensitivity_json(), indent=2), encoding="utf-8")
+    from quantkit.core.allocator import LoadedSensitivityJsonProfile
+
+    loaded_prof = LoadedSensitivityJsonProfile().compute(
+        list(range(6)),
+        ModelSpec(
+            model_id="toy-loop",
+            model_type="glm_loop",
+            architectures=("ToyLoopedModel",),
+            num_layers=6,
+            quant_layers=tuple(range(6)),
+            loop_layers=(2, 3),
+            mtp_layers=(),
+            h_dim=24,
+            i_full=48,
+            tp_size=1,
+            i_local=48,
+            num_experts=4,
+            top_k=2,
+            hidden_act="silu",
+            swiglu_limit=None,
+            base_weight_format="bf16",
+            bos_token_id=None,
+            eos_token_ids=(),
+            pad_token_id=None,
+            has_chat_template=False,
+            chat_family="default",
+            routed_expert_regex="",
+        ),
+        AllocatorPolicy(depth_profile="loaded_json", sensitivity_path=str(sens_path), layer_sens_power=1.0),
+        [],
+    )
+    for i in range(6):
+        assert abs(loaded_prof.layer_weights[i] - res_ckpt.layer_sensitivity[i]) < 1e-6
+
+    # Direct KKT allocation allocates highest bpw to Coda, middle to Loop, lowest to Prelude
+    alloc = solve_direct_rd_v41_allocation(
+        None,
+        [[100.0, 50.0, 25.0, 0.0] for _ in range(6)],
+        [2.0, 2.5, 3.0, 3.5, 4.0],
+        [0.06939, 0.03525, 0.01775, 0.00920, 0.00483],
+        target_bpw=3.00,
+        causal_layer_sens=res_ckpt.layer_sensitivity,
+    )
+    pre_bpw = sum(alloc.layer_mean_bpw[0:2]) / 2.0
+    loop_bpw = sum(alloc.layer_mean_bpw[2:4]) / 2.0
+    coda_bpw = sum(alloc.layer_mean_bpw[4:6]) / 2.0
+    assert coda_bpw > loop_bpw > pre_bpw
+
+    # Verify compute_ldlq_coding_gain and accumulate_output_delta_fisher primitives
+    h_iso = torch.eye(16, dtype=torch.float64) * 3.0
+    assert abs(compute_ldlq_coding_gain(h_iso, damp=0.05) - 1.0) < 1e-9
+    v_low = torch.randn(16, 2, dtype=torch.float64)
+    h_low = v_low @ v_low.T
+    alpha_low = compute_ldlq_coding_gain(h_low, damp=0.05)
+    assert 0.0 < alpha_low < 0.5
+
+    g_t = torch.randn(2, 4, 8)
+    dy_t = torch.randn(2, 4, 8)
+    expected_dot = 0.5 * float((g_t * dy_t).sum(dim=-1).pow(2).sum().item())
+    assert abs(accumulate_output_delta_fisher(g_t, dy_t) - expected_dot) < 1e-5
+
