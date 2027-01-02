@@ -1094,6 +1094,7 @@ def compute_and_save_backward_fisher_sensitivity(
         ]
     ] = None,
     trust_remote_code: bool = False,
+    fisher_agg: str = "token_median",
     n_draws: int = 1,
     batch_seqs: int = 1,
     max_seqs: Optional[int] = None,
@@ -1101,10 +1102,24 @@ def compute_and_save_backward_fisher_sensitivity(
 ) -> Path:
     """Run 1-pass Weight-Space Backward-Fisher (`rademacher_sqrt_p`, frozen weights) and save `layer_sensitivity.json`.
 
+    Uses `fisher_agg="token_median"` by default (or `"mean"` for legacy ablations).
     The written JSON is directly consumable by both `quantkit bpw-survey --sensitivity`
     and `quantkit quant --sensitivity` (`LoadedSensitivityJsonProfile`).
     """
-    from bvt.causal_sensitivity import compute_backward_fisher_sensitivity
+    from bvt.causal_sensitivity import (
+        VALID_BACKWARD_FISHER_AGGS,
+        compute_backward_fisher_sensitivity,
+    )
+
+    if (
+        not isinstance(fisher_agg, str)
+        or fisher_agg.strip().lower() not in VALID_BACKWARD_FISHER_AGGS
+    ):
+        raise ValueError(
+            f"Unsupported fisher_agg={fisher_agg!r} "
+            f"(valid: {', '.join(repr(a) for a in VALID_BACKWARD_FISHER_AGGS)})"
+        )
+    fisher_agg_norm = fisher_agg.strip().lower()
 
     mtp_set = set(model_spec.mtp_layers)
     main_layers = [int(l) for l in model_spec.quant_layers if int(l) not in mtp_set]
@@ -1192,6 +1207,7 @@ def compute_and_save_backward_fisher_sensitivity(
             fwd_fn,
             freeze_model=loaded_model,
             mode="rademacher_sqrt_p",
+            agg=fisher_agg_norm,
             n_draws=int(n_draws),
             stage_map=stage_map,
             seed=int(seed),

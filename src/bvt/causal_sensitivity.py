@@ -12,10 +12,17 @@ Provides two complementary causal sensitivity estimators that replace the broken
    compatible with `use_reentrant=False` activation checkpointing).
 
    For every target linear projection `y = W x` (`W in R^{N x K}`) in layer `L`,
-   accumulates the exact 1st-order Taylor weight-quantization logit-KL sensitivity:
-     `W_fisher(M) = 0.5 / |T| * sum_{s in T} (sum_{i=1}^N g_{out,s,i}^2 * row_ms_i) * ||x_{in,s}||_2^2`
+   accumulates the exact 1st-order Taylor weight-quantization logit-KL sensitivity per token:
+     `f_t(M) = 0.5 * (sum_{i=1}^N g_{out,t,i}^2 * row_ms_i) * ||x_{in,t}||_2^2`
    where `row_ms_i = ||W_{i,:}||_2^2 / K` matches row-scaled quantization error variance
    `E[(ΔW x)_i^2] = sigma_code^2(R) * row_ms_i * ||x||_2^2`.
+
+   By default (`agg="token_median"`), projections are aggregated via the per-valid-token
+   median `median_t(f_t(M))` (summing loop cycles `C0 + C1` per token before taking the
+   median), which is invariant to `< 1-5%` KV-cache attention Jacobian outlier spikes
+   (`max / p50` up to `10^5x`) that can invert arithmetic `agg="mean"` at longer context
+   lengths (`T >= 512`) or on chat/multi-turn calibration packs. Arithmetic streaming mean
+   (`agg="mean"`) remains available for backwards-compatible ablations.
 
    Why weight-space instead of output-space isotropic noise?
    - Output-space isotropic noise assumes identical relative output error `y_nse` across
@@ -39,6 +46,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
+import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -48,6 +56,20 @@ from .turbo_codec import RATE_N01_MSE as _RATE_N01_MSE
 
 DEFAULT_R300_NOISE_REL: float = 0.133  # 17.5 dB SNR: 10**(-17.5/20) ~= 0.13335, sigma^2 ~= 0.0177
 DEFAULT_R300_CODE_MSE: float = float(_RATE_N01_MSE[5])  # BVT v4.1/v4.2 L=16 R300 N(0,1) MSE (~17.51 dB SNR)
+VALID_BACKWARD_FISHER_AGGS: Tuple[str, ...] = ("token_median", "mean")
+
+
+def _validate_fisher_agg(agg: str) -> str:
+    if not isinstance(agg, str):
+        raise ValueError(
+            f"Unsupported agg={agg!r} (valid: {', '.join(repr(a) for a in VALID_BACKWARD_FISHER_AGGS)})"
+        )
+    agg_l = agg.strip().lower()
+    if agg_l not in VALID_BACKWARD_FISHER_AGGS:
+        raise ValueError(
+            f"Unsupported agg={agg!r} (valid: {', '.join(repr(a) for a in VALID_BACKWARD_FISHER_AGGS)})"
+        )
+    return agg_l
 
 
 @dataclass(frozen=True)
@@ -99,6 +121,8 @@ class BackwardFisherLayerMeasurement:
     matrix_fisher: Dict[str, float]
     n_executions: int
     stage: Optional[str] = None
+    mean_to_median_ratio: Optional[float] = None
+    p99_to_median_ratio: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -114,12 +138,13 @@ class BackwardFisherResult:
     raw_layer_fisher: Dict[int, float]
     predicted_r300_kl: Dict[int, float]
     stage_summary: Optional[Dict[str, StageSensitivitySummary]] = None
+    agg: str = "token_median"
 
     def to_sensitivity_json(self) -> Dict[str, Any]:
         """Serialize to `LoadedSensitivityJsonProfile`-compatible JSON dictionary."""
         out_layers: Dict[str, Any] = {}
         for m in self.layers:
-            out_layers[str(m.layer_idx)] = {
+            entry: Dict[str, Any] = {
                 "weight": float(m.normalized_sensitivity),
                 "raw_fisher": float(m.raw_fisher),
                 "predicted_r300_kl": float(m.predicted_r300_kl),
@@ -127,6 +152,11 @@ class BackwardFisherResult:
                 "stage": m.stage,
                 "matrix_fisher": {k: float(v) for k, v in m.matrix_fisher.items()},
             }
+            if m.mean_to_median_ratio is not None:
+                entry["mean_to_median_ratio"] = float(m.mean_to_median_ratio)
+            if m.p99_to_median_ratio is not None:
+                entry["p99_to_median_ratio"] = float(m.p99_to_median_ratio)
+            out_layers[str(m.layer_idx)] = entry
         stages_d = None
         if self.stage_summary is not None:
             stages_d = {
@@ -144,6 +174,7 @@ class BackwardFisherResult:
         return {
             "method": "backward_fisher_weight_space_v42",
             "mode": self.mode,
+            "agg": self.agg,
             "n_tokens": int(self.n_tokens),
             "n_draws": int(self.n_draws),
             "reference_code_mse": float(self.reference_code_mse),
@@ -371,6 +402,13 @@ class BackwardFisherHookManager:
     use_reentrant=False)` (attaching tensor backward hooks ONLY when `out.requires_grad` is True,
     so each executed layer contributes exactly once per pass, and looped layers that execute
     multiple cycles naturally sum `C0 + C1`).
+
+    Aggregation modes:
+      - `agg="token_median"` (default): stores compact 1D CPU FP32 per-valid-token scalars
+        `f_t = 0.5 * g_w[t] * ||x_t||_2^2` (`< 28 MB` for 416 matrices x 16K tokens) and
+        finalizes via exact per-token median, eliminating KV-cache attention Jacobian tail-spike
+        inversions. Looped layers sum `C0 + C1` per token within each step before pooling.
+      - `agg="mean"`: `O(1)` streaming sum per projection (legacy arithmetic mean for ablations).
     """
 
     def __init__(
@@ -378,9 +416,11 @@ class BackwardFisherHookManager:
         layer_modules: Mapping[int, Mapping[str, nn.Linear]],
         *,
         freeze_model: Optional[nn.Module] = None,
+        agg: str = "token_median",
     ) -> None:
         if not layer_modules:
             raise ValueError("layer_modules must be non-empty")
+        self.agg: str = _validate_fisher_agg(agg)
         self.layer_modules: Dict[int, Dict[str, nn.Linear]] = {
             int(l): {str(name): mod for name, mod in mods.items()}
             for l, mods in layer_modules.items()
@@ -398,6 +438,13 @@ class BackwardFisherHookManager:
         self.matrix_sums: Dict[int, Dict[str, float]] = {
             l: {name: 0.0 for name in mods} for l, mods in self.layer_modules.items()
         }
+        self._token_chunks: Dict[int, Dict[str, List[torch.Tensor]]] = {
+            l: {name: [] for name in mods} for l, mods in self.layer_modules.items()
+        }
+        self._step_token_vecs: Dict[int, Dict[str, List[torch.Tensor]]] = {
+            l: {name: [] for name in mods} for l, mods in self.layer_modules.items()
+        }
+        self._step_valid_mask: Optional[torch.Tensor] = None
         self.matrix_exec_counts: Dict[int, Dict[str, int]] = {
             l: {name: 0 for name in mods} for l, mods in self.layer_modules.items()
         }
@@ -407,14 +454,49 @@ class BackwardFisherHookManager:
         self._committed_layer_execs: Dict[int, int] = {l: 0 for l in self.layer_modules}
         self.layer_exec_counts: Dict[int, int] = {l: 0 for l in self.layer_modules}
 
+    def set_step_valid_mask(self, valid_mask: Optional[torch.Tensor]) -> None:
+        """Set the active-token mask for the upcoming backward pass (used by `agg="token_median"`)."""
+        if valid_mask is None:
+            self._step_valid_mask = None
+            return
+        if not isinstance(valid_mask, torch.Tensor):
+            raise TypeError(f"valid_mask must be a torch.Tensor or None, got {type(valid_mask).__name__}")
+        self._step_valid_mask = valid_mask.detach().to(dtype=torch.bool)
+
     def commit_step(self) -> None:
-        """Commit per-step execution counts so routed MoE layers count every active microbatch."""
+        """Commit per-step execution counts and flush per-token median buffers (summing loop cycles)."""
         for lay, m_counts in self._step_mat_counts.items():
             step_max = max(m_counts.values(), default=0)
             self._committed_layer_execs[lay] += step_max
             self.layer_exec_counts[lay] = self._committed_layer_execs[lay]
             for mname in m_counts:
                 m_counts[mname] = 0
+        if self.agg == "token_median":
+            for lay, m_vecs in self._step_token_vecs.items():
+                for mname, vecs in m_vecs.items():
+                    if not vecs:
+                        continue
+                    if len(vecs) == 1:
+                        self._token_chunks[lay][mname].append(vecs[0])
+                    elif all(v.shape == vecs[0].shape for v in vecs[1:]):
+                        # Physical layer executed multiple times on the same token axis (e.g. Loop C0 + C1)
+                        acc = vecs[0].clone()
+                        for v in vecs[1:]:
+                            acc.add_(v)
+                        self._token_chunks[lay][mname].append(acc)
+                    else:
+                        self._token_chunks[lay][mname].extend(vecs)
+                    vecs.clear()
+        self._step_valid_mask = None
+
+    def get_matrix_token_samples(self, layer_idx: int, matrix_name: str) -> torch.Tensor:
+        """Return concatenated 1D CPU FP32 per-valid-token Fisher samples for `(layer_idx, matrix_name)`."""
+        chunks = self._token_chunks[int(layer_idx)][str(matrix_name)]
+        if not chunks:
+            return torch.empty((0,), dtype=torch.float32)
+        if len(chunks) == 1:
+            return chunks[0]
+        return torch.cat(chunks, dim=0)
 
     def __enter__(self) -> "BackwardFisherHookManager":
         if self._freeze_model is not None:
@@ -450,17 +532,38 @@ class BackwardFisherHookManager:
                                     f"grad_out token shape {tuple(gf.shape[:-1])}"
                                 )
                             rv = rvec.to(device=gf.device, dtype=torch.float32)
-                            # Always accumulate with valid_mask=None: fisher_pseudo_loss already
-                            # zeroes logit gradients on ~valid_mask (so trailing padding gets
-                            # grad_out == 0 while prompt KV-cache sensitivity on attended tokens
-                            # is preserved consistently across dense and routed MoE layers!).
                             g_w = (gf.pow(2) * rv).sum(dim=-1)
-                            val = 0.5 * float((g_w * x_n2.to(device=gf.device)).sum().item())
-                            if not math.isfinite(val):
-                                raise ValueError(
-                                    f"Non-finite Backward-Fisher accumulation on layer {lay} ({mname}): {val}"
-                                )
-                            self.matrix_sums[lay][mname] += val
+                            f_tok = 0.5 * g_w * x_n2.to(device=gf.device)
+                            if self.agg == "mean":
+                                # O(1) streaming mean: fisher_pseudo_loss already zeroes logit
+                                # gradients on ~valid_mask (so trailing padding gets grad_out == 0
+                                # while prompt KV-cache sensitivity on attended tokens is preserved
+                                # consistently across dense and routed MoE layers).
+                                val = float(f_tok.sum().item())
+                                if not math.isfinite(val):
+                                    raise ValueError(
+                                        f"Non-finite Backward-Fisher accumulation on layer {lay} ({mname}): {val}"
+                                    )
+                                self.matrix_sums[lay][mname] += val
+                            else:
+                                if not bool(torch.isfinite(f_tok).all()):
+                                    raise ValueError(
+                                        f"Non-finite Backward-Fisher accumulation on layer {lay} ({mname})"
+                                    )
+                                vm = self._step_valid_mask
+                                if vm is not None:
+                                    if vm.shape == f_tok.shape:
+                                        f_sel = f_tok[vm.to(device=f_tok.device)]
+                                    elif f_tok.ndim == 1 and vm.numel() == f_tok.numel():
+                                        f_sel = f_tok[vm.to(device=f_tok.device).reshape(-1)]
+                                    else:
+                                        f_sel = f_tok.reshape(-1)
+                                else:
+                                    f_sel = f_tok.reshape(-1)
+                                if f_sel.numel() > 0:
+                                    cpu_vec = f_sel.detach().to(device="cpu", dtype=torch.float32)
+                                    self._step_token_vecs[lay][mname].append(cpu_vec)
+                                    self.matrix_sums[lay][mname] += float(cpu_vec.sum().item())
 
                         out.register_hook(_gh)
 
@@ -472,6 +575,13 @@ class BackwardFisherHookManager:
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if exc_type is None:
+            self.commit_step()
+        else:
+            for m_vecs in self._step_token_vecs.values():
+                for vecs in m_vecs.values():
+                    vecs.clear()
+            self._step_valid_mask = None
         for h in self._handles:
             h.remove()
         self._handles.clear()
@@ -488,6 +598,7 @@ def compute_backward_fisher_sensitivity(
     *,
     freeze_model: Optional[nn.Module] = None,
     mode: str = "rademacher_sqrt_p",
+    agg: str = "token_median",
     n_draws: int = 1,
     seed: int = 2026,
     reference_code_mse: float = DEFAULT_R300_CODE_MSE,
@@ -518,6 +629,12 @@ def compute_backward_fisher_sensitivity(
         pass so zero parameter gradients are allocated (original flags restored on exit).
     mode:
         `"rademacher_sqrt_p"` (default, proven low-variance exact Fisher) or `"categorical"`.
+    agg:
+        Per-token aggregation across calibration tokens:
+          - `"token_median"` (default): exact per-valid-token median (`median_t(f_t)`),
+            invariant to `< 1-5%` KV-cache Jacobian outlier spikes across context lengths
+            and chat/multi-turn calibration packs.
+          - `"mean"`: legacy `O(1)` streaming arithmetic mean (`sum_t(f_t) / |T|`).
     n_draws:
         Number of independent Fisher draws per batch (default `1`; `n_draws=1` with
         `rademacher_sqrt_p` already achieves `r > 0.95` repeatability across 52 layers).
@@ -532,6 +649,7 @@ def compute_backward_fisher_sensitivity(
     smooth_radius:
         Optional Hann log-domain smoothing radius (default `0`, unsmoothed exact values).
     """
+    agg_norm = _validate_fisher_agg(agg)
     if n_draws <= 0:
         raise ValueError(f"n_draws must be positive, got {n_draws}")
     if reference_code_mse <= 0.0 or not math.isfinite(reference_code_mse):
@@ -547,7 +665,7 @@ def compute_backward_fisher_sensitivity(
 
     total_tokens = 0
 
-    with BackwardFisherHookManager(layer_modules, freeze_model=freeze_model) as mgr:
+    with BackwardFisherHookManager(layer_modules, freeze_model=freeze_model, agg=agg_norm) as mgr:
         for draw_idx in range(int(n_draws)):
             gen_by_device: Dict[torch.device, torch.Generator] = {}
             for batch in batch_list:
@@ -571,25 +689,38 @@ def compute_backward_fisher_sensitivity(
                 loss, n_valid = fisher_pseudo_loss(
                     logits, valid_mask=valid_mask, mode=mode, generator=gen
                 )
-                loss.backward()
+                mgr.set_step_valid_mask(valid_mask)
+                try:
+                    loss.backward()
+                finally:
+                    mgr.set_step_valid_mask(None)
                 mgr.commit_step()
                 total_tokens += n_valid
 
         matrix_sums = {l: dict(mgr.matrix_sums[l]) for l in ordered_layers}
         exec_counts = {l: int(mgr.layer_exec_counts[l]) for l in ordered_layers}
+        token_samples = (
+            {
+                l: {mname: mgr.get_matrix_token_samples(l, mname) for mname in mgr.layer_modules[l]}
+                for l in ordered_layers
+            }
+            if agg_norm == "token_median"
+            else None
+        )
 
     denom_tok = float(max(total_tokens, 1))
     per_layer_mat: Dict[int, Dict[str, float]] = {}
     raw_layer_fisher: Dict[int, float] = {}
+    mean_to_med_by_layer: Dict[int, Optional[float]] = {}
+    p99_to_med_by_layer: Dict[int, Optional[float]] = {}
 
     for l in ordered_layers:
         a_spec = ldlq_alpha.get(l) if ldlq_alpha is not None else None
         mat_norm: Dict[str, float] = {}
         layer_tot = 0.0
+        layer_mean_tot = 0.0
+        layer_p99_tot = 0.0
         for mname, val in matrix_sums[l].items():
-            if not math.isfinite(val):
-                raise ValueError(f"Non-finite Backward-Fisher sum on layer {l} ({mname}): {val}")
-            v_tok = val / denom_tok
             if isinstance(a_spec, Mapping):
                 mult = float(a_spec.get(mname, 1.0))
             elif a_spec is not None:
@@ -598,13 +729,44 @@ def compute_backward_fisher_sensitivity(
                 mult = 1.0
             if not math.isfinite(mult) or mult < 0.0:
                 raise ValueError(f"ldlq_alpha for layer {l} ({mname}) must be finite and >= 0, got {mult}")
+
+            if agg_norm == "mean":
+                if not math.isfinite(val):
+                    raise ValueError(f"Non-finite Backward-Fisher sum on layer {l} ({mname}): {val}")
+                v_tok = val / denom_tok
+            else:
+                assert token_samples is not None
+                samples_t = token_samples[l][mname]
+                n_samp = int(samples_t.numel())
+                if n_samp == 0:
+                    v_tok = 0.0
+                    mean_m = 0.0
+                    p99_m = 0.0
+                else:
+                    arr = samples_t.numpy()
+                    # Scale by active sample fraction: 1.0 for dense & summed-loop layers,
+                    # N_routed / total_tokens for sparse routed MoE projections.
+                    scale = float(n_samp) / denom_tok
+                    v_tok = float(np.median(arr)) * scale
+                    mean_m = float(np.mean(arr, dtype=np.float64)) * scale
+                    p99_m = float(np.percentile(arr, 99.0)) * scale
+                layer_mean_tot += max(mean_m * mult, 0.0)
+                layer_p99_tot += max(p99_m * mult, 0.0)
+
             v_adj = max(v_tok * mult, 0.0)
             if not math.isfinite(v_adj):
                 raise ValueError(f"Non-finite adjusted Fisher on layer {l} ({mname}): {v_adj}")
             mat_norm[mname] = v_adj
             layer_tot += v_adj
+
         per_layer_mat[l] = mat_norm
         raw_layer_fisher[l] = max(layer_tot, eps)
+        if agg_norm == "token_median" and layer_tot > eps:
+            mean_to_med_by_layer[l] = layer_mean_tot / layer_tot
+            p99_to_med_by_layer[l] = layer_p99_tot / layer_tot
+        else:
+            mean_to_med_by_layer[l] = None
+            p99_to_med_by_layer[l] = None
 
     raw_vals = [raw_layer_fisher[l] for l in ordered_layers]
     if smooth_radius > 0 and len(raw_vals) > 1:
@@ -636,6 +798,8 @@ def compute_backward_fisher_sensitivity(
             matrix_fisher=per_layer_mat[l],
             n_executions=exec_counts[l],
             stage=layer_to_stage.get(l),
+            mean_to_median_ratio=mean_to_med_by_layer[l],
+            p99_to_median_ratio=p99_to_med_by_layer[l],
         )
         for l in ordered_layers
     )
@@ -650,6 +814,7 @@ def compute_backward_fisher_sensitivity(
         raw_layer_fisher=raw_layer_fisher,
         predicted_r300_kl=pred_r300,
         stage_summary=stage_sum,
+        agg=agg_norm,
     )
 
 
@@ -954,6 +1119,7 @@ __all__ = [
     "DEFAULT_R300_CODE_MSE",
     "DEFAULT_R300_NOISE_REL",
     "StageSensitivitySummary",
+    "VALID_BACKWARD_FISHER_AGGS",
     "accumulate_linear_weight_fisher",
     "accumulate_output_delta_fisher",
     "add_calibrated_relative_noise",

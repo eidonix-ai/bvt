@@ -1000,6 +1000,7 @@ def test_causal_attention_assistant_mask_preserves_prompt_kv_and_dense_vs_moe_pa
         [x_pad_garbage],
         lambda x: (model(x.detach().requires_grad_(True), flatten_l0=False), valid_mask),
         freeze_model=model,
+        agg="mean",
         n_draws=64,
         seed=777,
     )
@@ -1008,6 +1009,7 @@ def test_causal_attention_assistant_mask_preserves_prompt_kv_and_dense_vs_moe_pa
         [x_clean],
         lambda x: (model(x.detach().requires_grad_(True), flatten_l0=False), valid_mask),
         freeze_model=model,
+        agg="mean",
         n_draws=64,
         seed=777,
     )
@@ -1016,6 +1018,7 @@ def test_causal_attention_assistant_mask_preserves_prompt_kv_and_dense_vs_moe_pa
         [x_pad_garbage],
         lambda x: (model(x.detach().requires_grad_(True), flatten_l0=True), valid_mask),
         freeze_model=model,
+        agg="mean",
         n_draws=64,
         seed=777,
     )
@@ -1668,4 +1671,297 @@ def test_turbo_codec_fail_closed_precomp_G_and_ldlq_coding_gain_scale_invariance
             luts=luts,
             n_k32_valid=7,
         )
+
+
+# ---------------------------------------------------------------------------
+# 8. Per-Token Median (`agg="token_median"`) Backward-Fisher Robustness
+# ---------------------------------------------------------------------------
+
+def test_backward_fisher_token_median_spike_invariance_vs_mean() -> None:
+    """Verify default `agg="token_median"` stays invariant (< 5% vs spike-free GT, L0 < L1)
+    when 1% of tokens suffer a 100,000x gradient-squared spike in Layer 0, whereas `agg="mean"`
+    inverts L0 > L1 by > 100x.
+    """
+    torch.manual_seed(20270102)
+
+    class _SpikeGradOnMask(torch.autograd.Function):
+        @staticmethod
+        def forward(
+            ctx, x: torch.Tensor, mask: torch.Tensor, grad_scale: float
+        ) -> torch.Tensor:
+            ctx.save_for_backward(mask)
+            ctx.grad_scale = float(grad_scale)
+            return x
+
+        @staticmethod
+        def backward(ctx, grad_output: torch.Tensor):
+            (mask,) = ctx.saved_tensors
+            scale = torch.where(
+                mask.unsqueeze(-1),
+                torch.full_like(grad_output, ctx.grad_scale),
+                torch.ones_like(grad_output),
+            )
+            return grad_output * scale, None, None
+
+    class _TwoLayerSpikeModel(torch.nn.Module):
+        def __init__(self, d: int = 16, v: int = 24) -> None:
+            super().__init__()
+            self.l0 = torch.nn.Linear(d, d, bias=False)
+            self.l1 = torch.nn.Linear(d, d, bias=False)
+            self.head = torch.nn.Linear(d, v, bias=False)
+            with torch.no_grad():
+                # True sensitivity: L1 is strictly larger than L0 (~4x)
+                self.l0.weight.mul_(0.55)
+                self.l1.weight.mul_(1.25)
+                self.head.weight.mul_(1.2)
+
+        def forward(
+            self, x: torch.Tensor, spike_mask: torch.Tensor, spike_grad_scale: float
+        ) -> torch.Tensor:
+            h0 = x + self.l0(x)
+            if spike_grad_scale != 1.0:
+                h0 = _SpikeGradOnMask.apply(h0, spike_mask, spike_grad_scale)
+            h1 = h0 + self.l1(h0)
+            return self.head(h1)
+
+    model = _TwoLayerSpikeModel()
+    # 400 tokens total -> 4 tokens (exact 1%) carry a 100,000x Fisher spike (grad * sqrt(1e5)) in L0
+    x_batch = torch.randn(4, 100, 16)
+    spike_mask = torch.zeros(4, 100, dtype=torch.bool)
+    spike_mask[:, 17] = True
+    assert int(spike_mask.sum().item()) == 4
+
+    layer_mods = {0: {"l0": model.l0}, 1: {"l1": model.l1}}
+    spike_grad_scale = math.sqrt(100_000.0)
+
+    # Spike-free ground truth (default agg="token_median")
+    res_gt = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [x_batch],
+        lambda x: model(x.detach().requires_grad_(True), spike_mask, 1.0),
+        freeze_model=model,
+        n_draws=4,
+        seed=2026,
+    )
+    assert res_gt.agg == "token_median"
+    assert res_gt.raw_layer_fisher[0] < res_gt.raw_layer_fisher[1]
+
+    # Spiked run under default agg="token_median"
+    res_med = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [x_batch],
+        lambda x: model(x.detach().requires_grad_(True), spike_mask, spike_grad_scale),
+        freeze_model=model,
+        n_draws=4,
+        seed=2026,
+    )
+    # Spiked run under legacy agg="mean"
+    res_mean = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [x_batch],
+        lambda x: model(x.detach().requires_grad_(True), spike_mask, spike_grad_scale),
+        freeze_model=model,
+        agg="mean",
+        n_draws=4,
+        seed=2026,
+    )
+
+    # Legacy agg="mean" catastrophically inverts L0 > L1 by > 100x!
+    assert res_mean.agg == "mean"
+    assert res_mean.raw_layer_fisher[0] > 100.0 * res_mean.raw_layer_fisher[1], (
+        f"Expected agg='mean' inversion >100x, got L0={res_mean.raw_layer_fisher[0]:.4e}, "
+        f"L1={res_mean.raw_layer_fisher[1]:.4e}"
+    )
+    assert res_mean.layers[0].mean_to_median_ratio is None
+
+    # Default agg="token_median" stays strictly invariant: L0 < L1 and within < 5% of spike-free GT!
+    assert res_med.agg == "token_median"
+    assert res_med.raw_layer_fisher[0] < res_med.raw_layer_fisher[1]
+    for lay in (0, 1):
+        rel_diff = abs(res_med.raw_layer_fisher[lay] - res_gt.raw_layer_fisher[lay]) / res_gt.raw_layer_fisher[lay]
+        assert rel_diff < 0.05, f"Layer {lay} token_median drifted {rel_diff:.4f} vs spike-free GT"
+    # Diagnostic metadata cleanly exposes the L0 tail explosion
+    assert res_med.layers[0].mean_to_median_ratio is not None
+    assert res_med.layers[0].mean_to_median_ratio > 100.0
+    assert res_med.layers[0].p99_to_median_ratio is not None
+    assert res_med.layers[1].mean_to_median_ratio is not None
+    assert res_med.layers[1].mean_to_median_ratio < 10.0
+
+
+def test_backward_fisher_token_median_valid_mask_excludes_padded_tokens() -> None:
+    """Verify `valid_mask` strictly excludes masked/padded tokens from the `token_median` pool."""
+    torch.manual_seed(4242)
+    l0 = torch.nn.Linear(12, 12, bias=False)
+    l1 = torch.nn.Linear(12, 12, bias=False)
+    head = torch.nn.Linear(12, 16, bias=False)
+    model = torch.nn.Sequential(l0, torch.nn.SiLU(), l1, head)
+    layer_mods = {0: {"l0": l0}, 1: {"l1": l1}}
+
+    # B=1 keeps prefix Rademacher RNG draws aligned between T=4 and T=16 (75% padded!)
+    x_valid = torch.randn(1, 4, 12)
+    x_padded = torch.zeros(1, 16, 12)
+    x_padded[:, :4, :] = x_valid
+    x_padded[:, 4:, :] = 500.0
+    valid_mask = torch.zeros(1, 16, dtype=torch.bool)
+    valid_mask[:, :4] = True
+
+    res_unpadded = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [x_valid],
+        lambda x: model(x.detach().requires_grad_(True)),
+        freeze_model=model,
+        agg="token_median",
+        n_draws=2,
+        seed=99,
+    )
+    res_padded = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [x_padded],
+        lambda x: (model(x.detach().requires_grad_(True)), valid_mask),
+        freeze_model=model,
+        agg="token_median",
+        n_draws=2,
+        seed=99,
+    )
+
+    assert res_padded.n_tokens == res_unpadded.n_tokens == 8
+    for lay in (0, 1):
+        assert res_padded.raw_layer_fisher[lay] > 1e-4
+        rel = (
+            abs(res_padded.raw_layer_fisher[lay] - res_unpadded.raw_layer_fisher[lay])
+            / res_unpadded.raw_layer_fisher[lay]
+        )
+        assert rel < 1e-5, f"Layer {lay} padded vs unpadded token_median mismatch: rel={rel:.3e}"
+
+    # Multi-sequence (B=2) invariance to arbitrary garbage in padded slots
+    x_b2_clean = torch.zeros(2, 16, 12)
+    x_b2_clean[:, :4, :] = torch.randn(2, 4, 12)
+    x_b2_garbage = x_b2_clean.clone()
+    x_b2_garbage[:, 4:, :] = 500.0
+    vm_b2 = torch.zeros(2, 16, dtype=torch.bool)
+    vm_b2[:, :4] = True
+
+    res_b2_clean = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [x_b2_clean],
+        lambda x: (model(x.detach().requires_grad_(True)), vm_b2),
+        freeze_model=model,
+        agg="token_median",
+        n_draws=2,
+        seed=101,
+    )
+    res_b2_garbage = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [x_b2_garbage],
+        lambda x: (model(x.detach().requires_grad_(True)), vm_b2),
+        freeze_model=model,
+        agg="token_median",
+        n_draws=2,
+        seed=101,
+    )
+    for lay in (0, 1):
+        assert res_b2_garbage.raw_layer_fisher[lay] > 1e-4
+        assert (
+            abs(res_b2_clean.raw_layer_fisher[lay] - res_b2_garbage.raw_layer_fisher[lay])
+            < 1e-6
+        )
+
+    # Direct BackwardFisherHookManager check: token sample pool contains ONLY valid_mask=True tokens
+    from bvt import BackwardFisherHookManager
+
+    with BackwardFisherHookManager(layer_mods, freeze_model=model, agg="token_median") as mgr:
+        logits = model(x_b2_garbage.detach().requires_grad_(True))
+        loss, n_val = fisher_pseudo_loss(
+            logits, valid_mask=vm_b2, generator=torch.Generator().manual_seed(7)
+        )
+        assert n_val == 8
+        mgr.set_step_valid_mask(vm_b2)
+        loss.backward()
+        mgr.commit_step()
+        assert mgr.get_matrix_token_samples(0, "l0").numel() == 8
+        assert mgr.get_matrix_token_samples(1, "l1").numel() == 8
+
+
+def test_backward_fisher_invalid_agg_and_json_roundtrip(tmp_path: Path) -> None:
+    """Verify invalid `agg` raises ValueError fail-closed and `token_median` JSON roundtrips cleanly."""
+    from bvt import BackwardFisherHookManager
+    from quantkit.core.allocator import LoadedSensitivityJsonProfile
+
+    torch.manual_seed(1337)
+    l0 = torch.nn.Linear(16, 16, bias=False)
+    l1 = torch.nn.Linear(16, 16, bias=False)
+    head = torch.nn.Linear(16, 20, bias=False)
+    with torch.no_grad():
+        l0.weight.mul_(0.5)
+        l1.weight.mul_(1.5)
+    model = torch.nn.Sequential(l0, torch.nn.SiLU(), l1, head)
+    layer_mods = {0: {"l0": l0}, 1: {"l1": l1}}
+    x_b = torch.randn(2, 16, 16)
+
+    with pytest.raises(ValueError, match="Unsupported agg"):
+        BackwardFisherHookManager(layer_mods, agg="bogus")
+
+    with pytest.raises(ValueError, match="Unsupported agg"):
+        compute_backward_fisher_sensitivity(
+            layer_mods,
+            [x_b],
+            lambda x: model(x.detach().requires_grad_(True)),
+            freeze_model=model,
+            agg="bogus",
+        )
+
+    res = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [x_b],
+        lambda x: model(x.detach().requires_grad_(True)),
+        freeze_model=model,
+        n_draws=2,
+        seed=55,
+    )
+    payload = res.to_sensitivity_json()
+    assert payload["method"] == "backward_fisher_weight_space_v42"
+    assert payload["agg"] == "token_median"
+    for lay_k in ("0", "1"):
+        assert "mean_to_median_ratio" in payload["layers"][lay_k]
+        assert "p99_to_median_ratio" in payload["layers"][lay_k]
+
+    sens_p = tmp_path / "layer_sensitivity_tokmed.json"
+    sens_p.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    spec = ModelSpec(
+        model_id="toy-tokmed",
+        model_type="llama",
+        architectures=("LlamaForCausalLM",),
+        num_layers=2,
+        quant_layers=(0, 1),
+        loop_layers=(),
+        mtp_layers=(),
+        h_dim=128,
+        i_full=128,
+        tp_size=1,
+        i_local=128,
+        num_experts=1,
+        top_k=1,
+    )
+    prof_res = LoadedSensitivityJsonProfile().compute(
+        [0, 1],
+        spec,
+        AllocatorPolicy(depth_profile="backward_fisher", sensitivity_path=str(sens_p)),
+        [],
+    )
+    for lay in (0, 1):
+        assert abs(prof_res.layer_weights[lay] - res.layer_sensitivity[lay]) < 1e-6
+
+    proto = get_protocol("bvt")
+    opts = proto.parse_options({})
+    plan = solve_joint_kkt_allocation(
+        protocol=proto,
+        model_spec=spec,
+        route_counts={0: [1.0], 1: [1.0]},
+        target_bpw=3.0,
+        policy=AllocatorPolicy(depth_profile="backward_fisher", sensitivity_path=str(sens_p)),
+        protocol_options=opts,
+    )
+    assert plan.summary["depth_profile"] == "loaded_json"
+    assert plan.realized_eff_bpw <= 3.0 + 1e-4
 

@@ -545,6 +545,29 @@ def test_backward_fisher_sensitivity_hook_and_quant_reuse(tmp_path: Path) -> Non
     )
     assert sens_path == out_dir / "layer_sensitivity.json"
     assert sens_path.is_file()
+    saved_sens = json.loads(sens_path.read_text(encoding="utf-8"))
+    assert saved_sens["agg"] == "token_median"
+
+    # Opt-in fisher_agg="mean" and fail-closed invalid fisher_agg
+    sens_mean_path = compute_and_save_backward_fisher_sensitivity(
+        model_spec=spec,
+        calib_path=calib_path,
+        out_dir=tmp_path / "bf_survey_mean",
+        model=model,
+        fisher_agg="mean",
+        n_draws=2,
+        batch_seqs=2,
+        seed=123,
+    )
+    assert json.loads(sens_mean_path.read_text(encoding="utf-8"))["agg"] == "mean"
+    with pytest.raises(ValueError, match="Unsupported fisher_agg"):
+        compute_and_save_backward_fisher_sensitivity(
+            model_spec=spec,
+            calib_path=calib_path,
+            out_dir=tmp_path / "bf_survey_bad",
+            model=model,
+            fisher_agg="bogus",
+        )
 
     # Every parameter stayed frozen during backward (0 weight grads allocated) and flags restored
     for p in model.parameters():
@@ -1267,7 +1290,25 @@ def test_s4_and_nits_cli_guards_sensitivity_path_and_bvt_exports(
             "9",
         ]
     )
-    assert (ns_s.max_seqs, ns_s.batch_seqs, ns_s.n_draws, ns_s.seed) == (16, 4, 2, 9)
+    assert (
+        ns_s.max_seqs,
+        ns_s.batch_seqs,
+        ns_s.n_draws,
+        ns_s.seed,
+        ns_s.fisher_agg,
+    ) == (
+        16,
+        4,
+        2,
+        9,
+        "token_median",
+    )
+    ns_s_mean = ap.parse_args(
+        ["bpw-survey", "--model", str(tmp_path), "--fisher-agg", "mean"]
+    )
+    assert ns_s_mean.fisher_agg == "mean"
+    with pytest.raises(SystemExit):
+        ap.parse_args(["bpw-survey", "--model", str(tmp_path), "--fisher-agg", "bogus"])
     ns_q = ap.parse_args(
         ["quant", "--model", str(tmp_path), "--max-dual-plane-frac", "0.10"]
     )

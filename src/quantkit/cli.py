@@ -255,6 +255,7 @@ def _cmd_bpw_survey(args: argparse.Namespace) -> int:
                 out_dir=out_dir,
                 model_dir=model_dir,
                 trust_remote_code=bool(args.trust_remote_code),
+                fisher_agg=str(args.fisher_agg),
                 n_draws=int(args.n_draws),
                 batch_seqs=int(args.batch_seqs),
                 max_seqs=int(args.max_seqs) if args.max_seqs is not None else None,
@@ -269,6 +270,7 @@ def _cmd_bpw_survey(args: argparse.Namespace) -> int:
                 out_dir=Path(tmp_dir),
                 model_dir=model_dir,
                 trust_remote_code=bool(args.trust_remote_code),
+                fisher_agg=str(args.fisher_agg),
                 n_draws=int(args.n_draws),
                 batch_seqs=int(args.batch_seqs),
                 max_seqs=int(args.max_seqs) if args.max_seqs is not None else None,
@@ -357,6 +359,13 @@ def build_parser() -> argparse.ArgumentParser:
     ps.add_argument("--protocol-opt", action="append", default=[], help="Protocol option KEY=VAL (repeatable)")
     ps.add_argument("--adapter", type=str, default="auto", help="ModelAdapter name or 'auto'")
     ps.add_argument("--depth-profile", type=str, default="auto", help="Depth profile (auto|uniform|warped_hann|loaded_json|backward_fisher)")
+    ps.add_argument(
+        "--fisher-agg",
+        type=str,
+        choices=("token_median", "mean"),
+        default="token_median",
+        help="Per-token aggregation for --calib Backward-Fisher sensitivity (default: token_median)",
+    )
     ps.add_argument("--max-seqs", type=int, default=None, help="Max calibration sequences for --calib Backward-Fisher pass")
     ps.add_argument("--batch-seqs", type=int, default=1, help="Microbatch size for --calib Backward-Fisher pass (default: 1)")
     ps.add_argument("--n-draws", type=int, default=1, help="Rademacher Fisher draws per batch for --calib (default: 1)")
