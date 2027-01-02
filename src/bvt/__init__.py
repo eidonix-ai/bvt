@@ -38,6 +38,7 @@ from .causal_sensitivity import (
     partition_layer_blocks,
     sample_rademacher_fisher_grad,
     summarize_stage_sensitivity,
+    validate_backward_fisher_agg,
 )
 from .eb_moe_gauge import (
     EBMoEPriorConfig,
@@ -216,5 +217,6 @@ __all__ = [
     "stride_perm_before_h128",
     "summarize_stage_sensitivity",
     "unpack_n32k64_to_w_hat",
+    "validate_backward_fisher_agg",
     "verify_dyadic_int8_alignment",
 ]

@@ -185,7 +185,7 @@ class BpwSurveyResult:
 def _write_json_atomic(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.parent / f".tmp_{path.name}.{os.getpid()}"
-    data = json.dumps(payload, indent=2, sort_keys=False) + "\n"
+    data = json.dumps(payload, indent=2, sort_keys=False, allow_nan=False) + "\n"
     with tmp.open("w", encoding="utf-8") as f:
         f.write(data)
         f.flush()
@@ -1107,19 +1107,11 @@ def compute_and_save_backward_fisher_sensitivity(
     and `quantkit quant --sensitivity` (`LoadedSensitivityJsonProfile`).
     """
     from bvt.causal_sensitivity import (
-        VALID_BACKWARD_FISHER_AGGS,
         compute_backward_fisher_sensitivity,
+        validate_backward_fisher_agg,
     )
 
-    if (
-        not isinstance(fisher_agg, str)
-        or fisher_agg.strip().lower() not in VALID_BACKWARD_FISHER_AGGS
-    ):
-        raise ValueError(
-            f"Unsupported fisher_agg={fisher_agg!r} "
-            f"(valid: {', '.join(repr(a) for a in VALID_BACKWARD_FISHER_AGGS)})"
-        )
-    fisher_agg_norm = fisher_agg.strip().lower()
+    fisher_agg_norm = validate_backward_fisher_agg(fisher_agg, param_name="fisher_agg")
 
     mtp_set = set(model_spec.mtp_layers)
     main_layers = [int(l) for l in model_spec.quant_layers if int(l) not in mtp_set]

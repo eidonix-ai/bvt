@@ -30,6 +30,7 @@ from bvt import (
     ALL_RATE_CODE_BPW,
     ALL_RATE_IDS,
     ALL_RATE_SB_BYTES,
+    BackwardFisherHookManager,
     DEFAULT_R300_CODE_MSE,
     DEFAULT_R300_NOISE_REL,
     RATE_IDS,
@@ -1053,6 +1054,55 @@ def test_causal_attention_assistant_mask_preserves_prompt_kv_and_dense_vs_moe_pa
         assert pred > 1e-4 and gt > 1e-4
         assert abs(pred - gt) / gt < 0.25, f"L{l_idx}: pred={pred:.6f} vs gt={gt:.6f}"
 
+    # B2 regression: default agg="token_median" MUST ALSO preserve prompt KV-cache sensitivity on L0,
+    # match dense [B, T, H] vs flattened [N_routed, H] bit-for-bit, ignore trailing pad garbage,
+    # and keep BackwardFisherHookManager.matrix_sums identical to agg="mean"!
+    res_med_dense = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [x_pad_garbage],
+        lambda x: (model(x.detach().requires_grad_(True), flatten_l0=False), valid_mask),
+        freeze_model=model,
+        n_draws=64,
+        seed=777,
+    )
+    res_med_clean = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [x_clean],
+        lambda x: (model(x.detach().requires_grad_(True), flatten_l0=False), valid_mask),
+        freeze_model=model,
+        n_draws=64,
+        seed=777,
+    )
+    res_med_flat = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [x_pad_garbage],
+        lambda x: (model(x.detach().requires_grad_(True), flatten_l0=True), valid_mask),
+        freeze_model=model,
+        n_draws=64,
+        seed=777,
+    )
+    assert res_med_dense.agg == "token_median"
+    for l_idx in (0, 1):
+        assert abs(res_med_dense.raw_layer_fisher[l_idx] - res_med_clean.raw_layer_fisher[l_idx]) < 1e-6
+        assert abs(res_med_dense.raw_layer_fisher[l_idx] - res_med_flat.raw_layer_fisher[l_idx]) < 1e-6
+    # L0 must retain prompt KV sensitivity (up ~10x vs broken vm-dropping 1.56e-4 / L0/L1=0.072)
+    assert res_med_dense.predicted_r300_kl[0] > 1e-3
+    assert res_med_dense.raw_layer_fisher[0] > 0.5 * res_med_dense.raw_layer_fisher[1]
+
+    # Direct manager matrix_sums parity between agg="mean" and agg="token_median" under assistant mask
+    mgr_sums = {}
+    for agg_mode in ("mean", "token_median"):
+        with BackwardFisherHookManager(layer_mods, freeze_model=model, agg=agg_mode) as mgr:
+            logits_m = model(x_pad_garbage.detach().requires_grad_(True), flatten_l0=False)
+            loss_m, _ = fisher_pseudo_loss(
+                logits_m, valid_mask=valid_mask, generator=torch.Generator().manual_seed(777)
+            )
+            loss_m.backward()
+            mgr.commit_step()
+            mgr_sums[agg_mode] = {lay: dict(mgr.matrix_sums[lay]) for lay in (0, 1)}
+    assert abs(mgr_sums["mean"][0]["l0"] - mgr_sums["token_median"][0]["l0"]) < 1e-5
+    assert abs(mgr_sums["mean"][1]["l1"] - mgr_sums["token_median"][1]["l1"]) < 1e-5
+
     # Verify S6: routed MoE exec counts when e0 gets 0 tokens on batch 0 and e1 gets 0 on batch 1,
     # and distinct draws across draw_idx >= 1!
     e0 = torch.nn.Linear(8, 8, bias=False)
@@ -1866,16 +1916,13 @@ def test_backward_fisher_token_median_valid_mask_excludes_padded_tokens() -> Non
             < 1e-6
         )
 
-    # Direct BackwardFisherHookManager check: token sample pool contains ONLY valid_mask=True tokens
-    from bvt import BackwardFisherHookManager
-
+    # Direct BackwardFisherHookManager check: token sample pool contains ONLY active tokens
     with BackwardFisherHookManager(layer_mods, freeze_model=model, agg="token_median") as mgr:
         logits = model(x_b2_garbage.detach().requires_grad_(True))
         loss, n_val = fisher_pseudo_loss(
             logits, valid_mask=vm_b2, generator=torch.Generator().manual_seed(7)
         )
         assert n_val == 8
-        mgr.set_step_valid_mask(vm_b2)
         loss.backward()
         mgr.commit_step()
         assert mgr.get_matrix_token_samples(0, "l0").numel() == 8
@@ -1884,7 +1931,6 @@ def test_backward_fisher_token_median_valid_mask_excludes_padded_tokens() -> Non
 
 def test_backward_fisher_invalid_agg_and_json_roundtrip(tmp_path: Path) -> None:
     """Verify invalid `agg` raises ValueError fail-closed and `token_median` JSON roundtrips cleanly."""
-    from bvt import BackwardFisherHookManager
     from quantkit.core.allocator import LoadedSensitivityJsonProfile
 
     torch.manual_seed(1337)
@@ -1964,4 +2010,330 @@ def test_backward_fisher_invalid_agg_and_json_roundtrip(tmp_path: Path) -> None:
     )
     assert plan.summary["depth_profile"] == "loaded_json"
     assert plan.realized_eff_bpw <= 3.0 + 1e-4
+
+
+def test_backward_fisher_routed_moe_padding_and_cold_expert() -> None:
+    """B1 & S5 regression: routed MoE [N_routed, D] with 75% uniform padding, 25% <pad>-concentrated
+    routing to e0, and cold unrouted experts never collapses active experts to 0.0.
+    """
+    torch.manual_seed(202702)
+
+    class _HybridDenseMoE(torch.nn.Module):
+        def __init__(self, d: int = 16, v: int = 24, n_exp: int = 4) -> None:
+            super().__init__()
+            self.dense = torch.nn.Linear(d, d, bias=False)
+            self.experts = torch.nn.ModuleList(
+                [torch.nn.Linear(d, d, bias=False) for _ in range(n_exp)]
+            )
+            self.head = torch.nn.Linear(d, v, bias=False)
+            # Clone identical weights into all experts so L0 and L1 have comparable scale
+            with torch.no_grad():
+                for exp in self.experts:
+                    exp.weight.copy_(self.dense.weight)
+
+        def forward(self, x: torch.Tensor, route_idx: torch.Tensor) -> torch.Tensor:
+            b, t, d = x.shape
+            h = x + self.dense(x)
+            flat_h = h.reshape(b * t, d)
+            flat_r = route_idx.reshape(b * t)
+            moe_out = torch.zeros_like(flat_h)
+            for e_id, exp in enumerate(self.experts):
+                pos = torch.nonzero(flat_r == e_id, as_tuple=False).squeeze(-1)
+                if pos.numel() > 0:
+                    moe_out = moe_out.index_add(0, pos, exp(flat_h.index_select(0, pos)))
+            return self.head((flat_h + moe_out).reshape(b, t, d))
+
+    model = _HybridDenseMoE()
+    layer_mods = {
+        0: {"dense": model.dense},
+        1: {f"e{i}": model.experts[i] for i in range(4)},
+    }
+
+    # 1) 75% uniform padding (T=32, only 8 valid tokens): router dispatches ALL tokens including pads!
+    x_unpad = torch.randn(2, 8, 16)
+    r_unpad = torch.arange(16).reshape(2, 8) % 4
+    x_pad75 = torch.zeros(2, 32, 16)
+    x_pad75[:, :8, :] = x_unpad
+    x_pad75[:, 8:, :] = 25.0
+    r_pad75 = torch.arange(64).reshape(2, 32) % 4
+    vm_pad75 = torch.zeros(2, 32, dtype=torch.bool)
+    vm_pad75[:, :8] = True
+
+    res_unpad = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [(x_unpad, r_unpad)],
+        lambda b: model(b[0].detach().requires_grad_(True), b[1]),
+        freeze_model=model,
+        n_draws=4,
+        seed=17,
+    )
+    res_pad75 = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [(x_pad75, r_pad75)],
+        lambda b: (model(b[0].detach().requires_grad_(True), b[1]), vm_pad75),
+        freeze_model=model,
+        n_draws=4,
+        seed=17,
+    )
+    # Neither L1 nor any active expert collapses to 0.0 / eps!
+    assert res_pad75.raw_layer_fisher[1] > 0.25 * res_unpad.raw_layer_fisher[1]
+    for e_name in ("e0", "e1", "e2", "e3"):
+        assert res_pad75.layers[1].matrix_fisher[e_name] > 1e-4
+
+    # 2) 25% global padding where ALL <pad> tokens concentrate on expert e0
+    x_pad25 = torch.randn(2, 16, 16)
+    r_pad25 = torch.arange(32).reshape(2, 16) % 4
+    r_pad25[:, 12:] = 0  # Every padded token routes strictly to e0!
+    vm_pad25 = torch.zeros(2, 16, dtype=torch.bool)
+    vm_pad25[:, :12] = True
+    res_pad25 = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [(x_pad25, r_pad25)],
+        lambda b: (model(b[0].detach().requires_grad_(True), b[1]), vm_pad25),
+        freeze_model=model,
+        n_draws=4,
+        seed=19,
+    )
+    assert res_pad25.layers[1].matrix_fisher["e0"] > 1e-4
+    # e0 should remain on the same scale as e1..e3 (never zeroed out!)
+    peer_mean = sum(res_pad25.layers[1].matrix_fisher[f"e{i}"] for i in (1, 2, 3)) / 3.0
+    assert res_pad25.layers[1].matrix_fisher["e0"] > 0.25 * peer_mean
+
+    # 3) Cold unrouted expert e3 (0 routed tokens) -> 0.0 cleanly; all-cold layer -> ratios are None
+    r_cold = torch.arange(16).reshape(2, 8) % 3  # routes only to e0, e1, e2; e3 gets 0 tokens
+    res_cold = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [(x_unpad, r_cold)],
+        lambda b: model(b[0].detach().requires_grad_(True), b[1]),
+        freeze_model=model,
+        n_draws=2,
+        seed=23,
+    )
+    assert res_cold.layers[1].matrix_fisher["e3"] == 0.0
+    assert res_cold.layers[1].matrix_fisher["e0"] > 1e-4
+
+    # Layer tracking ONLY the cold expert e3 has raw_fisher == eps and None diagnostic ratios
+    res_all_cold = compute_backward_fisher_sensitivity(
+        {0: {"dense": model.dense}, 1: {"e3": model.experts[3]}},
+        [(x_unpad, r_cold)],
+        lambda b: model(b[0].detach().requires_grad_(True), b[1]),
+        freeze_model=model,
+        n_draws=2,
+        seed=23,
+    )
+    assert res_all_cold.layers[1].matrix_fisher["e3"] == 0.0
+    assert res_all_cold.layers[1].mean_to_median_ratio is None
+    assert res_all_cold.layers[1].p99_to_median_ratio is None
+
+
+def test_backward_fisher_looped_routed_moe_no_shape_coincidence() -> None:
+    """B3 regression: looped routed MoE [N_routed, D] executing C0 + C1 never adds unrelated tokens
+    when N_0 == N_1, has no discontinuity between N_0 == N_1 and N_0 != N_1, and preserves exact
+    per-cycle sample counts across mixed batches.
+    """
+    torch.manual_seed(202703)
+    d, v = 16, 20
+
+    class _LoopedRoutedMoE(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.e0 = torch.nn.Linear(d, d, bias=False)
+            self.e1 = torch.nn.Linear(d, d, bias=False)
+            self.head = torch.nn.Linear(d, v, bias=False)
+
+        def _moe_step(self, h: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
+            b, t, dd = h.shape
+            fh = h.reshape(b * t, dd)
+            fr = r.reshape(b * t)
+            out = torch.zeros_like(fh)
+            for idx, mod in ((0, self.e0), (1, self.e1)):
+                pos = torch.nonzero(fr == idx, as_tuple=False).squeeze(-1)
+                if pos.numel() > 0:
+                    out = out.index_add(0, pos, mod(fh.index_select(0, pos)))
+            return (fh + out).reshape(b, t, dd)
+
+        def forward(self, x: torch.Tensor, r_c0: torch.Tensor, r_c1: torch.Tensor) -> torch.Tensor:
+            # Physical MoE executes Cycle 0 then Cycle 1 with independent routing
+            h = self._moe_step(x, r_c0)
+            h = self._moe_step(h, r_c1)
+            return self.head(h)
+
+    model = _LoopedRoutedMoE()
+    layer_mods = {0: {"e0": model.e0, "e1": model.e1}}
+
+    # 1) Mixed batches: Batch 0 has N_0 == N_1 == 5, Batch 1 has N_0 = 4, N_1 = 6
+    x0 = torch.randn(1, 10, d)
+    r0_c0 = torch.tensor([[0, 0, 0, 0, 0, 1, 1, 1, 1, 1]])
+    r0_c1 = torch.tensor([[1, 1, 1, 1, 1, 0, 0, 0, 0, 0]])
+    x1 = torch.randn(1, 10, d)
+    r1_c0 = torch.tensor([[0, 0, 0, 0, 1, 1, 1, 1, 1, 1]])
+    r1_c1 = torch.tensor([[0, 0, 0, 0, 0, 0, 1, 1, 1, 1]])
+
+    with BackwardFisherHookManager(layer_mods, freeze_model=model, agg="token_median") as mgr:
+        for xb, rc0, rc1 in ((x0, r0_c0, r0_c1), (x1, r1_c0, r1_c1)):
+            logits = model(xb.detach().requires_grad_(True), rc0, rc1)
+            loss, _ = fisher_pseudo_loss(logits, generator=torch.Generator().manual_seed(31))
+            loss.backward()
+            mgr.commit_step()
+        # Exact forward-ordered per-cycle counts: C0 has 5+4=9, C1 has 5+6=11, total=20 (never 15!)
+        assert mgr.get_matrix_token_samples(0, "e0", cycle=0).numel() == 9
+        assert mgr.get_matrix_token_samples(0, "e0", cycle=1).numel() == 11
+        assert mgr.get_matrix_token_samples(0, "e0").numel() == 20
+
+    # 2) Heavy-tailed inputs: N_0 == N_1 (50, 50) vs N_0 = 51, N_1 = 49 has ZERO ~2x jump!
+    x_ht = torch.randn(1, 100, d) * torch.exp(1.8 * torch.randn(1, 100, 1))
+    r_eq_c0 = torch.zeros(1, 100, dtype=torch.long)
+    r_eq_c0[:, 50:] = 1
+    r_eq_c1 = torch.ones(1, 100, dtype=torch.long)
+    r_eq_c1[:, 50:] = 0
+
+    r_neq_c0 = r_eq_c0.clone()
+    r_neq_c0[:, 50] = 0  # N_0 = 51
+    r_neq_c1 = r_eq_c1.clone()
+    r_neq_c1[:, 50] = 1  # N_1 = 49
+
+    res_eq = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [(x_ht, r_eq_c0, r_eq_c1)],
+        lambda b: model(b[0].detach().requires_grad_(True), b[1], b[2]),
+        freeze_model=model,
+        n_draws=8,
+        seed=55,
+    )
+    res_neq = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [(x_ht, r_neq_c0, r_neq_c1)],
+        lambda b: model(b[0].detach().requires_grad_(True), b[1], b[2]),
+        freeze_model=model,
+        n_draws=8,
+        seed=55,
+    )
+    ratio = res_eq.layers[0].matrix_fisher["e0"] / res_neq.layers[0].matrix_fisher["e0"]
+    assert 0.75 < ratio < 1.35, f"Unexpected N0==N1 vs N0!=N1 jump: ratio={ratio:.3f}"
+
+
+def test_backward_fisher_numerical_safety_and_exception_cleanup() -> None:
+    """S1 & S4 regression: masked-pad 0.0*inf=NaN safety, FP64 loop sum overflow safety
+    (strict RFC 8259 JSON allow_nan=False), FP64 matrix_sums safety, and exception cleanup.
+    """
+    torch.manual_seed(202704)
+    l0 = torch.nn.Linear(12, 12, bias=False)
+    head = torch.nn.Linear(12, 16, bias=False)
+    model = torch.nn.Sequential(l0, torch.nn.SiLU(), head)
+    layer_mods = {0: {"l0": l0}}
+
+    # 1) S1a: Masked-out trailing pad with 1e25 (x_n2 = +inf, g_w = 0.0) must NOT trigger 0*inf=NaN!
+    x_clean = torch.zeros(2, 8, 12)
+    x_clean[:, :4, :] = torch.randn(2, 4, 12)
+    x_inf_pad = x_clean.clone()
+    x_inf_pad[:, 4:, :] = 1e25  # x_n2 == +inf on padded tokens!
+    vm = torch.zeros(2, 8, dtype=torch.bool)
+    vm[:, :4] = True
+
+    for agg_mode in ("token_median", "mean"):
+        r_clean = compute_backward_fisher_sensitivity(
+            layer_mods,
+            [x_clean],
+            lambda x: (model(x.detach().requires_grad_(True)), vm),
+            freeze_model=model,
+            agg=agg_mode,
+            seed=11,
+        )
+        r_inf = compute_backward_fisher_sensitivity(
+            layer_mods,
+            [x_inf_pad],
+            lambda x: (model(x.detach().requires_grad_(True)), vm),
+            freeze_model=model,
+            agg=agg_mode,
+            seed=11,
+        )
+        assert math.isfinite(r_inf.raw_layer_fisher[0])
+        assert abs(r_inf.raw_layer_fisher[0] - r_clean.raw_layer_fisher[0]) < 1e-6
+
+    # 2) S1b + S1c + B3: Looped dense layer with ~2e38 FP32 spike in BOTH C0 and C1
+    #    must stay finite in FP64 loop sum & matrix_sums and emit strict RFC 8259 JSON!
+    class _ScaleGradMask(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, x: torch.Tensor, mask: torch.Tensor, s: float) -> torch.Tensor:
+            ctx.save_for_backward(mask)
+            ctx.s = float(s)
+            return x
+
+        @staticmethod
+        def backward(ctx, g: torch.Tensor):
+            (m,) = ctx.saved_tensors
+            return torch.where(m.unsqueeze(-1), g * ctx.s, g), None, None
+
+    l_loop = torch.nn.Linear(8, 8, bias=False)
+    head_loop = torch.nn.Linear(8, 12, bias=False)
+    with torch.no_grad():
+        l_loop.weight.mul_(0.05)
+    loop_mod = torch.nn.ModuleList([l_loop, head_loop])
+    x_loop = torch.randn(2, 50, 8)
+    x_loop[:, :5, :] *= 200.0
+    s_mask = torch.zeros(2, 50, dtype=torch.bool)
+    s_mask[:, :5] = True
+
+    def _fwd_overflow_loop(x: torch.Tensor) -> torch.Tensor:
+        h = x.detach().requires_grad_(True)
+        h = h + l_loop(h)
+        h = h + l_loop(h)
+        # Single backward scale pushes BOTH C1 and C0 to ~2e38 (each finite in FP32,
+        # while C0 + C1 > FLT_MAX ~ 3.4e38, proving FP64 loop sum + FP64 matrix_sums safety!)
+        h = _ScaleGradMask.apply(h, s_mask, 4.0e19)
+        return head_loop(h)
+
+    res_ovf = compute_backward_fisher_sensitivity(
+        {0: {"l_loop": l_loop}},
+        [x_loop],
+        _fwd_overflow_loop,
+        freeze_model=loop_mod,
+        agg="token_median",
+        seed=7,
+    )
+    assert math.isfinite(res_ovf.raw_layer_fisher[0])
+    assert res_ovf.layers[0].mean_to_median_ratio is not None
+    assert math.isfinite(res_ovf.layers[0].mean_to_median_ratio)
+    assert res_ovf.layers[0].p99_to_median_ratio is not None
+    assert math.isfinite(res_ovf.layers[0].p99_to_median_ratio)
+    payload_ovf = res_ovf.to_sensitivity_json()
+    # Must serialize strictly with allow_nan=False (zero Infinity / NaN!)
+    serialized = json.dumps(payload_ovf, allow_nan=False)
+    assert "Infinity" not in serialized and "NaN" not in serialized
+
+    # Verify the spike genuinely exceeds FP32 FLT_MAX in both C0+C1 loop sum and matrix_sums!
+    with BackwardFisherHookManager({0: {"l_loop": l_loop}}, freeze_model=loop_mod, agg="token_median") as mgr_ovf:
+        logits_ovf = _fwd_overflow_loop(x_loop)
+        loss_ovf, _ = fisher_pseudo_loss(logits_ovf, generator=torch.Generator().manual_seed(7))
+        loss_ovf.backward()
+        mgr_ovf.commit_step()
+        samp_ovf = mgr_ovf.get_matrix_token_samples(0, "l_loop")
+        f32_max = float(torch.finfo(torch.float32).max)
+        assert samp_ovf.dtype == torch.float64
+        assert float(samp_ovf.max().item()) > f32_max
+        assert math.isfinite(mgr_ovf.matrix_sums[0]["l_loop"])
+        assert mgr_ovf.matrix_sums[0]["l_loop"] > f32_max
+
+    # 3) S4: Exception mid-backward unconditionally removes hooks, restores requires_grad, clears pending state
+    for p in model.parameters():
+        assert p.requires_grad is True
+    mgr_exc = BackwardFisherHookManager(layer_mods, freeze_model=model, agg="token_median")
+
+    def _boom_hook(_g: torch.Tensor) -> None:
+        raise RuntimeError("boom mid-backward")
+
+    with pytest.raises(RuntimeError, match="boom mid-backward"):
+        with mgr_exc:
+            x_e = torch.randn(1, 4, 12, requires_grad=True)
+            h_e = l0(x_e)
+            h_e.register_hook(_boom_hook)
+            logits_e = head(torch.nn.functional.silu(h_e))
+            loss_e, _ = fisher_pseudo_loss(logits_e, generator=torch.Generator().manual_seed(3))
+            loss_e.backward()
+
+    assert mgr_exc._handles == []
+    assert mgr_exc._step_records[0]["l0"] == []
+    assert mgr_exc._step_mat_counts[0]["l0"] == 0
+    for p in model.parameters():
+        assert p.requires_grad is True
 
