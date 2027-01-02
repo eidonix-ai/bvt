@@ -352,8 +352,6 @@ void bvt4_l16_turbo_fast_kernel(
     static_assert(CTA_THREADS >= 64 && CTA_THREADS <= 256 && (CTA_THREADS % 32) == 0,
                   "CTA_THREADS must be a warp multiple in [64, 256]");
     constexpr int D_PAIRS = 64;
-    static_assert(CTA_THREADS >= 64 && CTA_THREADS <= 256 && (CTA_THREADS % 32) == 0,
-                  "CTA_THREADS must be a warp multiple in [64, 256]");
     constexpr int S = 1 << S_BITS;
     constexpr int S_MASK = S - 1;
     constexpr int SHIFT_HI = S_BITS - K_STEP;

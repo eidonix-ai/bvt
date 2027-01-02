@@ -340,6 +340,8 @@ def compute_ldlq_coding_gain(
     k = h.shape[0]
     if k == 0:
         raise ValueError("hessian_rot must be non-empty")
+    if not bool(torch.isfinite(h).all()):
+        raise ValueError("hessian_rot must contain only finite values")
     h = 0.5 * (h + h.T)
     tr_raw = float(torch.diagonal(h).sum().item())
     if not math.isfinite(tr_raw) or tr_raw <= 0.0:
