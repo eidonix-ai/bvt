@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -80,6 +79,7 @@ class MockToyProtocol(QuantProtocol):
         prepped_hessians: Optional[Sequence[Any]],
         row_weights: Optional[Sequence[torch.Tensor]] = None,
         *,
+        role: Optional[str] = None,
         layer_ctx: Optional[LayerContext] = None,
         options: Mapping[str, Any],
     ) -> List[EncodedMatrix]:

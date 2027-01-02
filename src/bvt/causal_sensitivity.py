@@ -35,6 +35,7 @@ Provides two complementary causal sensitivity estimators that replace the broken
 """
 from __future__ import annotations
 
+import importlib
 import math
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
@@ -43,25 +44,12 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+_BVT_V41_PKG = "src.bvt_v41" if (__package__ and __package__.startswith("src.")) else "bvt_v41"
+_hann_smooth_log = importlib.import_module(f"{_BVT_V41_PKG}.jackson_allocator").hann_smooth_log
+_RATE_N01_MSE: Dict[int, float] = importlib.import_module(f"{_BVT_V41_PKG}.turbo_codec").RATE_N01_MSE
+
 DEFAULT_R300_NOISE_REL: float = 0.133  # 17.5 dB SNR: 10**(-17.5/20) ~= 0.13335, sigma^2 ~= 0.0177
-DEFAULT_R300_CODE_MSE: float = 0.01775  # BVT v4.1/v4.2 L=16 R300 N(0,1) MSE (~17.51 dB SNR)
-
-
-def _hann_smooth_log(log_vals: Sequence[float], radius: int = 2) -> List[float]:
-    n = len(log_vals)
-    if n == 0 or radius <= 0:
-        return [float(x) for x in log_vals]
-    taps = [0.5 * (1.0 + math.cos(math.pi * k / (radius + 1))) for k in range(-radius, radius + 1)]
-    out: List[float] = []
-    for i in range(n):
-        num = 0.0
-        den = 0.0
-        for dk, w in zip(range(-radius, radius + 1), taps):
-            j = min(max(i + dk, 0), n - 1)
-            num += w * float(log_vals[j])
-            den += w
-        out.append(num / den)
-    return out
+DEFAULT_R300_CODE_MSE: float = float(_RATE_N01_MSE[5])  # BVT v4.1/v4.2 L=16 R300 N(0,1) MSE (~17.51 dB SNR)
 
 
 @dataclass(frozen=True)
@@ -194,20 +182,18 @@ def sample_rademacher_fisher_grad(
         raise ValueError("logits must have at least 1 dimension (vocab axis)")
     probs = F.softmax(logits.detach().float(), dim=-1)
     sp = probs.sqrt()
-    xi = (
-        torch.randint(
-            0, 2, probs.shape, device=probs.device, generator=generator, dtype=torch.int8
-        ).float()
-        * 2.0
-        - 1.0
-    )
-    spxi = sp * xi
-    v = spxi - probs * spxi.sum(dim=-1, keepdim=True)
+    # Keep Rademacher signs in int8 ({-1, +1}) and update sp/probs in-place to cut peak [B, T, V] VRAM
+    xi = torch.randint(0, 2, probs.shape, device=probs.device, generator=generator, dtype=torch.int8)
+    xi.mul_(2).sub_(1)
+    sp.mul_(xi)
+    probs.mul_(sp.sum(dim=-1, keepdim=True))
+    sp.sub_(probs)
+    v = sp
     if valid_mask is not None:
         m = valid_mask.to(device=v.device, dtype=torch.bool)
         if m.shape != v.shape[:-1]:
             raise ValueError(f"valid_mask shape {tuple(m.shape)} != token shape {tuple(v.shape[:-1])}")
-        v = v * m.unsqueeze(-1).float()
+        v.mul_(m.unsqueeze(-1))
     return v
 
 
@@ -237,18 +223,19 @@ def fisher_pseudo_loss(
         if m.shape != tok_shape:
             raise ValueError(f"valid_mask shape {tuple(m.shape)} != token shape {tuple(tok_shape)}")
         n_valid = int(m.sum().item())
-        if n_valid == 0:
-            raise ValueError("valid_mask contains zero active tokens")
     else:
         m = None
-        n_valid = 1
-        for d in tok_shape:
-            n_valid *= int(d)
+        n_valid = math.prod(int(d) for d in tok_shape) if tok_shape else 1
+    if n_valid == 0:
+        raise ValueError("fisher_pseudo_loss received zero active tokens")
 
     mode_l = mode.strip().lower()
     if mode_l == "rademacher_sqrt_p":
         v = sample_rademacher_fisher_grad(logits, valid_mask=m, generator=generator)
-        loss = (logits.float() * v).sum()
+        # Mask out -inf vocab entries (where v == 0) before multiplying so (-inf) * 0 never yields NaN
+        z_f = logits.float()
+        z_safe = torch.where(v != 0.0, z_f, torch.zeros((), device=z_f.device, dtype=z_f.dtype))
+        loss = (z_safe * v).sum()
         return loss, n_valid
     if mode_l == "categorical":
         with torch.no_grad():
@@ -259,7 +246,7 @@ def fisher_pseudo_loss(
         log_p = F.log_softmax(logits.float(), dim=-1)
         picked = log_p.gather(-1, c_samp.unsqueeze(-1)).squeeze(-1)
         if m is not None:
-            picked = picked * m.float()
+            picked = torch.where(m, picked, torch.zeros((), device=picked.device, dtype=picked.dtype))
         return picked.sum(), n_valid
     raise ValueError(f"Unsupported fisher_pseudo_loss mode={mode!r} (valid: 'rademacher_sqrt_p', 'categorical')")
 
@@ -355,11 +342,24 @@ def compute_ldlq_coding_gain(
         raise ValueError("hessian_rot must be non-empty")
     h = 0.5 * (h + h.T)
     tr_raw = float(torch.diagonal(h).sum().item())
-    mean_d = max(tr_raw / float(k), eps)
-    h_d = h.clone()
-    h_d.diagonal().add_(float(damp) * mean_d)
+    if not math.isfinite(tr_raw) or tr_raw <= 0.0:
+        raise ValueError(f"hessian_rot must have finite positive trace, got {tr_raw}")
+    # Scale-invariant FP64 trace normalization before damping (exact even at 1e-18 * H)
+    mean_d = tr_raw / float(k)
+    h_unit = h / mean_d
+    eye = torch.eye(k, device=h.device, dtype=torch.float64)
+    h_d = h_unit + float(damp) * eye
+    chol: Optional[torch.Tensor] = None
+    for jitter in (0.0, 1e-6, 1e-4, 1e-2, 1e-1, 1.0):
+        cand = h_d if jitter == 0.0 else (h_d + jitter * eye)
+        l_cand, info = torch.linalg.cholesky_ex(cand)
+        if int(info.item()) == 0 and bool(torch.isfinite(l_cand).all()):
+            chol = l_cand
+            h_d = cand
+            break
+    if chol is None:
+        return 1.0
     tr_d = max(float(torch.diagonal(h_d).sum().item()), eps)
-    chol = torch.linalg.cholesky(h_d)
     d2_sum = float(torch.diagonal(chol).pow(2).sum().item())
     return max(min(d2_sum / tr_d, 1.0), eps)
 
@@ -398,12 +398,23 @@ class BackwardFisherHookManager:
         self.matrix_sums: Dict[int, Dict[str, float]] = {
             l: {name: 0.0 for name in mods} for l, mods in self.layer_modules.items()
         }
+        self.matrix_exec_counts: Dict[int, Dict[str, int]] = {
+            l: {name: 0 for name in mods} for l, mods in self.layer_modules.items()
+        }
+        self._step_mat_counts: Dict[int, Dict[str, int]] = {
+            l: {name: 0 for name in mods} for l, mods in self.layer_modules.items()
+        }
+        self._committed_layer_execs: Dict[int, int] = {l: 0 for l in self.layer_modules}
         self.layer_exec_counts: Dict[int, int] = {l: 0 for l in self.layer_modules}
-        self._current_valid_mask: Optional[torch.Tensor] = None
 
-    def set_valid_mask(self, valid_mask: Optional[torch.Tensor]) -> None:
-        """Set optional `[B, T]` boolean token mask for the active forward/backward microbatch."""
-        self._current_valid_mask = valid_mask
+    def commit_step(self) -> None:
+        """Commit per-step execution counts so routed MoE layers count every active microbatch."""
+        for lay, m_counts in self._step_mat_counts.items():
+            step_max = max(m_counts.values(), default=0)
+            self._committed_layer_execs[lay] += step_max
+            self.layer_exec_counts[lay] = self._committed_layer_execs[lay]
+            for mname in m_counts:
+                m_counts[mname] = 0
 
     def __enter__(self) -> "BackwardFisherHookManager":
         if self._freeze_model is not None:
@@ -412,31 +423,43 @@ class BackwardFisherHookManager:
                 p.requires_grad_(False)
 
         for l_idx, mods in self.layer_modules.items():
-            first_key = next(iter(mods.keys()))
             for name, mod in mods.items():
                 w = mod.weight.detach()
                 # Mean squared weight per output row: ||W_{i,:}||_2^2 / K (tiny 1D FP32 vector)
                 row_ms = w.float().pow(2).mean(dim=-1)
                 self._row_ms[(l_idx, name)] = row_ms
-                is_first = name == first_key
 
-                def _make_hook(lay: int, mname: str, rvec: torch.Tensor, count_exec: bool):
+                def _make_hook(lay: int, mname: str, rvec: torch.Tensor):
                     def _fh(module: nn.Module, inp: Tuple[torch.Tensor, ...], out: torch.Tensor) -> None:
                         if not isinstance(out, torch.Tensor) or not out.requires_grad:
                             return
-                        x_det = inp[0].detach()
+                        # Reduce immediately to scalar [B, T] (or [N_routed]) squared norm so full
+                        # [B, T, K] activation tensors are never retained in VRAM during backward!
+                        x_n2 = inp[0].detach().float().pow(2).sum(dim=-1)
 
                         def _gh(grad_out: torch.Tensor) -> None:
-                            if count_exec:
-                                self.layer_exec_counts[lay] += 1
-                            # Align mask only when token dimensions match (handles both dense [B, T, H]
-                            # and flattened routed MoE expert batches [N_routed, H] cleanly!)
-                            vm = self._current_valid_mask
-                            if vm is not None and tuple(vm.shape) != tuple(grad_out.shape[:-1]):
-                                vm = None
-                            val = accumulate_linear_weight_fisher(
-                                x_det, grad_out, rvec, valid_mask=vm
+                            self.matrix_exec_counts[lay][mname] += 1
+                            self._step_mat_counts[lay][mname] += 1
+                            self.layer_exec_counts[lay] = self._committed_layer_execs[lay] + max(
+                                self._step_mat_counts[lay].values()
                             )
+                            gf = grad_out.detach().float()
+                            if x_n2.shape != gf.shape[:-1]:
+                                raise ValueError(
+                                    f"Layer {lay} ({mname}) x_n2 shape {tuple(x_n2.shape)} != "
+                                    f"grad_out token shape {tuple(gf.shape[:-1])}"
+                                )
+                            rv = rvec.to(device=gf.device, dtype=torch.float32)
+                            # Always accumulate with valid_mask=None: fisher_pseudo_loss already
+                            # zeroes logit gradients on ~valid_mask (so trailing padding gets
+                            # grad_out == 0 while prompt KV-cache sensitivity on attended tokens
+                            # is preserved consistently across dense and routed MoE layers!).
+                            g_w = (gf.pow(2) * rv).sum(dim=-1)
+                            val = 0.5 * float((g_w * x_n2.to(device=gf.device)).sum().item())
+                            if not math.isfinite(val):
+                                raise ValueError(
+                                    f"Non-finite Backward-Fisher accumulation on layer {lay} ({mname}): {val}"
+                                )
                             self.matrix_sums[lay][mname] += val
 
                         out.register_hook(_gh)
@@ -444,7 +467,7 @@ class BackwardFisherHookManager:
                     return _fh
 
                 self._handles.append(
-                    mod.register_forward_hook(_make_hook(l_idx, name, row_ms, is_first))
+                    mod.register_forward_hook(_make_hook(l_idx, name, row_ms))
                 )
         return self
 
@@ -453,7 +476,6 @@ class BackwardFisherHookManager:
             h.remove()
         self._handles.clear()
         self._row_ms.clear()
-        self._current_valid_mask = None
         for p, orig in self._saved_req_grad:
             p.requires_grad_(orig)
         self._saved_req_grad.clear()
@@ -524,10 +546,10 @@ def compute_backward_fisher_sensitivity(
         raise ValueError("batches must be non-empty")
 
     total_tokens = 0
-    gen_by_device: Dict[torch.device, torch.Generator] = {}
 
     with BackwardFisherHookManager(layer_modules, freeze_model=freeze_model) as mgr:
         for draw_idx in range(int(n_draws)):
+            gen_by_device: Dict[torch.device, torch.Generator] = {}
             for batch in batch_list:
                 out = run_forward_logits(batch)
                 if isinstance(out, tuple) and len(out) == 2:
@@ -546,13 +568,12 @@ def compute_backward_fisher_sensitivity(
                 if gen is None:
                     gen = torch.Generator(device=dev).manual_seed(int(seed) + 1009 * draw_idx)
                     gen_by_device[dev] = gen
-                mgr.set_valid_mask(valid_mask)
                 loss, n_valid = fisher_pseudo_loss(
                     logits, valid_mask=valid_mask, mode=mode, generator=gen
                 )
                 loss.backward()
+                mgr.commit_step()
                 total_tokens += n_valid
-                mgr.set_valid_mask(None)
 
         matrix_sums = {l: dict(mgr.matrix_sums[l]) for l in ordered_layers}
         exec_counts = {l: int(mgr.layer_exec_counts[l]) for l in ordered_layers}
@@ -566,6 +587,8 @@ def compute_backward_fisher_sensitivity(
         mat_norm: Dict[str, float] = {}
         layer_tot = 0.0
         for mname, val in matrix_sums[l].items():
+            if not math.isfinite(val):
+                raise ValueError(f"Non-finite Backward-Fisher sum on layer {l} ({mname}): {val}")
             v_tok = val / denom_tok
             if isinstance(a_spec, Mapping):
                 mult = float(a_spec.get(mname, 1.0))
@@ -576,6 +599,8 @@ def compute_backward_fisher_sensitivity(
             if not math.isfinite(mult) or mult < 0.0:
                 raise ValueError(f"ldlq_alpha for layer {l} ({mname}) must be finite and >= 0, got {mult}")
             v_adj = max(v_tok * mult, 0.0)
+            if not math.isfinite(v_adj):
+                raise ValueError(f"Non-finite adjusted Fisher on layer {l} ({mname}): {v_adj}")
             mat_norm[mname] = v_adj
             layer_tot += v_adj
         per_layer_mat[l] = mat_norm
@@ -694,7 +719,8 @@ def compute_logit_kl(
     log_p = F.log_softmax(ref_logits.float(), dim=-1)
     log_q = F.log_softmax(pert_logits.float(), dim=-1)
     p = log_p.exp()
-    kl_tok = (p * (log_p - log_q)).sum(dim=-1).clamp_min(0.0)
+    term = torch.where(p > 0.0, p * (log_p - log_q), torch.zeros_like(p))
+    kl_tok = term.sum(dim=-1).clamp_min(0.0)
     if valid_mask is not None:
         m = valid_mask.to(device=kl_tok.device, dtype=torch.bool)
         if m.shape != kl_tok.shape:

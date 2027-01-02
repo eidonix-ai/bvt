@@ -1,6 +1,6 @@
 # BVT v4 Frozen On-Disk & Runtime ABI Specification (`bvt_v4_n32k64`)
 
-**Status:** **FROZEN (`v1.0`, December 28, 2026)** — Unanimously verified and signed off across Pure-CuTeDSL `bvt33` (`v31`, `19/19` `0 B LOCAL`), zero-offset stock `14,001 MHz / 600 W` standalone SM120 (`54/54` `0 B` spills, `28/28` prefill wins), and `bvt4_ultra_encoder.cu` (`0.0e+00` bit-exact roundtrip).
+**Status:** **FROZEN (`v1.0`, December 28, 2026)** — Unanimously verified and signed off across Pure-CuTeDSL `bvt` (`v31`, `19/19` `0 B LOCAL`), zero-offset stock `14,001 MHz / 600 W` standalone SM120 (`54/54` `0 B` spills, `28/28` prefill wins), and `bvt4_l16_turbo_prod.cu` (`0.0e+00` bit-exact roundtrip).
 
 ---
 
@@ -87,7 +87,7 @@ Because every `hyb_n32k64` superblock is stored row-major `[n_n32, n_k64, SB_BYT
   - **`w1_row_scales` (`[E, planes * I_src]` FP16):** Slice `[sub_idx * I_sub : (sub_idx + 1) * I_sub]` on gate (and `I_src + [sub_idx * I_sub : (sub_idx + 1) * I_sub]` on up when `gated=True`).
   - **`w2_codes`:** Row-major `[H // 32, I_src // 64, SB_BYTES]`. Slice axis-1 `[:, sub_idx * (I_sub // 64) : (sub_idx + 1) * (I_sub // 64), :]` (commutes identically with `within_tp_perm` and `H128_mid`).
   - **`w1_expert_offsets` / `w2_expert_offsets`:** Recomputed tightly as cumulative `128 B`-aligned byte offsets.
-  - **`w2_row_scales` (`[E, H]` FP16, including folded `beta_e`), `w1/w2_expert_rates`, and `codebook_lut_u16`:** Preserved identical (un-divided) across all `S` sub-ranks by linearity/distributivity of scalar row-scale multiplication.
+  - **`w2_row_scales` (`[E, H]` FP16, including folded `beta_e`), `w1/w2_expert_rates`, `codebook_lut_u16`, and optional `w2_codebook_lut_u16` (present when `w1_sign_xor_mode != w2_sign_xor_mode`):** Preserved identical (un-divided) across all `S` sub-ranks by linearity/distributivity of scalar row-scale multiplication.
 - **Fail-closed rejection rules (zero silent fallback):**
   1. `world_size < tp_degree` — **rejected** (distinct `w2_row_scales` across source shards cannot be merged without re-quantization).
   2. `world_size % tp_degree != 0` — **rejected**.

@@ -461,6 +461,32 @@ class HessianAndTransformEngine:
             if self.cfg.free_swiglu_perm
             else None
         )
+        resolved_sub_block_size: Optional[int] = None
+        if perm_bs is not None:
+            if self.cfg.free_swiglu_tp_perm_divisor is not None:
+                div = int(self.cfg.free_swiglu_tp_perm_divisor)
+                if div <= 0 or i_local % div != 0:
+                    raise ValueError(
+                        f"I_local={i_local} must be divisible by positive free_swiglu_tp_perm_divisor={div}"
+                    )
+                div_sub = i_local // div
+                if (
+                    self.cfg.free_swiglu_sub_block_size is not None
+                    and int(self.cfg.free_swiglu_sub_block_size) != div_sub
+                ):
+                    raise ValueError(
+                        f"Conflicting free_swiglu_sub_block_size={self.cfg.free_swiglu_sub_block_size} and "
+                        f"free_swiglu_tp_perm_divisor={div} for I_local={i_local}"
+                    )
+                resolved_sub_block_size = div_sub
+            elif self.cfg.free_swiglu_sub_block_size is not None:
+                resolved_sub_block_size = int(self.cfg.free_swiglu_sub_block_size)
+            else:
+                resolved_sub_block_size = i_local
+            layer_ctx.state["free_swiglu_perm_block_size"] = int(perm_bs)
+            layer_ctx.state["free_swiglu_sub_block_size"] = int(resolved_sub_block_size)
+            if self.cfg.free_swiglu_tp_perm_divisor is not None:
+                layer_ctx.state["free_swiglu_tp_perm_divisor"] = int(self.cfg.free_swiglu_tp_perm_divisor)
         fisher_w13_list: List[Optional[torch.Tensor]] = [None] * n_experts
         gate1_max_err = 0.0
         gate1_tested = 0
@@ -490,7 +516,11 @@ class HessianAndTransformEngine:
             if perm_bs is not None:
                 imp_m_tp = imp_m.view(tp_eff, i_local)
                 perm_tp = build_within_tp_free_swiglu_perm_gpu(
-                    imp_m_tp, block_size=perm_bs, snake=self.cfg.free_swiglu_snake
+                    imp_m_tp,
+                    block_size=perm_bs,
+                    snake=self.cfg.free_swiglu_snake,
+                    sub_block_size=self.cfg.free_swiglu_sub_block_size,
+                    tp_perm_divisor=self.cfg.free_swiglu_tp_perm_divisor,
                 )
                 offsets = (torch.arange(tp_eff, device=device) * i_local).unsqueeze(1)
                 perm_full = (perm_tp + offsets).reshape(i_full)
@@ -606,13 +636,13 @@ class HessianAndTransformEngine:
                     if self.constraints.supports_hessian_ldlq
                     else None
                 )
-                layer_ctx.state["current_role"] = "w13"
                 enc_batch = self.protocol.encode_matrix_batch(
                     ctx,
                     w_batch,
                     rid,
                     prepped,
                     row_weights=rw_batch if len(rw_batch) == len(batch_e) else None,
+                    role="w13",
                     layer_ctx=layer_ctx,
                     options=self.protocol_options,
                 )
@@ -696,13 +726,13 @@ class HessianAndTransformEngine:
                     if self.constraints.supports_hessian_ldlq
                     else None
                 )
-                layer_ctx.state["current_role"] = "w2"
                 enc_batch = self.protocol.encode_matrix_batch(
                     ctx,
                     w_batch,
                     rid,
                     prepped,
                     row_weights=None,
+                    role="w2",
                     layer_ctx=layer_ctx,
                     options=self.protocol_options,
                 )

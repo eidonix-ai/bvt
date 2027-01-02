@@ -27,12 +27,14 @@ from safetensors import safe_open
 from safetensors.torch import save_file as st_save_file_pt
 
 from bvt_v41.turbo_codec import (
+    ALL_RATE_IDS,
     BvtV4EncoderContext,
     DEFAULT_TURBO_CU_PATH,
     FROZEN_ABI_SPEC,
     RATE_CODE_BPW,
     RATE_IDS,
     RATE_KSTEP,
+    RATE_N01_MSE as BVT_N01_MSE,
     RATE_SBITS_FAST,
     RATE_SBITS_FLAGSHIP,
     SHA256_P1_4K_D4,
@@ -46,7 +48,6 @@ from bvt_v41.turbo_codec import (
     encode_batch_matrices_n32k64,
     encode_coupled_vernier_n32k64,
     fwht128_k32perm_torch,
-    inv_fwht128_k32perm_torch,
     load_bvt_v4_luts,
     unpack_n32k64_to_w_hat,
 )
@@ -65,19 +66,6 @@ from quantkit.core.types import (
     RuntimeCompatibility,
     TransformConstraints,
 )
-
-BVT_N01_MSE: Dict[int, float] = {
-    0: 0.13745,
-    1: 0.06939,
-    3: 0.03525,
-    5: 0.01775,
-    6: 0.00920,
-    7: 0.00483,
-    12: 0.00259,
-    8: 0.00132,
-    9: 0.00067,
-    10: 0.00034,
-}
 
 BVT_RATE_LABELS: Dict[int, str] = {
     0: "R150",
@@ -114,6 +102,7 @@ _ALLOWED_OPTION_KEYS = {
     "so_path",
     "grid_ctas",
     "enable_vernier",
+    "allow_split_w2_lut",
     "cuda_arch",
 }
 
@@ -146,6 +135,7 @@ class BVTProtocol(QuantProtocol):
             "so_path": None,
             "grid_ctas": None,
             "enable_vernier": True,
+            "allow_split_w2_lut": False,
             "cuda_arch": None,
         }
         for k, v in raw_opts.items():
@@ -155,6 +145,7 @@ class BVTProtocol(QuantProtocol):
         opts["mode_halo"] = int(opts["mode_halo"])
         opts["scale_iters"] = int(opts["scale_iters"])
         opts["enable_vernier"] = bool(opts["enable_vernier"])
+        opts["allow_split_w2_lut"] = bool(opts["allow_split_w2_lut"])
         if opts["mode_halo"] not in (1, 2):
             raise ValueError(f"BVT mode_halo must be 1 or 2, got {opts['mode_halo']}")
         if opts["scale_iters"] < 1:
@@ -280,8 +271,15 @@ class BVTProtocol(QuantProtocol):
         w1_has_vernier = any(r in VERNIER_RATE_SPECS for r in w1_rates)
         w2_has_vernier = any(r in VERNIER_RATE_SPECS for r in w2_rates)
         has_vernier = any(r in VERNIER_RATE_SPECS for r in all_rates)
-        w1_sign_xor = SIGN_XOR_D4 if w1_has_vernier else SIGN_XOR_D2
-        w2_sign_xor = SIGN_XOR_D4 if w2_has_vernier else SIGN_XOR_D2
+        allow_split = bool(options.get("allow_split_w2_lut", False))
+        if allow_split:
+            w1_sign_xor = SIGN_XOR_D4 if w1_has_vernier else SIGN_XOR_D2
+            w2_sign_xor = SIGN_XOR_D4 if w2_has_vernier else SIGN_XOR_D2
+        else:
+            # Keep single shared codebook_lut_u16 for v4.1 reader compatibility unless explicitly opted in.
+            shared_sx = SIGN_XOR_D4 if has_vernier else SIGN_XOR_D2
+            w1_sign_xor = shared_sx
+            w2_sign_xor = shared_sx
         # Primary `sign_xor_mode` describes `codebook_lut_u16` (shared when w1==w2; w1's LUT when split).
         sign_xor = w1_sign_xor if (w1_rates or w2_rates) else (SIGN_XOR_D4 if has_vernier else SIGN_XOR_D2)
         vernier_rates_present = sorted({r for r in all_rates if r in VERNIER_RATE_SPECS})
@@ -314,28 +312,44 @@ class BVTProtocol(QuantProtocol):
         prepped_hessians: Optional[Sequence[Any]],
         row_weights: Optional[Sequence[torch.Tensor]] = None,
         *,
+        role: Optional[str] = None,
         layer_ctx: Optional[LayerContext] = None,
         options: Mapping[str, Any],
     ) -> List[EncodedMatrix]:
-        assert prepped_hessians is not None, "BVTProtocol requires calibrated LDLQ Hessians"
+        if prepped_hessians is None:
+            raise ValueError("BVTProtocol requires calibrated LDLQ Hessians")
         rid = int(rate_id)
+        if rid not in ALL_RATE_IDS:
+            raise ValueError(f"Unsupported BVT rate_id={rid}; expected one of {ALL_RATE_IDS}")
         s_map = _s_bits_map_for(options)
-        role = layer_ctx.state.get("current_role") if layer_ctx else None
+        if role is not None and role not in ("w13", "w2"):
+            raise ValueError(f"Unsupported BVT matrix role={role!r}; expected 'w13' or 'w2'")
         if rid in VERNIER_RATE_SPECS:
             sign_xor = SIGN_XOR_D4
-        elif layer_ctx is not None and role == "w13" and "w1_sign_xor_mode" in layer_ctx.state:
-            sign_xor = str(layer_ctx.state["w1_sign_xor_mode"])
-        elif layer_ctx is not None and role == "w2" and "w2_sign_xor_mode" in layer_ctx.state:
-            sign_xor = str(layer_ctx.state["w2_sign_xor_mode"])
-        elif layer_ctx is not None and "sign_xor_mode" in layer_ctx.state:
-            sign_xor = str(layer_ctx.state["sign_xor_mode"])
+        elif layer_ctx is not None:
+            w1_sx = layer_ctx.state.get("w1_sign_xor_mode")
+            w2_sx = layer_ctx.state.get("w2_sign_xor_mode")
+            if role == "w13" and w1_sx is not None:
+                sign_xor = str(w1_sx)
+            elif role == "w2" and w2_sx is not None:
+                sign_xor = str(w2_sx)
+            elif role is None and w1_sx is not None and w2_sx is not None and str(w1_sx) != str(w2_sx):
+                raise ValueError(
+                    "encode_matrix_batch requires explicit role=('w13'|'w2') on split-LUT layers "
+                    f"(w1_sign_xor_mode={w1_sx!r}, w2_sign_xor_mode={w2_sx!r})"
+                )
+            elif "sign_xor_mode" in layer_ctx.state:
+                sign_xor = str(layer_ctx.state["sign_xor_mode"])
+            else:
+                sign_xor = SIGN_XOR_D2
         else:
             sign_xor = SIGN_XOR_D2
         scale_iters = int(options.get("scale_iters", 1))
         mode_halo = int(options.get("mode_halo", 1))
 
         if rid in VERNIER_RATE_SPECS:
-            assert ctx.lut_p2_g is not None and ctx.rms_p2 is not None, "Missing bundled P2_4K_D4 LUT"
+            if ctx.lut_p2_g is None or ctx.rms_p2 is None:
+                raise ValueError("Missing bundled P2_4K_D4 LUT in BvtV4EncoderContext")
             raw_results = []
             for idx, (w, ldlq) in enumerate(zip(w_list, prepped_hessians)):
                 rw_i = row_weights[idx] if row_weights is not None else None
@@ -496,7 +510,8 @@ class BVTProtocol(QuantProtocol):
         w13_list = list(encoded_by_linear["w13"])
         w2_flat = list(encoded_by_linear["w2"])
         n_experts = len(w13_list)
-        assert len(w2_flat) == n_experts * tp_size
+        if len(w2_flat) != n_experts * tp_size:
+            raise ValueError(f"Expected {n_experts * tp_size} w2 encoded matrices, got {len(w2_flat)}")
 
         i_full = int(model_spec.i_full)
         i_local = i_full // tp_size
@@ -518,6 +533,51 @@ class BVTProtocol(QuantProtocol):
         )
         sign_xor = w1_sign_xor
         split_w2_lut = w1_sign_xor != w2_sign_xor
+        if split_w2_lut and not bool(options.get("allow_split_w2_lut", False)):
+            raise ValueError(
+                f"Layer {layer_idx}: split per-matrix LUTs (w1={w1_sign_xor!r}, w2={w2_sign_xor!r}) "
+                "require protocol option allow_split_w2_lut=True"
+            )
+
+        # Fail closed if any encoded matrix disagrees with layer sign_xor_mode or pairs Vernier with D2
+        for e_idx, enc1 in enumerate(w13_list):
+            rid1 = int(enc1.rate_id)
+            if rid1 not in ALL_RATE_IDS:
+                raise ValueError(f"Layer {layer_idx} w13[{e_idx}]: invalid rate_id={rid1}")
+            enc_sx1 = enc1.metadata.get("sign_xor_mode")
+            if enc_sx1 != w1_sign_xor:
+                raise ValueError(
+                    f"Layer {layer_idx} w13[{e_idx}]: EncodedMatrix sign_xor_mode={enc_sx1!r} "
+                    f"!= layer w1_sign_xor_mode={w1_sign_xor!r}"
+                )
+            if rid1 in VERNIER_RATE_SPECS and w1_sign_xor != SIGN_XOR_D4:
+                raise ValueError(
+                    f"Layer {layer_idx} w13[{e_idx}]: Vernier rate_id={rid1} requires {SIGN_XOR_D4!r}, "
+                    f"got w1_sign_xor_mode={w1_sign_xor!r}"
+                )
+        for e_idx in range(n_experts):
+            r0_id = int(w2_flat[e_idx * tp_size].rate_id)
+            for r_idx in range(tp_size):
+                enc2 = w2_flat[e_idx * tp_size + r_idx]
+                rid2 = int(enc2.rate_id)
+                if rid2 not in ALL_RATE_IDS:
+                    raise ValueError(f"Layer {layer_idx} w2[{e_idx}, r{r_idx}]: invalid rate_id={rid2}")
+                if rid2 != r0_id:
+                    raise ValueError(
+                        f"Layer {layer_idx} w2[{e_idx}, r{r_idx}]: rate_id={rid2} != rank-0 rate_id={r0_id}"
+                    )
+                enc_sx2 = enc2.metadata.get("sign_xor_mode")
+                if enc_sx2 != w2_sign_xor:
+                    raise ValueError(
+                        f"Layer {layer_idx} w2[{e_idx}, r{r_idx}]: EncodedMatrix sign_xor_mode={enc_sx2!r} "
+                        f"!= layer w2_sign_xor_mode={w2_sign_xor!r}"
+                    )
+                if rid2 in VERNIER_RATE_SPECS and w2_sign_xor != SIGN_XOR_D4:
+                    raise ValueError(
+                        f"Layer {layer_idx} w2[{e_idx}, r{r_idx}]: Vernier rate_id={rid2} requires {SIGN_XOR_D4!r}, "
+                        f"got w2_sign_xor_mode={w2_sign_xor!r}"
+                    )
+
         s_map = _s_bits_map_for(options)
         luts = load_bvt_v4_luts(options.get("luts_dir"))
 
@@ -551,8 +611,6 @@ class BVTProtocol(QuantProtocol):
                 "sign_xor_mode": w2_sign_xor,
                 "sha256": w2_lut_sha,
             }
-            if lut_p2_sha is None and w2_lut_p2_sha is not None:
-                lut_p2_sha = w2_lut_p2_sha
 
         w1_rates_u8 = torch.tensor([e.rate_id for e in w13_list], dtype=torch.uint8)
         w2_rates_u8 = torch.tensor([w2_flat[e * tp_size].rate_id for e in range(n_experts)], dtype=torch.uint8)
@@ -636,7 +694,7 @@ class BVTProtocol(QuantProtocol):
                 "codec_contract": "bvt_pair_e4m3_v1",
                 "abi_version": self.abi_version,
                 "format": "bvt_v4_n32k64",
-                "codebook": "e4m3_pair8k",
+                "codebook": "e4m3_pair8k" if sign_xor == SIGN_XOR_D2 else "e4m3_pair4k_d4",
                 "tile_layout": TILE_LAYOUT_N32K64,
                 "sign_xor_mode": sign_xor,
                 "w1_sign_xor_mode": w1_sign_xor,
@@ -648,7 +706,7 @@ class BVTProtocol(QuantProtocol):
                 "lut_plane2_sha256": lut_p2_sha,
                 "vernier_delta": vernier_delta,
                 "vernier_rate_deltas": vernier_rate_deltas or None,
-                "eidocal_ptq_version": "1.2.1",
+                "eidocal_ptq_version": "1.2.2",
                 "bvt_allocator": "quantkit_joint_kkt_ebmoe_sqrt_rc_cmin0",
                 "quantkit_encode_hash": encode_hash,
                 "gated": True,
@@ -672,6 +730,12 @@ class BVTProtocol(QuantProtocol):
                 },
                 "w2_lut": w2_lut_meta,
             }
+            if "free_swiglu_sub_block_size" in layer_ctx.state:
+                meta["free_swiglu_sub_block_size"] = int(layer_ctx.state["free_swiglu_sub_block_size"])
+            if "free_swiglu_perm_block_size" in layer_ctx.state:
+                meta["free_swiglu_perm_block_size"] = int(layer_ctx.state["free_swiglu_perm_block_size"])
+            if "free_swiglu_tp_perm_divisor" in layer_ctx.state:
+                meta["free_swiglu_tp_perm_divisor"] = int(layer_ctx.state["free_swiglu_tp_perm_divisor"])
             if w2_lut_p1_sha is not None:
                 meta["w2_lut_plane1_sha256"] = w2_lut_p1_sha
                 meta["w2_lut_plane2_sha256"] = w2_lut_p2_sha
@@ -707,6 +771,11 @@ class BVTProtocol(QuantProtocol):
         if w1_sx not in (SIGN_XOR_D2, SIGN_XOR_D4):
             raise GateFailureError(
                 "GATE-3", f"{meta_path.name}: invalid w1_sign_xor_mode={w1_sx!r}"
+            )
+        if w1_sx != sx:
+            raise GateFailureError(
+                "GATE-3",
+                f"{meta_path.name}: w1_sign_xor_mode={w1_sx!r} != sign_xor_mode={sx!r}",
             )
         if w2_sx not in (SIGN_XOR_D2, SIGN_XOR_D4):
             raise GateFailureError(
@@ -745,6 +814,41 @@ class BVTProtocol(QuantProtocol):
                     raise GateFailureError("GATE-3", f"{shard_path.name}: invalid D4 {tensor_label} size {arr.size}")
             return full_sha
 
+        def _check_lut_meta(
+            lut_meta: Any,
+            *,
+            field_name: str,
+            expected_tensor_name: str,
+            expected_mode: str,
+            expected_sha: str,
+            expected_entries: int,
+        ) -> None:
+            if not isinstance(lut_meta, Mapping):
+                raise GateFailureError(
+                    "GATE-3",
+                    f"{meta_path.name}: {field_name} must be a mapping, got {type(lut_meta).__name__}",
+                )
+            if lut_meta.get("tensor_name") != expected_tensor_name:
+                raise GateFailureError(
+                    "GATE-3",
+                    f"{meta_path.name}: {field_name}.tensor_name={lut_meta.get('tensor_name')!r} != {expected_tensor_name!r}",
+                )
+            if lut_meta.get("sign_xor_mode") != expected_mode:
+                raise GateFailureError(
+                    "GATE-3",
+                    f"{meta_path.name}: {field_name}.sign_xor_mode={lut_meta.get('sign_xor_mode')!r} != {expected_mode!r}",
+                )
+            if lut_meta.get("sha256") != expected_sha:
+                raise GateFailureError(
+                    "GATE-3",
+                    f"{meta_path.name}: {field_name}.sha256 mismatch {lut_meta.get('sha256')!r} != {expected_sha!r}",
+                )
+            if lut_meta.get("lut_entries") != expected_entries:
+                raise GateFailureError(
+                    "GATE-3",
+                    f"{meta_path.name}: {field_name}.lut_entries={lut_meta.get('lut_entries')!r} != {expected_entries}",
+                )
+
         with safe_open(str(shard_path), framework="numpy") as f:
             keys = set(f.keys())
             lut_key = next(
@@ -754,42 +858,86 @@ class BVTProtocol(QuantProtocol):
             if lut_key is None:
                 raise GateFailureError("GATE-3", f"{shard_path.name}: missing codebook_lut_u16 tensor")
             lut_arr = f.get_tensor(lut_key).astype(np.uint16, copy=False)
-            _check_lut_tensor(lut_arr, w1_sx, "codebook_lut_u16")
+            w1_sha = _check_lut_tensor(lut_arr, w1_sx, "codebook_lut_u16")
+
+            if "lut" in meta and meta["lut"] is not None:
+                _check_lut_meta(
+                    meta["lut"],
+                    field_name="lut",
+                    expected_tensor_name="codebook_lut_u16",
+                    expected_mode=w1_sx,
+                    expected_sha=w1_sha,
+                    expected_entries=int(lut_arr.size),
+                )
 
             w2_lut_key = next(
                 (k for k in keys if (k == "w2_codebook_lut_u16" or k.endswith(".w2_codebook_lut_u16"))),
                 None,
             )
             w2_lut_meta = meta.get("w2_lut")
-            if w1_sx != w2_sx or w2_lut_meta is not None or w2_lut_key is not None:
+            w2_lut_arr: Optional[np.ndarray] = None
+            if w1_sx == w2_sx:
+                if w2_lut_key is not None:
+                    raise GateFailureError(
+                        "GATE-3",
+                        f"{shard_path.name}: orphan w2_codebook_lut_u16 tensor forbidden when "
+                        f"w1_sign_xor_mode == w2_sign_xor_mode == {w1_sx!r}",
+                    )
+                if w2_lut_meta is not None:
+                    raise GateFailureError(
+                        "GATE-3",
+                        f"{meta_path.name}: w2_lut metadata must be null/omitted when "
+                        f"w1_sign_xor_mode == w2_sign_xor_mode == {w1_sx!r}",
+                    )
+            else:
                 if w2_lut_key is None:
                     raise GateFailureError(
                         "GATE-3",
                         f"{shard_path.name}: per-matrix w1_sign_xor_mode={w1_sx!r} != w2_sign_xor_mode={w2_sx!r} "
-                        "(or w2_lut metadata set) requires w2_codebook_lut_u16 tensor",
+                        "requires w2_codebook_lut_u16 tensor",
                     )
                 w2_lut_arr = f.get_tensor(w2_lut_key).astype(np.uint16, copy=False)
                 w2_sha = _check_lut_tensor(w2_lut_arr, w2_sx, "w2_codebook_lut_u16")
-                if isinstance(w2_lut_meta, Mapping):
-                    if w2_lut_meta.get("tensor_name") not in (None, "w2_codebook_lut_u16"):
+                _check_lut_meta(
+                    w2_lut_meta,
+                    field_name="w2_lut",
+                    expected_tensor_name="w2_codebook_lut_u16",
+                    expected_mode=w2_sx,
+                    expected_sha=w2_sha,
+                    expected_entries=int(w2_lut_arr.size),
+                )
+
+            valid_rate_set = set(ALL_RATE_IDS)
+            for rates_name, role_sx, role_lut_arr in (
+                ("w1_expert_rates", w1_sx, lut_arr),
+                ("w2_expert_rates", w2_sx, w2_lut_arr if w2_lut_arr is not None else lut_arr),
+            ):
+                r_key = next(
+                    (k for k in keys if (k == rates_name or k.endswith(f".{rates_name}"))),
+                    None,
+                )
+                if r_key is None:
+                    continue
+                rates_vals = [int(x) for x in f.get_tensor(r_key).reshape(-1).tolist()]
+                bad_rates = sorted({r for r in rates_vals if r not in valid_rate_set})
+                if bad_rates:
+                    raise GateFailureError(
+                        "GATE-3",
+                        f"{shard_path.name}: {rates_name} contains unsupported/reserved rate_ids={bad_rates}",
+                    )
+                vern_rates = sorted({r for r in rates_vals if r in VERNIER_RATE_SPECS})
+                if vern_rates:
+                    if role_sx != SIGN_XOR_D4:
                         raise GateFailureError(
                             "GATE-3",
-                            f"{meta_path.name}: w2_lut.tensor_name={w2_lut_meta.get('tensor_name')!r} != 'w2_codebook_lut_u16'",
+                            f"{shard_path.name}: {rates_name} uses Vernier rates {vern_rates} "
+                            f"under sign_xor_mode={role_sx!r} (requires {SIGN_XOR_D4!r})",
                         )
-                    if w2_lut_meta.get("sign_xor_mode") not in (None, w2_sx):
+                    if int(role_lut_arr.size) != 4096:
                         raise GateFailureError(
                             "GATE-3",
-                            f"{meta_path.name}: w2_lut.sign_xor_mode={w2_lut_meta.get('sign_xor_mode')!r} != w2_sign_xor_mode={w2_sx!r}",
-                        )
-                    if w2_lut_meta.get("sha256") not in (None, w2_sha):
-                        raise GateFailureError(
-                            "GATE-3",
-                            f"{meta_path.name}: w2_lut.sha256 mismatch {w2_lut_meta.get('sha256')} != {w2_sha}",
-                        )
-                    if w2_lut_meta.get("lut_entries") not in (None, int(w2_lut_arr.size)):
-                        raise GateFailureError(
-                            "GATE-3",
-                            f"{meta_path.name}: w2_lut.lut_entries={w2_lut_meta.get('lut_entries')} != {w2_lut_arr.size}",
+                            f"{shard_path.name}: {rates_name} uses Vernier rates {vern_rates} "
+                            f"but LUT has {int(role_lut_arr.size)} entries (requires 4096 [P1_4K_D4|P2_4K_D4])",
                         )
 
     def quantization_config_dict(
@@ -805,6 +953,7 @@ class BVTProtocol(QuantProtocol):
         w1_modes: set[str] = set()
         w2_modes: set[str] = set()
         deltas_seen: set[int] = set()
+        vernier_rate_deltas_all: Dict[str, int] = {}
         for art in layer_artifacts:
             for mp in art.meta_paths:
                 if mp.is_file():
@@ -823,9 +972,10 @@ class BVTProtocol(QuantProtocol):
                         deltas_seen.add(vd)
                     vrd = md.get("vernier_rate_deltas")
                     if isinstance(vrd, Mapping):
-                        for d_val in vrd.values():
+                        for r_k, d_val in vrd.items():
                             if isinstance(d_val, int):
                                 deltas_seen.add(d_val)
+                                vernier_rate_deltas_all[str(r_k)] = int(d_val)
 
         w1_mode_summary = (
             next(iter(w1_modes)) if len(w1_modes) == 1 else ("per_layer" if w1_modes else SIGN_XOR_D2)
@@ -840,6 +990,15 @@ class BVTProtocol(QuantProtocol):
         else:
             vernier_delta_out = None
 
+        def _lut_shas_for_modes(modes: set[str]) -> Tuple[str, Optional[str]]:
+            if not modes or modes == {SIGN_XOR_D2}:
+                return SHA256_P1_8K_D2, None
+            if modes == {SIGN_XOR_D4}:
+                return SHA256_P1_4K_D4, SHA256_P2_4K_D4
+            return "per_layer", "per_layer"
+
+        lut_p1_sha, lut_p2_sha = _lut_shas_for_modes(w1_modes)
+
         cfg_out: Dict[str, Any] = {
             "quant_method": "bvt",
             "codec": "HYB-E4M3",
@@ -852,8 +1011,8 @@ class BVTProtocol(QuantProtocol):
             "rate_ids": list(RATE_IDS),
             "rate_k_step": [RATE_KSTEP[r] for r in RATE_IDS],
             "rate_s_bits": [s_map[r] for r in RATE_IDS],
-            "lut_plane1_sha256": SHA256_P1_4K_D4 if (has_any_vernier and not has_per_matrix_modes) else SHA256_P1_8K_D2,
-            "lut_plane2_sha256": SHA256_P2_4K_D4 if has_any_vernier else None,
+            "lut_plane1_sha256": lut_p1_sha,
+            "lut_plane2_sha256": lut_p2_sha,
             "vernier_delta": vernier_delta_out,
             "effective_bpw": alloc_summary.get("realized_eff_bpw"),
             "tp_degree": int(model_spec.tp_size),
@@ -867,11 +1026,18 @@ class BVTProtocol(QuantProtocol):
             "apply_h128_mid": True,
             "w2_output_h512_fused": False,
             "bvt_allocator": "quantkit_joint_kkt_ebmoe_sqrt_rc_cmin0",
-            "eidocal_ptq_version": "1.2.1",
+            "eidocal_ptq_version": "1.2.2",
             "bvt_manifest": "bvt_manifest.json",
         }
+        if vernier_rate_deltas_all:
+            cfg_out["vernier_rate_deltas"] = dict(
+                sorted(vernier_rate_deltas_all.items(), key=lambda kv: int(kv[0]))
+            )
         if has_per_matrix_modes:
+            w2_p1_sha, w2_p2_sha = _lut_shas_for_modes(w2_modes)
             cfg_out["has_w2_lut"] = True
+            cfg_out["w2_lut_plane1_sha256"] = w2_p1_sha
+            cfg_out["w2_lut_plane2_sha256"] = w2_p2_sha
         return cfg_out
 
 

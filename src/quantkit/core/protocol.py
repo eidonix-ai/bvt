@@ -85,6 +85,7 @@ class QuantProtocol(ABC):
         prepped_hessians: Optional[Sequence[Any]],
         row_weights: Optional[Sequence[torch.Tensor]] = None,
         *,
+        role: Optional[str] = None,
         layer_ctx: Optional[LayerContext] = None,
         options: Mapping[str, Any],
     ) -> List[EncodedMatrix]:

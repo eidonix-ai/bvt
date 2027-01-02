@@ -31,8 +31,6 @@ from bvt import (
     ALL_RATE_CODE_BPW,
     ALL_RATE_IDS,
     ALL_RATE_SB_BYTES,
-    BackwardFisherHookManager,
-    BackwardFisherResult,
     DEFAULT_R300_CODE_MSE,
     DEFAULT_R300_NOISE_REL,
     RATE_IDS,
@@ -46,7 +44,6 @@ from bvt import (
     SIGN_XOR_D4,
     VERNIER_RATE_IDS,
     VERNIER_RATE_SPECS,
-    accumulate_linear_weight_fisher,
     accumulate_output_delta_fisher,
     add_calibrated_relative_noise,
     apply_within_tp_swiglu_perm,
@@ -56,7 +53,6 @@ from bvt import (
     compute_ldlq_coding_gain,
     compute_logit_kl,
     fisher_pseudo_loss,
-    interpolate_block_to_layer_sensitivity,
     load_bvt_v4_luts,
     pack_coupled_vernier_n32k64,
     pack_coupled_vernier_n32k64_gpu,
@@ -566,9 +562,17 @@ def test_bvt_protocol_10_rate_menu_and_per_matrix_manifest_contract(tmp_path: Pa
     all_w2 = [r for l in (0, 1) for r in plan.layers[l].role_rates["w2"]]
     assert any(r in (9, 10) for r in all_w2), f"Expected R550/R600 Vernier on hot W2 slots, got {all_w2}"
 
-    # Per-matrix prepare_layer & export_layer: w1 single-plane (hash_msb_d2) + w2 Vernier (R550/R600 delta=3)
+    # Per-matrix prepare_layer & export_layer:
+    # 1) Default allow_split_w2_lut=False stays 100% v4.1 single-LUT compatible (shared D4 LUT)
     mixed_lp = LayerPlan(layer_idx=5, role_rates={"w13": [5, 5, 5, 5], "w2": [5, 9, 10, 5]})
-    lctx = proto.prepare_layer(5, mixed_lp, opts)
+    lctx_compat = proto.prepare_layer(5, mixed_lp, opts)
+    assert lctx_compat.state["w1_sign_xor_mode"] == SIGN_XOR_D4
+    assert lctx_compat.state["w2_sign_xor_mode"] == SIGN_XOR_D4
+    assert lctx_compat.state["sign_xor_mode"] == SIGN_XOR_D4
+
+    # 2) Opt-in allow_split_w2_lut=True: w1 single-plane (hash_msb_d2) + w2 Vernier (R550/R600 delta=3)
+    opts_split = proto.parse_options({"profile": "flagship", "allow_split_w2_lut": True})
+    lctx = proto.prepare_layer(5, mixed_lp, opts_split)
     assert lctx.state["w1_sign_xor_mode"] == SIGN_XOR_D2
     assert lctx.state["w2_sign_xor_mode"] == SIGN_XOR_D4
     assert lctx.state["sign_xor_mode"] == SIGN_XOR_D2
@@ -603,7 +607,7 @@ def test_bvt_protocol_10_rate_menu_and_per_matrix_manifest_contract(tmp_path: Pa
         layer_ctx=lctx,
         model_spec=spec,
         encode_hash="enc_v42_test",
-        options=opts,
+        options=opts_split,
     )
     st_p, meta_p = art.shard_paths[0], art.meta_paths[0]
     meta = json.loads(meta_p.read_text(encoding="utf-8"))
@@ -612,6 +616,11 @@ def test_bvt_protocol_10_rate_menu_and_per_matrix_manifest_contract(tmp_path: Pa
     assert meta["w2_sign_xor_mode"] == SIGN_XOR_D4
     assert meta["vernier_delta"] == 3
     assert meta["vernier_rate_deltas"] == {"9": 3, "10": 3}
+    assert meta["lut_plane1_sha256"] == SHA256_P1_8K_D2
+    assert meta["lut_plane2_sha256"] is None
+    assert meta["w2_lut_plane1_sha256"] == SHA256_P1_4K_D4
+    assert meta["w2_lut_plane2_sha256"] == SHA256_P2_4K_D4
+    assert meta["eidocal_ptq_version"] == "1.2.2"
     assert meta["lut"]["tensor_name"] == "codebook_lut_u16"
     assert meta["lut"]["sign_xor_mode"] == SIGN_XOR_D2
     assert meta["w2_lut"]["tensor_name"] == "w2_codebook_lut_u16"
@@ -628,14 +637,20 @@ def test_bvt_protocol_10_rate_menu_and_per_matrix_manifest_contract(tmp_path: Pa
         assert hashlib.sha256(w2_lut[2048:].tobytes()).hexdigest() == SHA256_P2_4K_D4
 
     # Gate-3 shard validation PASSES on valid per-matrix mixed shard
-    proto.validate_shard_abi(st_p, meta_p, opts)
+    proto.validate_shard_abi(st_p, meta_p, opts_split)
 
-    # quantization_config_dict reflects per-matrix modes & has_w2_lut=True
-    qcfg = proto.quantization_config_dict([art], {"realized_eff_bpw": 4.10}, spec, opts)
+    # quantization_config_dict reflects per-matrix modes & has_w2_lut=True without conflating SHAs
+    qcfg = proto.quantization_config_dict([art], {"realized_eff_bpw": 4.10}, spec, opts_split)
     assert qcfg["w1_sign_xor_mode"] == SIGN_XOR_D2
     assert qcfg["w2_sign_xor_mode"] == SIGN_XOR_D4
+    assert qcfg["lut_plane1_sha256"] == SHA256_P1_8K_D2
+    assert qcfg["lut_plane2_sha256"] is None
+    assert qcfg["w2_lut_plane1_sha256"] == SHA256_P1_4K_D4
+    assert qcfg["w2_lut_plane2_sha256"] == SHA256_P2_4K_D4
     assert qcfg["vernier_delta"] == 3
+    assert qcfg["vernier_rate_deltas"] == {"9": 3, "10": 3}
     assert qcfg["has_w2_lut"] is True
+    assert qcfg["eidocal_ptq_version"] == "1.2.2"
 
     # Fail-closed Gate-3 checks on malformed per-matrix metadata / tensors
     # 1) Legacy "pair_msb" in w2_sign_xor_mode rejected
@@ -936,4 +951,726 @@ def test_backward_fisher_looped_swiglu_and_moe_matches_exact_weight_kl(tmp_path:
     dy_t = torch.randn(2, 4, 8)
     expected_dot = 0.5 * float((g_t * dy_t).sum(dim=-1).pow(2).sum().item())
     assert abs(accumulate_output_delta_fisher(g_t, dy_t) - expected_dot) < 1e-5
+
+
+# ---------------------------------------------------------------------------
+# 7. Adversarial Review Hardening Suites (Missing Tests 1–7)
+# ---------------------------------------------------------------------------
+
+def test_causal_attention_assistant_mask_preserves_prompt_kv_and_dense_vs_moe_parity() -> None:
+    """Missing Test 1 (B1, S1, S6): causal attention with [prompt=False, response=True, pad=False]
+    preserves prompt KV-cache sensitivity on both L0 and L1, zeroes trailing pad garbage, and
+    matches between dense [B, T, H] and flattened routed [N_routed, H] shapes.
+    """
+    torch.manual_seed(2027)
+
+    class _CausalAttnToy(torch.nn.Module):
+        def __init__(self, d: int = 16, v: int = 24) -> None:
+            super().__init__()
+            self.l0 = torch.nn.Linear(d, d, bias=False)
+            self.l1 = torch.nn.Linear(d, d, bias=False)
+            self.head = torch.nn.Linear(d, v, bias=False)
+            with torch.no_grad():
+                self.l0.weight.mul_(1.5)
+                self.l1.weight.mul_(1.5)
+                self.head.weight.mul_(1.5)
+
+        def forward(self, x: torch.Tensor, flatten_l0: bool = False) -> torch.Tensor:
+            b, t, d = x.shape
+            if flatten_l0:
+                h0 = self.l0(x.reshape(b * t, d)).reshape(b, t, d)
+            else:
+                h0 = self.l0(x)
+            # Strict causal attention: token 1 attends strongly to token 0 (prompt KV cache),
+            # token 2 is trailing pad and never attended to by token 1.
+            attn = torch.tensor(
+                [[1.0, 0.0, 0.0], [0.85, 0.15, 0.0], [0.3, 0.3, 0.4]],
+                dtype=x.dtype,
+                device=x.device,
+            )
+            ctx = torch.einsum("ij,bjd->bid", attn, h0)
+            h1 = ctx + self.l1(ctx)
+            return self.head(h1)
+
+    model = _CausalAttnToy()
+    x_clean = torch.randn(8, 3, 16)
+    x_clean[:, 2, :] = 0.0
+    x_pad_garbage = x_clean.clone()
+    x_pad_garbage[:, 2, :] = 100.0  # huge garbage in trailing pad token!
+    valid_mask = torch.tensor([[False, True, False]] * 8)
+
+    layer_mods = {0: {"l0": model.l0}, 1: {"l1": model.l1}}
+    res_dense = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [x_pad_garbage],
+        lambda x: (model(x.detach().requires_grad_(True), flatten_l0=False), valid_mask),
+        freeze_model=model,
+        n_draws=64,
+        seed=777,
+    )
+    res_clean_pad = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [x_clean],
+        lambda x: (model(x.detach().requires_grad_(True), flatten_l0=False), valid_mask),
+        freeze_model=model,
+        n_draws=64,
+        seed=777,
+    )
+    res_flat = compute_backward_fisher_sensitivity(
+        layer_mods,
+        [x_pad_garbage],
+        lambda x: (model(x.detach().requires_grad_(True), flatten_l0=True), valid_mask),
+        freeze_model=model,
+        n_draws=64,
+        seed=777,
+    )
+
+    # Trailing pad garbage (100.0) contributes exact 0.0 because grad_out == 0 on trailing pad!
+    for l_idx in (0, 1):
+        assert abs(res_dense.raw_layer_fisher[l_idx] - res_clean_pad.raw_layer_fisher[l_idx]) < 1e-6
+        # Dense [B, T, H] and flattened routed [N_routed, H] match identically!
+        assert abs(res_dense.raw_layer_fisher[l_idx] - res_flat.raw_layer_fisher[l_idx]) < 1e-6
+
+    # Compare against exact ground-truth single-layer row-scaled weight-perturbation KL on BOTH L0 & L1
+    sigma = math.sqrt(DEFAULT_R300_CODE_MSE)
+    with torch.no_grad():
+        ref_logits = model(x_pad_garbage)
+        gt_kls = {}
+        for l_idx, mod in ((0, model.l0), (1, model.l1)):
+            w_orig = mod.weight.data.clone()
+            row_rms = w_orig.pow(2).mean(dim=-1, keepdim=True).sqrt()
+            acc = 0.0
+            n_tr = 48
+            for tr in range(n_tr):
+                g = torch.Generator().manual_seed(9000 + 100 * l_idx + tr)
+                mod.weight.data = w_orig + (sigma * row_rms) * torch.randn(w_orig.shape, generator=g)
+                acc += compute_logit_kl(ref_logits, model(x_pad_garbage), valid_mask=valid_mask)
+            mod.weight.data.copy_(w_orig)
+            gt_kls[l_idx] = acc / n_tr
+
+    # L0 must NOT collapse to ~1e-14; both L0 and L1 must match ground-truth KL within 25%!
+    for l_idx in (0, 1):
+        pred = res_dense.predicted_r300_kl[l_idx]
+        gt = gt_kls[l_idx]
+        assert pred > 1e-4 and gt > 1e-4
+        assert abs(pred - gt) / gt < 0.25, f"L{l_idx}: pred={pred:.6f} vs gt={gt:.6f}"
+
+    # Verify S6: routed MoE exec counts when e0 gets 0 tokens on batch 0 and e1 gets 0 on batch 1,
+    # and distinct draws across draw_idx >= 1!
+    e0 = torch.nn.Linear(8, 8, bias=False)
+    e1 = torch.nn.Linear(8, 8, bias=False)
+    head_m = torch.nn.Linear(8, 12, bias=False)
+
+    def _run_routed(which_expert: int) -> torch.Tensor:
+        x = torch.ones(2, 4, 8, requires_grad=True)
+        h = e0(x) if which_expert == 0 else e1(x)
+        return head_m(h)
+
+    res_moe = compute_backward_fisher_sensitivity(
+        {0: {"e0": e0, "e1": e1}},
+        [1, 0],  # batch 0 skips first_key e0 completely!
+        _run_routed,
+        n_draws=2,
+        seed=42,
+    )
+    assert res_moe.layers[0].n_executions == 4  # 2 batches * 2 draws, never undercounted!
+    res_1draw = compute_backward_fisher_sensitivity(
+        {0: {"e0": e0, "e1": e1}}, [1, 0], _run_routed, n_draws=1, seed=42
+    )
+    assert res_moe.raw_layer_fisher[0] != res_1draw.raw_layer_fisher[0]
+
+
+def test_neg_inf_vocab_logits_and_empty_batch_guards() -> None:
+    """Missing Test 2 (S2): -inf masked vocab logits never yield NaN; empty batches raise ValueError."""
+    z_ref = torch.tensor([[2.0, 0.5, float("-inf"), float("-inf")], [1.0, -0.5, 0.2, float("-inf")]])
+    z_pert = z_ref.clone()
+    z_pert[:, 0] += 0.3
+    kl = compute_logit_kl(z_ref, z_pert)
+    assert math.isfinite(kl) and kl > 0.0
+    assert compute_logit_kl(z_ref, z_ref) == 0.0
+
+    for mode in ("rademacher_sqrt_p", "categorical"):
+        z_g = z_ref.clone().requires_grad_(True)
+        loss, n_val = fisher_pseudo_loss(z_g, mode=mode, generator=torch.Generator().manual_seed(11))
+        assert n_val == 2 and torch.isfinite(loss)
+        loss.backward()
+        assert z_g.grad is not None and torch.isfinite(z_g.grad).all()
+        assert float(z_g.grad[0, 2].item()) == 0.0 and float(z_g.grad[0, 3].item()) == 0.0
+
+    # Empty batch (0, V) with valid_mask=None AND all-False valid_mask both raise ValueError
+    with pytest.raises(ValueError, match="zero active tokens"):
+        fisher_pseudo_loss(torch.empty((0, 8), requires_grad=True), valid_mask=None)
+    with pytest.raises(ValueError, match="zero active tokens"):
+        fisher_pseudo_loss(
+            torch.randn(2, 8, requires_grad=True),
+            valid_mask=torch.zeros(2, dtype=torch.bool),
+        )
+
+
+def test_normalize_causal_layer_sens_strict_keys_json_strings_and_kkt_nonuniform_budget() -> None:
+    """Missing Test 3 (B2, S5): reject 78-key dict on n_layers=76, support explicit layer_indices &
+    JSON string keys, reject duplicate int keys, and enforce budget on non-uniform hull steps.
+    """
+    from bvt_v41.jackson_allocator import _normalize_causal_layer_sens
+
+    # 78-key dict with hot Coda L76..L77 passed for 76 MoE layers MUST fail closed!
+    sens_78 = {i: (10.0 if i >= 76 else 1.0) for i in range(78)}
+    with pytest.raises(ValueError, match="layer_indices"):
+        _normalize_causal_layer_sens(sens_78, n_layers=76)
+
+    # With explicit layer_indices=2..77, Coda L76..L77 are preserved accurately!
+    norm_76 = _normalize_causal_layer_sens(sens_78, n_layers=76, layer_indices=list(range(2, 78)))
+    assert len(norm_76) == 76
+    assert norm_76[-1] > 5.0 * norm_76[0] and norm_76[-2] > 5.0 * norm_76[0]
+    assert abs(sum(norm_76) / 76.0 - 1.0) < 1e-9
+
+    # JSON string-keyed dict (as produced by BackwardFisherResult.to_sensitivity_json()) works cleanly
+    str_norm = _normalize_causal_layer_sens({"0": 1.0, "1": 3.0}, n_layers=2)
+    assert abs(str_norm[0] - 0.5) < 1e-9 and abs(str_norm[1] - 1.5) < 1e-9
+
+    # Duplicate integer keys ("0" and 0) fail closed
+    with pytest.raises(ValueError, match="Duplicate"):
+        _normalize_causal_layer_sens({"0": 1.0, 0: 2.0}, n_layers=2)
+
+    # S5: Non-uniform hull steps must NEVER violate target_bpw!
+    res = solve_jackson_kkt_waterfill(
+        layer_gains=[1.0],
+        expert_energy=[[1.0]],
+        rate_bpw=[1.0, 2.0, 2.5],
+        rate_mse=[1.0, 0.4, 0.25],
+        target_bpw=1.5,
+    )
+    assert res.realized_bpw <= 1.5 + 1e-9
+    assert res.rate_indices == [[0]]
+
+
+def test_gate3_negative_matrix_abi_defects(tmp_path: Path) -> None:
+    """Missing Test 4 (B3): validate_shard_abi rejects all 6 negative ABI defect classes."""
+    proto = get_protocol("bvt")
+    opts = proto.parse_options({"profile": "flagship", "allow_split_w2_lut": True})
+    luts = load_bvt_v4_luts()
+    d2_lut = torch.from_numpy(luts["p1_8k_d2_u16"].view(np.int16).copy()).view(torch.uint16)
+    d4_p1_only = torch.from_numpy(luts["p1_4k_d4_u16"].view(np.int16).copy()).view(torch.uint16)
+    d4_full_np = np.concatenate([luts["p1_4k_d4_u16"], luts["p2_4k_d4_u16"]]).astype(np.uint16)
+    d4_full = torch.from_numpy(d4_full_np.view(np.int16).copy()).view(torch.uint16)
+    d2_sha = hashlib.sha256(luts["p1_8k_d2_u16"].tobytes()).hexdigest()
+    d4_full_sha = hashlib.sha256(d4_full_np.tobytes()).hexdigest()
+
+    def _base_meta(w1_sx: str, w2_sx: str) -> dict:
+        m = {
+            "tile_layout": "hyb_n32k64",
+            "sign_xor_mode": w1_sx,
+            "w1_sign_xor_mode": w1_sx,
+            "w2_sign_xor_mode": w2_sx,
+            "rate_ids": list(RATE_IDS),
+            "rate_s_bits": [RATE_SBITS_FLAGSHIP[r] for r in RATE_IDS],
+            "lut": {
+                "tensor_name": "codebook_lut_u16",
+                "lut_entries": 4096,
+                "num_luts": 1,
+                "sign_xor_mode": w1_sx,
+                "sha256": d2_sha if w1_sx == SIGN_XOR_D2 else d4_full_sha,
+            },
+            "w2_lut": (
+                {
+                    "tensor_name": "w2_codebook_lut_u16",
+                    "lut_entries": 4096,
+                    "num_luts": 1,
+                    "sign_xor_mode": w2_sx,
+                    "sha256": d2_sha if w2_sx == SIGN_XOR_D2 else d4_full_sha,
+                }
+                if w1_sx != w2_sx
+                else None
+            ),
+        }
+        return m
+
+    def _write(tag: str, tensors: dict, meta: dict) -> tuple[Path, Path]:
+        st_p = tmp_path / f"{tag}.safetensors"
+        mp = tmp_path / f"{tag}.json"
+        st_save_file(tensors, str(st_p))
+        mp.write_text(json.dumps(meta), encoding="utf-8")
+        return st_p, mp
+
+    # (a1) Vernier rate 9 in w2_expert_rates under hash_msb_d2
+    st_p, mp = _write(
+        "vern_under_d2",
+        {
+            "codebook_lut_u16": d2_lut,
+            "w1_expert_rates": torch.tensor([5, 5], dtype=torch.uint8),
+            "w2_expert_rates": torch.tensor([5, 9], dtype=torch.uint8),
+        },
+        _base_meta(SIGN_XOR_D2, SIGN_XOR_D2),
+    )
+    with pytest.raises(GateFailureError, match="Vernier"):
+        proto.validate_shard_abi(st_p, mp, opts)
+
+    # (a2) Vernier rate 12 under 2048-entry P1-only D4 LUT
+    p1_only_sha = hashlib.sha256(luts["p1_4k_d4_u16"].tobytes()).hexdigest()
+    meta_2k = _base_meta(SIGN_XOR_D4, SIGN_XOR_D4)
+    meta_2k["lut"]["lut_entries"] = 2048
+    meta_2k["lut"]["sha256"] = p1_only_sha
+    st_p, mp = _write(
+        "vern_2k_lut",
+        {
+            "codebook_lut_u16": d4_p1_only,
+            "w1_expert_rates": torch.tensor([5, 12], dtype=torch.uint8),
+            "w2_expert_rates": torch.tensor([5, 5], dtype=torch.uint8),
+        },
+        meta_2k,
+    )
+    with pytest.raises(GateFailureError, match="4096"):
+        proto.validate_shard_abi(st_p, mp, opts)
+
+    # (b) Reserved rate IDs {2, 4} rejected
+    for bad_r in (2, 4):
+        st_p, mp = _write(
+            f"reserved_{bad_r}",
+            {
+                "codebook_lut_u16": d2_lut,
+                "w1_expert_rates": torch.tensor([bad_r, 5], dtype=torch.uint8),
+                "w2_expert_rates": torch.tensor([5, 5], dtype=torch.uint8),
+            },
+            _base_meta(SIGN_XOR_D2, SIGN_XOR_D2),
+        )
+        with pytest.raises(GateFailureError, match="reserved"):
+            proto.validate_shard_abi(st_p, mp, opts)
+
+    # (c1) Tampered meta["lut"]["sha256"] rejected
+    m_bad_sha = _base_meta(SIGN_XOR_D2, SIGN_XOR_D2)
+    m_bad_sha["lut"]["sha256"] = "0" * 64
+    st_p, mp = _write("bad_lut_sha", {"codebook_lut_u16": d2_lut}, m_bad_sha)
+    with pytest.raises(GateFailureError, match="lut.sha256"):
+        proto.validate_shard_abi(st_p, mp, opts)
+
+    # (c2) Legacy "pair_msb" inside meta["lut"]["sign_xor_mode"] rejected
+    m_bad_lut_sx = _base_meta(SIGN_XOR_D2, SIGN_XOR_D2)
+    m_bad_lut_sx["lut"]["sign_xor_mode"] = "pair_msb"
+    st_p, mp = _write("bad_lut_sx", {"codebook_lut_u16": d2_lut}, m_bad_lut_sx)
+    with pytest.raises(GateFailureError, match="lut.sign_xor_mode"):
+        proto.validate_shard_abi(st_p, mp, opts)
+
+    # (d) Non-mapping w2_lut string rejected
+    m_bad_w2_lut = _base_meta(SIGN_XOR_D2, SIGN_XOR_D4)
+    m_bad_w2_lut["w2_lut"] = "not_a_dict_garbage"
+    st_p, mp = _write(
+        "bad_w2_lut_type",
+        {"codebook_lut_u16": d2_lut, "w2_codebook_lut_u16": d4_full},
+        m_bad_w2_lut,
+    )
+    with pytest.raises(GateFailureError, match="w2_lut must be a mapping"):
+        proto.validate_shard_abi(st_p, mp, opts)
+
+    # (e) Orphan w2_codebook_lut_u16 when w1_sx == w2_sx rejected
+    st_p, mp = _write(
+        "orphan_w2_lut",
+        {"codebook_lut_u16": d2_lut, "w2_codebook_lut_u16": d2_lut.clone()},
+        _base_meta(SIGN_XOR_D2, SIGN_XOR_D2),
+    )
+    with pytest.raises(GateFailureError, match="orphan w2_codebook_lut_u16"):
+        proto.validate_shard_abi(st_p, mp, opts)
+
+    # (f) w1_sx != sx rejected
+    m_w1_ne_sx = _base_meta(SIGN_XOR_D2, SIGN_XOR_D2)
+    m_w1_ne_sx["w1_sign_xor_mode"] = SIGN_XOR_D4
+    st_p, mp = _write("w1_ne_sx", {"codebook_lut_u16": d2_lut}, m_w1_ne_sx)
+    with pytest.raises(GateFailureError, match="w1_sign_xor_mode"):
+        proto.validate_shard_abi(st_p, mp, opts)
+
+
+def test_per_matrix_explicit_role_export_mismatch_and_mixed_delta_config(tmp_path: Path, monkeypatch) -> None:
+    """Missing Test 5 (B3): explicit role kwarg in encode_matrix_batch, export_layer fail-closed on
+    sign_xor_mode mismatch, and quantization_config_dict across w1=D2/w2=D4, w1=D4/w2=D2, & delta=2/3.
+    """
+    import quantkit.protocols.bvt as bvt_mod
+
+    proto = get_protocol("bvt")
+    opts_split = proto.parse_options({"profile": "flagship", "allow_split_w2_lut": True})
+    luts = load_bvt_v4_luts()
+
+    class _DummyCtx:
+        device = torch.device("cpu")
+        lut_p2_g = None
+        rms_p2 = None
+
+        def __init__(self) -> None:
+            self.luts = luts
+
+    seen_modes: list[str] = []
+
+    def _fake_encode_batch(ctx, w_list, rid, ldlq_list, **kwargs):
+        seen_modes.append(kwargs["sign_xor_mode"])
+        sb = ALL_RATE_SB_BYTES[rid]
+        out = []
+        for w in w_list:
+            n, k = int(w.shape[0]), int(w.shape[1])
+            out.append(
+                {
+                    "codes_u8": np.zeros((n // 32, k // 64, sb), dtype=np.uint8),
+                    "row_scale_fp16": torch.ones((n,), dtype=torch.float16),
+                }
+            )
+        return out
+
+    monkeypatch.setattr(bvt_mod, "encode_batch_matrices_n32k64", _fake_encode_batch)
+
+    mixed_lp = LayerPlan(layer_idx=3, role_rates={"w13": [5, 5], "w2": [5, 9]})
+    lctx = proto.prepare_layer(3, mixed_lp, opts_split)
+    assert "current_role" not in lctx.state
+
+    w_dummy = [torch.zeros((32, 128), dtype=torch.float32)]
+    # Missing role on split-LUT layer fails closed
+    with pytest.raises(ValueError, match="explicit role"):
+        proto.encode_matrix_batch(_DummyCtx(), w_dummy, 5, [None], layer_ctx=lctx, options=opts_split)
+    # Explicit role="w13" -> D2, explicit role="w2" -> D4 (even for single-plane rate 5!)
+    enc_w1 = proto.encode_matrix_batch(_DummyCtx(), w_dummy, 5, [None], role="w13", layer_ctx=lctx, options=opts_split)
+    enc_w2 = proto.encode_matrix_batch(_DummyCtx(), w_dummy, 5, [None], role="w2", layer_ctx=lctx, options=opts_split)
+    assert seen_modes == [SIGN_XOR_D2, SIGN_XOR_D4]
+    assert enc_w1[0].metadata["sign_xor_mode"] == SIGN_XOR_D2
+    assert enc_w2[0].metadata["sign_xor_mode"] == SIGN_XOR_D4
+
+    # export_layer rejects EncodedMatrix whose metadata sign_xor_mode disagrees with layer_ctx
+    spec = ModelSpec(
+        model_id="test-mixed",
+        model_type="glm_loop",
+        architectures=("GlmLoopForCausalLM",),
+        num_layers=2,
+        quant_layers=(0, 1),
+        loop_layers=(),
+        mtp_layers=(),
+        h_dim=128,
+        i_full=128,
+        tp_size=1,
+        i_local=128,
+        num_experts=2,
+        top_k=1,
+    )
+
+    def _mk(rid: int, rows: int, cols: int, sx: str) -> EncodedMatrix:
+        return EncodedMatrix(
+            rate_id=rid,
+            shape=(rows, cols),
+            tensors={
+                "codes_u8": torch.zeros((rows // 32, cols // 64, ALL_RATE_SB_BYTES[rid]), dtype=torch.uint8),
+                "row_scale_fp16": torch.ones((rows,), dtype=torch.float16),
+            },
+            w_hat=torch.zeros((rows, cols)),
+            w_hat_transform=torch.zeros((rows, cols)),
+            metadata={"sign_xor_mode": sx, "n_k32_valid": cols // 32},
+        )
+
+    with pytest.raises(ValueError, match="sign_xor_mode"):
+        proto.export_layer(
+            layer_idx=0,
+            block=QuantBlock(layer_idx=0, activation="silu", swiglu_limit=None),
+            encoded_by_linear={
+                "w13": [_mk(5, 256, 128, SIGN_XOR_D2), _mk(5, 256, 128, SIGN_XOR_D2)],
+                "w2": [_mk(5, 128, 128, SIGN_XOR_D2), _mk(9, 128, 128, SIGN_XOR_D4)],  # wrong D2 on w2[0]!
+            },
+            tp_size=1,
+            out_dir=tmp_path / "bad_export",
+            layer_ctx=lctx,
+            model_spec=spec,
+            encode_hash="h_bad",
+            options=opts_split,
+        )
+
+    # w1=D4 (delta=2 rate 12) + w2=D2 (single-plane) -> non-conflated SHAs in quantization_config_dict!
+    lp_w1d4 = LayerPlan(layer_idx=0, role_rates={"w13": [12, 5], "w2": [5, 5]})
+    lctx_w1d4 = proto.prepare_layer(0, lp_w1d4, opts_split)
+    art_w1d4 = proto.export_layer(
+        layer_idx=0,
+        block=QuantBlock(layer_idx=0, activation="silu", swiglu_limit=None),
+        encoded_by_linear={
+            "w13": [_mk(12, 256, 128, SIGN_XOR_D4), _mk(5, 256, 128, SIGN_XOR_D4)],
+            "w2": [_mk(5, 128, 128, SIGN_XOR_D2), _mk(5, 128, 128, SIGN_XOR_D2)],
+        },
+        tp_size=1,
+        out_dir=tmp_path / "w1d4_shards",
+        layer_ctx=lctx_w1d4,
+        model_spec=spec,
+        encode_hash="h_w1d4",
+        options=opts_split,
+    )
+    qcfg_w1d4 = proto.quantization_config_dict([art_w1d4], {"realized_eff_bpw": 3.5}, spec, opts_split)
+    assert qcfg_w1d4["lut_plane1_sha256"] == SHA256_P1_4K_D4
+    assert qcfg_w1d4["lut_plane2_sha256"] == SHA256_P2_4K_D4
+    assert qcfg_w1d4["w2_lut_plane1_sha256"] == SHA256_P1_8K_D2
+    assert qcfg_w1d4["w2_lut_plane2_sha256"] is None
+    assert qcfg_w1d4["vernier_delta"] == 2
+    assert qcfg_w1d4["vernier_rate_deltas"] == {"12": 2}
+
+    # Mixed delta=2 (L0 rate 12) + delta=3 (L1 rate 9) -> vernier_delta=None + vernier_rate_deltas map!
+    lp_w2d4 = LayerPlan(layer_idx=1, role_rates={"w13": [5, 5], "w2": [9, 5]})
+    lctx_w2d4 = proto.prepare_layer(1, lp_w2d4, opts_split)
+    art_w2d4 = proto.export_layer(
+        layer_idx=1,
+        block=QuantBlock(layer_idx=1, activation="silu", swiglu_limit=None),
+        encoded_by_linear={
+            "w13": [_mk(5, 256, 128, SIGN_XOR_D2), _mk(5, 256, 128, SIGN_XOR_D2)],
+            "w2": [_mk(9, 128, 128, SIGN_XOR_D4), _mk(5, 128, 128, SIGN_XOR_D4)],
+        },
+        tp_size=1,
+        out_dir=tmp_path / "w2d4_shards",
+        layer_ctx=lctx_w2d4,
+        model_spec=spec,
+        encode_hash="h_w2d4",
+        options=opts_split,
+    )
+    qcfg_mix = proto.quantization_config_dict([art_w1d4, art_w2d4], {"realized_eff_bpw": 3.8}, spec, opts_split)
+    assert qcfg_mix["vernier_delta"] is None
+    assert qcfg_mix["vernier_rate_deltas"] == {"9": 3, "12": 2}
+    assert qcfg_mix["lut_plane1_sha256"] == "per_layer"
+    assert qcfg_mix["w2_lut_plane1_sha256"] == "per_layer"
+
+
+def test_quantkit_e2e_sub_block_size_256_tp_commutation_and_fingerprint(tmp_path: Path) -> None:
+    """Missing Test 6 (B5): HessianAndTransformEngine with TransformConfig(free_swiglu_sub_block_size=256)
+    produces tp=1 permuted weights commuting bit-exactly (0.0) with tp=2,4,8 slicing and updates encode_hash.
+    """
+    from dataclasses import asdict
+
+    from quantkit.config import RunFingerprint, TransformConfig
+    from quantkit.core.protocol import QuantProtocol
+    from quantkit.core.transforms import HessianAndTransformEngine
+    from quantkit.core.types import (
+        LayerBank,
+        LayerContext,
+        LinearSpec,
+        QuantizedLayerArtifact,
+        RatePoint,
+        RuntimeCompatibility,
+        TransformConstraints,
+    )
+
+    class _IdentityProto(QuantProtocol):
+        name = "identity_perm_test"
+        abi_version = "test_v1"
+
+        def parse_options(self, raw_opts):
+            return dict(raw_opts)
+
+        def abi_fingerprint(self, options):
+            return "fp"
+
+        def rate_menu(self, options):
+            return [RatePoint(rate_id=5, label="R300", code_bpw=3.0, n01_mse=0.01775)]
+
+        def overhead_bpw(self, rate_id, rows, cols, options):
+            return 0.0
+
+        def transform_constraints(self, options):
+            return TransformConstraints(
+                n_multiple=32,
+                k_multiple=128,
+                allowed_free_perm_block_sizes=(128,),
+                supports_hessian_ldlq=False,
+                supports_row_fisher_weights=False,
+                supports_scalar_beta_fold=False,
+                requires_tp_sharding=True,
+                scale_group_size=None,
+                allows_bilinear_gauge=False,
+            )
+
+        def runtime_compatibility(self, options):
+            return RuntimeCompatibility(engines=("test",), min_compute_capability=(8, 0), hf_quant_method="test")
+
+        def create_context(self, device, cache_dir, options):
+            return None
+
+        def encode_matrix_batch(
+            self, ctx, w_list, rate_id, prepped_hessians, row_weights=None, *, role=None, layer_ctx=None, options
+        ):
+            return [
+                EncodedMatrix(
+                    rate_id=rate_id,
+                    shape=(int(w.shape[0]), int(w.shape[1])),
+                    tensors={"w": w.detach().cpu().clone()},
+                    w_hat=w.detach().clone(),
+                    w_hat_transform=w.detach().clone(),
+                    metadata={"role": role},
+                )
+                for w in w_list
+            ]
+
+        def unpack_matrix_oracle(self, ctx, encoded, *, layer_ctx=None, options):
+            return encoded.w_hat_transform, encoded.w_hat
+
+        def export_layer(self, layer_idx, block, encoded_by_linear, tp_size, out_dir, *, layer_ctx, model_spec, encode_hash, options):
+            return QuantizedLayerArtifact(layer_idx, tp_size, [], [], {}, encode_hash)
+
+        def validate_shard_abi(self, shard_path, meta_path, options):
+            return None
+
+        def quantization_config_dict(self, layer_artifacts, alloc_summary, model_spec, options):
+            return {}
+
+    torch.manual_seed(256)
+    h_dim, i_full, n_exp = 128, 2048, 2
+    wg = torch.randn(n_exp, i_full, h_dim)
+    wu = torch.randn(n_exp, i_full, h_dim)
+    wd = torch.randn(n_exp, h_dim, i_full)
+    x_bank = torch.randn(64, h_dim)
+    route_ids = torch.zeros(64, 1, dtype=torch.int64)
+    route_ids[32:] = 1
+
+    def _run_tp(tp_size: int) -> tuple[torch.Tensor, list[torch.Tensor], LayerContext]:
+        proto = _IdentityProto()
+        t_cfg = TransformConfig(
+            free_swiglu_perm=True,
+            free_swiglu_snake=True,
+            free_swiglu_sub_block_size=256,
+            output_fisher=False,
+            beta_fold=False,
+        )
+        engine = HessianAndTransformEngine(protocol=proto, protocol_options={}, transform_cfg=t_cfg)
+        spec = ModelSpec(
+            model_id="test-256",
+            model_type="mixtral",
+            architectures=("MixtralForCausalLM",),
+            num_layers=1,
+            quant_layers=(0,),
+            loop_layers=(),
+            mtp_layers=(),
+            h_dim=h_dim,
+            i_full=i_full,
+            tp_size=tp_size,
+            i_local=i_full // tp_size,
+            num_experts=n_exp,
+            top_k=1,
+        )
+        blk = QuantBlock(
+            layer_idx=0,
+            linears={
+                "gate": LinearSpec("gate", wg.clone(), "w13"),
+                "up": LinearSpec("up", wu.clone(), "w13"),
+                "down": LinearSpec("down", wd.clone(), "w2"),
+            },
+            activation="silu",
+            swiglu_limit=None,
+        )
+        bank = LayerBank(layer_idx=0, x_cpu=x_bank, route_ids=route_ids)
+        lp = LayerPlan(layer_idx=0, role_rates={"w13": [5, 5], "w2": [5, 5]})
+        lctx = LayerContext(layer_idx=0, protocol_name=proto.name)
+        res = engine.encode_swiglu_moe_block(
+            ctx=None, block=blk, bank=bank, layer_plan=lp, layer_ctx=lctx, model_spec=spec, device=torch.device("cpu")
+        )
+        return (
+            torch.stack([e.w_hat for e in res.encoded_by_linear["w13"]], dim=0),
+            [e.w_hat for e in res.encoded_by_linear["w2"]],
+            lctx,
+        )
+
+    w13_tp1, w2_tp1, lctx_tp1 = _run_tp(1)
+    assert lctx_tp1.state["free_swiglu_sub_block_size"] == 256
+    assert lctx_tp1.state["free_swiglu_perm_block_size"] == 128
+
+    for tp in (2, 4, 8):
+        w13_tp, w2_tp, _ = _run_tp(tp)
+        # Bit-exact 0.0e+00 commutation on W13 (gate + up) and W2 across every TP rank!
+        assert float((w13_tp1 - w13_tp).abs().max().item()) == 0.0
+        i_sub = i_full // tp
+        for e in range(n_exp):
+            for r in range(tp):
+                w2_slice_from_tp1 = w2_tp1[e][:, r * i_sub : (r + 1) * i_sub]
+                assert float((w2_slice_from_tp1 - w2_tp[e * tp + r]).abs().max().item()) == 0.0
+
+    # Verify RunFingerprint.encode_hash changes when free_swiglu_sub_block_size changes
+    common = dict(
+        model_digest="m",
+        calib_dataset="d",
+        mix_canonical={},
+        sidecar_manifest_sha=None,
+        tokenizer_digest="t",
+        chat_template_digest="c",
+        effort_map=None,
+        trust_remote_code=False,
+        seq_len=512,
+        target_seqs=8,
+        seed=1,
+        adapter_name="a",
+        adapter_version="1",
+        protocol_name="bvt",
+        protocol_abi_hash="p",
+        target_bpw=3.3,
+        tp=1,
+        allocator_policy={},
+        sensitivity_sha=None,
+        protocol_options={},
+        lut_digests={},
+        kernel_source_sha="k",
+        cuda_arch="sm_120a",
+    )
+    fp_none = RunFingerprint.compute(transform_config=asdict(TransformConfig()), **common)
+    fp_256 = RunFingerprint.compute(transform_config=asdict(TransformConfig(free_swiglu_sub_block_size=256)), **common)
+    assert fp_none.encode_hash != fp_256.encode_hash
+
+
+def test_turbo_codec_fail_closed_precomp_G_and_ldlq_coding_gain_scale_invariance() -> None:
+    """Missing Test 7 (B4, S2, S4, S7): fail-closed sign_xor_mode & grid_ctas, precompute_ldlq_propagation_G
+    parity across K in {64,128,256}, compute_ldlq_coding_gain scale-invariance down to 1e-18 & indefinite H,
+    and unpack_n32k64_to_w_hat odd n_k32_valid guard.
+    """
+    from bvt_v41.turbo_codec import (
+        BvtV4EncoderContext,
+        encode_batch_matrices_n32k64,
+        precompute_ldlq_propagation_G,
+    )
+
+    # 1) Fail-closed grid_ctas <= 0 in BvtV4EncoderContext.__init__
+    with pytest.raises(ValueError, match="grid_ctas"):
+        BvtV4EncoderContext(torch.device("cpu"), so_path="/nonexistent.so", grid_ctas=0)
+
+    # 2) Fail-closed sign_xor_mode="pair_msb" in encode_batch_matrices_n32k64 (for B=2 and B=1)
+    w_dummy = torch.zeros((32, 128), dtype=torch.float32)
+    with pytest.raises(ValueError, match="sign_xor_mode"):
+        encode_batch_matrices_n32k64(
+            None, [w_dummy, w_dummy], 5, [None, None], sign_xor_mode="pair_msb"  # type: ignore[arg-type]
+        )
+
+    # 3) precompute_ldlq_propagation_G matches solve_triangular across K in {64, 128, 256} (FP32 & FP64)
+    torch.manual_seed(99)
+    for K in (64, 128, 256):
+        for dtype in (torch.float32, torch.float64):
+            A = torch.randn(3, K, K, dtype=dtype)
+            H = torch.bmm(A.transpose(-1, -2), A) + 0.5 * torch.eye(K, dtype=dtype).unsqueeze(0)
+            U_b = torch.linalg.cholesky(H, upper=True)
+            G_b = precompute_ldlq_propagation_G(U_b)
+            assert G_b.dtype == dtype and G_b.shape == (3, K - 32, K)
+            err = torch.randn(3, 16, 32, dtype=dtype)
+            for b in range(K // 32 - 1):
+                c0, c1 = b * 32, (b + 1) * 32
+                ref_u = torch.linalg.solve_triangular(
+                    U_b[:, c0:c1, c0:c1].transpose(-1, -2), err.transpose(-1, -2), upper=False
+                ).transpose(-1, -2)
+                ref_prop = torch.bmm(ref_u, U_b[:, c0:c1, c1:])
+                got_prop = torch.bmm(err, G_b[:, c0:c1, c1:])
+                tol = 1e-11 if dtype == torch.float64 else 1e-4
+                assert float((got_prop - ref_prop).abs().max().item()) < tol
+
+    for bad_shape in ((2, 32, 32), (2, 48, 48), (2, 64, 128)):
+        with pytest.raises(ValueError):
+            precompute_ldlq_propagation_G(torch.zeros(*bad_shape))
+
+    # 4) compute_ldlq_coding_gain: exact scale invariance down to 1e-18 * H & mildly indefinite H
+    v_low = torch.randn(16, 2, dtype=torch.float64)
+    h_low = v_low @ v_low.T
+    alpha_1 = compute_ldlq_coding_gain(h_low, damp=0.05)
+    alpha_tiny = compute_ldlq_coding_gain(1e-18 * h_low, damp=0.05)
+    assert abs(alpha_1 - alpha_tiny) < 1e-12
+    h_indef = h_low.clone()
+    h_indef[0, 0] -= 0.02 * float(torch.diagonal(h_low).mean().item())
+    alpha_indef = compute_ldlq_coding_gain(h_indef, damp=0.0)
+    assert 0.0 < alpha_indef <= 1.0 and math.isfinite(alpha_indef)
+
+    # 5) unpack_n32k64_to_w_hat rejects n_k32_valid % 4 != 0 cleanly with ValueError
+    luts = load_bvt_v4_luts()
+    with pytest.raises(ValueError, match="multiple of 128"):
+        unpack_n32k64_to_w_hat(
+            np.zeros((1, 4, ALL_RATE_SB_BYTES[5]), dtype=np.uint8),
+            np.ones((32,), dtype=np.float16),
+            5,
+            luts=luts,
+            n_k32_valid=7,
+        )
 

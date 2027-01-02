@@ -26,6 +26,8 @@ def _canonical_sha256(payload: Any) -> str:
 class TransformConfig:
     free_swiglu_perm: bool = True
     free_swiglu_snake: bool = True
+    free_swiglu_sub_block_size: Optional[int] = None  # e.g. 256 for universal tp_degree=1 -> TP=2/4/8 commutation
+    free_swiglu_tp_perm_divisor: Optional[int] = None  # alternative divisor of I_local (e.g. 8 on I=2048 -> 256)
     output_fisher: bool = True
     fisher_power: float = 0.5
     fisher_min_weight: float = 0.30

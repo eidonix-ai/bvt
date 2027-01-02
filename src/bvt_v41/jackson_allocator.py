@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 
 def hann_smooth_log(log_vals: Sequence[float], radius: int = 2) -> List[float]:
@@ -135,28 +135,43 @@ def _lower_convex_hull_rates(rate_bpw: Sequence[float], rate_mse: Sequence[float
 
 
 def _normalize_causal_layer_sens(
-    causal_layer_sens: Union[Sequence[float], Mapping[int, float]],
+    causal_layer_sens: Union[Sequence[float], Mapping[Any, float]],
     n_layers: int,
     *,
+    layer_indices: Optional[Sequence[int]] = None,
     eps: float = 1e-6,
 ) -> List[float]:
     """Extract and mean-normalize per-layer causal sensitivity weights to mean == 1.0."""
     if n_layers <= 0:
         raise ValueError(f"n_layers must be positive, got {n_layers}")
     if isinstance(causal_layer_sens, Mapping):
-        if len(causal_layer_sens) < n_layers:
-            raise ValueError(
-                f"causal_layer_sens mapping has {len(causal_layer_sens)} entries < n_layers={n_layers}"
-            )
-        if all(i in causal_layer_sens for i in range(n_layers)):
-            raw = [float(causal_layer_sens[i]) for i in range(n_layers)]
-        else:
-            sorted_keys = sorted(int(k) for k in causal_layer_sens.keys())
-            if len(sorted_keys) != n_layers:
+        int_map: Dict[int, float] = {}
+        for raw_k, raw_v in causal_layer_sens.items():
+            try:
+                ik = int(raw_k)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"causal_layer_sens key {raw_k!r} cannot be converted to int") from exc
+            if ik in int_map:
+                raise ValueError(f"Duplicate integer layer key {ik} in causal_layer_sens")
+            int_map[ik] = float(raw_v)
+
+        if layer_indices is not None:
+            lids = [int(x) for x in layer_indices]
+            if len(lids) != n_layers:
                 raise ValueError(
-                    f"causal_layer_sens mapping length {len(sorted_keys)} != n_layers={n_layers}"
+                    f"layer_indices length {len(lids)} != n_layers={n_layers}"
                 )
-            raw = [float(causal_layer_sens[k]) for k in sorted_keys]
+            missing = [lid for lid in lids if lid not in int_map]
+            if missing:
+                raise KeyError(f"causal_layer_sens missing layer_indices {missing}")
+            raw = [int_map[lid] for lid in lids]
+        else:
+            if len(int_map) != n_layers:
+                raise ValueError(
+                    f"causal_layer_sens mapping has {len(int_map)} entries != n_layers={n_layers}; "
+                    "pass explicit layer_indices to select a subset of layers"
+                )
+            raw = [int_map[k] for k in sorted(int_map.keys())]
     else:
         if len(causal_layer_sens) != n_layers:
             raise ValueError(
@@ -181,7 +196,8 @@ def solve_jackson_kkt_waterfill(
     rate_mse: Sequence[float],
     target_bpw: float,
     *,
-    causal_layer_sens: Optional[Union[Sequence[float], Mapping[int, float]]] = None,
+    causal_layer_sens: Optional[Union[Sequence[float], Mapping[Any, float]]] = None,
+    layer_indices: Optional[Sequence[int]] = None,
 ) -> JacksonAllocationResult:
     """Exact global KKT reverse water-filling across `(layer, expert)` with ZERO expert `c_min` floor.
 
@@ -194,7 +210,9 @@ def solve_jackson_kkt_waterfill(
     if n_layers == 0:
         raise ValueError("expert_energy must be non-empty")
     if causal_layer_sens is not None:
-        eff_gains: Sequence[float] = _normalize_causal_layer_sens(causal_layer_sens, n_layers)
+        eff_gains: Sequence[float] = _normalize_causal_layer_sens(
+            causal_layer_sens, n_layers, layer_indices=layer_indices
+        )
     else:
         if layer_gains is None or len(layer_gains) != n_layers:
             raise ValueError("layer_gains and expert_energy must match in length")
@@ -238,6 +256,8 @@ def solve_jackson_kkt_waterfill(
     last_lambda = 0.0
 
     for marg_gain, l_idx, e_idx, k in upgrades:
+        if chosen_hull_pos[l_idx][e_idx] != k:
+            continue
         cost = bpws[k + 1] - bpws[k]
         if cur_bpw_sum + cost <= budget_sum + 1e-9:
             chosen_hull_pos[l_idx][e_idx] = k + 1
@@ -248,7 +268,7 @@ def solve_jackson_kkt_waterfill(
     layer_mean_bpw = [
         sum(rate_bpw[r] for r in row) / len(row) for row in rate_indices
     ]
-    realized_bpw = cur_bpw_sum / n_total
+    realized_bpw = sum(rate_bpw[r] for row in rate_indices for r in row) / n_total
 
     total_mse = sum(
         weights[l_idx][e_idx] * rate_mse[rate_indices[l_idx][e_idx]]
@@ -349,7 +369,8 @@ def solve_direct_rd_v41_allocation(
     cascade_cutoff: int = 20,
     cascade_power: float = 1.2,
     layer_min_bpw: Optional[Mapping[int, float]] = None,
-    causal_layer_sens: Optional[Union[Sequence[float], Mapping[int, float]]] = None,
+    causal_layer_sens: Optional[Union[Sequence[float], Mapping[Any, float]]] = None,
+    layer_indices: Optional[Sequence[int]] = None,
 ) -> DirectRDAllocationResult:
     """Locked BVT v4.1/v4.2 allocator: Direct Routed-Expert RD / Causal Logit-KL + sqrt(rc) water-filling (c_min=0).
 
@@ -433,7 +454,7 @@ def solve_direct_rd_v41_allocation(
         )
 
     causal_norm: Optional[List[float]] = (
-        _normalize_causal_layer_sens(causal_layer_sens, n_layers)
+        _normalize_causal_layer_sens(causal_layer_sens, n_layers, layer_indices=layer_indices)
         if causal_layer_sens is not None
         else None
     )

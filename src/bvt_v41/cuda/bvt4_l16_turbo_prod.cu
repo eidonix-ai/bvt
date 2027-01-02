@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // BVT v4 Exact L=16 TURBO SM120 WAVA Encoder — CTA-Cooperative Precomputed-Error Fast Production Kernel
-// ZERO MATH CHANGE: bit-exact parity (0.0e+00, 0 symbol mismatches) vs bvt4_l16_turbo_prod.cu
+// ZERO MATH CHANGE: bit-exact parity (0.0e+00, 0 symbol mismatches) vs v4.1 warp-per-ring kernel
 // across all rates R150..R400, MODE=0 (P1_4K_D4) & MODE=1 (P1_8K_D2), mode_halo=1 & mode_halo=2.
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
+#include <math.h>
 #include <stdint.h>
 
 #define HYB_HMUL 0x61C86A4Du
@@ -35,6 +36,35 @@ __device__ __forceinline__ half2 decode_from_hash_gmem(uint32_t h, const uint16_
     return *reinterpret_cast<half2*>(&h2_bits);
 }
 
+__device__ __forceinline__ void store_pair2_errs(
+    half2* __restrict__ s_err_h2,
+    int idx_base,
+    uint32_t b0,
+    uint32_t b1,
+    const half2 neg_sh,
+    const half2 hx
+) {
+    uint32_t nb0 = b0 ^ 0x80008000u;
+    uint32_t nb1 = b1 ^ 0x80008000u;
+    half2 d0_pp = __hfma2(neg_sh, *reinterpret_cast<half2*>(&b0), hx);
+    half2 d0_nn = __hfma2(neg_sh, *reinterpret_cast<half2*>(&nb0), hx);
+    half2 d1_pp = __hfma2(neg_sh, *reinterpret_cast<half2*>(&b1), hx);
+    half2 d1_nn = __hfma2(neg_sh, *reinterpret_cast<half2*>(&nb1), hx);
+    d0_pp = __hmul2(d0_pp, d0_pp);
+    d0_nn = __hmul2(d0_nn, d0_nn);
+    d1_pp = __hmul2(d1_pp, d1_pp);
+    d1_nn = __hmul2(d1_nn, d1_nn);
+    // Bit-exact match to __hadd(d.x, d.y) packed as half2 for adjacent indices (2*idx2, 2*idx2+1)
+    half2 dx_p = __halves2half2(d0_pp.x, d1_pp.x);
+    half2 dx_n = __halves2half2(d0_nn.x, d1_nn.x);
+    half2 dy_p = __halves2half2(d0_pp.y, d1_pp.y);
+    half2 dy_n = __halves2half2(d0_nn.y, d1_nn.y);
+    s_err_h2[idx_base       ] = __hadd2(dx_p, dy_p);
+    s_err_h2[idx_base + 2048] = __hadd2(dx_n, dy_p);
+    s_err_h2[idx_base + 4096] = __hadd2(dx_p, dy_n);
+    s_err_h2[idx_base + 6144] = __hadd2(dx_n, dy_n);
+}
+
 template <int MODE, int CTA_THREADS>
 __device__ __forceinline__ void build_err_table(
     __half* __restrict__ s_err,
@@ -51,25 +81,7 @@ __device__ __forceinline__ void build_err_table(
             uint32_t pair2 = g_lut_u32[idx2];
             uint32_t b0 = cvt_e4m3x2_to_f16x2(pair2 & 0xFFFFu);
             uint32_t b1 = cvt_e4m3x2_to_f16x2(pair2 >> 16);
-            uint32_t nb0 = b0 ^ 0x80008000u;
-            uint32_t nb1 = b1 ^ 0x80008000u;
-            half2 d0_pp = __hfma2(neg_sh, *reinterpret_cast<half2*>(&b0), hx);
-            half2 d0_nn = __hfma2(neg_sh, *reinterpret_cast<half2*>(&nb0), hx);
-            half2 d1_pp = __hfma2(neg_sh, *reinterpret_cast<half2*>(&b1), hx);
-            half2 d1_nn = __hfma2(neg_sh, *reinterpret_cast<half2*>(&nb1), hx);
-            d0_pp = __hmul2(d0_pp, d0_pp);
-            d0_nn = __hmul2(d0_nn, d0_nn);
-            d1_pp = __hmul2(d1_pp, d1_pp);
-            d1_nn = __hmul2(d1_nn, d1_nn);
-            // Bit-exact match to __hadd(d.x, d.y) packed as half2 for adjacent indices (2*idx2, 2*idx2+1)
-            half2 dx_p = __halves2half2(d0_pp.x, d1_pp.x);
-            half2 dx_n = __halves2half2(d0_nn.x, d1_nn.x);
-            half2 dy_p = __halves2half2(d0_pp.y, d1_pp.y);
-            half2 dy_n = __halves2half2(d0_nn.y, d1_nn.y);
-            s_err_h2[idx2       ] = __hadd2(dx_p, dy_p);
-            s_err_h2[idx2 + 2048] = __hadd2(dx_n, dy_p);
-            s_err_h2[idx2 + 4096] = __hadd2(dx_p, dy_n);
-            s_err_h2[idx2 + 6144] = __hadd2(dx_n, dy_n);
+            store_pair2_errs(s_err_h2, idx2, b0, b1, neg_sh, hx);
         }
     } else {
         for (int idx2 = tid; idx2 < 1024; idx2 += CTA_THREADS) {
@@ -77,38 +89,11 @@ __device__ __forceinline__ void build_err_table(
             uint32_t b0 = cvt_e4m3x2_to_f16x2(pair2 & 0xFFFFu);
             uint32_t b1 = cvt_e4m3x2_to_f16x2(pair2 >> 16);
             // swap = 0
-            {
-                uint32_t nb0 = b0 ^ 0x80008000u, nb1 = b1 ^ 0x80008000u;
-                half2 d0_pp = __hfma2(neg_sh, *reinterpret_cast<half2*>(&b0), hx);
-                half2 d0_nn = __hfma2(neg_sh, *reinterpret_cast<half2*>(&nb0), hx);
-                half2 d1_pp = __hfma2(neg_sh, *reinterpret_cast<half2*>(&b1), hx);
-                half2 d1_nn = __hfma2(neg_sh, *reinterpret_cast<half2*>(&nb1), hx);
-                d0_pp = __hmul2(d0_pp, d0_pp); d0_nn = __hmul2(d0_nn, d0_nn);
-                d1_pp = __hmul2(d1_pp, d1_pp); d1_nn = __hmul2(d1_nn, d1_nn);
-                half2 dx_p = __halves2half2(d0_pp.x, d1_pp.x), dx_n = __halves2half2(d0_nn.x, d1_nn.x);
-                half2 dy_p = __halves2half2(d0_pp.y, d1_pp.y), dy_n = __halves2half2(d0_nn.y, d1_nn.y);
-                s_err_h2[idx2       ] = __hadd2(dx_p, dy_p);
-                s_err_h2[idx2 + 2048] = __hadd2(dx_n, dy_p);
-                s_err_h2[idx2 + 4096] = __hadd2(dx_p, dy_n);
-                s_err_h2[idx2 + 6144] = __hadd2(dx_n, dy_n);
-            }
+            store_pair2_errs(s_err_h2, idx2, b0, b1, neg_sh, hx);
             // swap = 1 (bit 11 -> +1024 in half2)
-            {
-                uint32_t s0 = (b0 >> 16) | (b0 << 16), s1 = (b1 >> 16) | (b1 << 16);
-                uint32_t ns0 = s0 ^ 0x80008000u, ns1 = s1 ^ 0x80008000u;
-                half2 d0_pp = __hfma2(neg_sh, *reinterpret_cast<half2*>(&s0), hx);
-                half2 d0_nn = __hfma2(neg_sh, *reinterpret_cast<half2*>(&ns0), hx);
-                half2 d1_pp = __hfma2(neg_sh, *reinterpret_cast<half2*>(&s1), hx);
-                half2 d1_nn = __hfma2(neg_sh, *reinterpret_cast<half2*>(&ns1), hx);
-                d0_pp = __hmul2(d0_pp, d0_pp); d0_nn = __hmul2(d0_nn, d0_nn);
-                d1_pp = __hmul2(d1_pp, d1_pp); d1_nn = __hmul2(d1_nn, d1_nn);
-                half2 dx_p = __halves2half2(d0_pp.x, d1_pp.x), dx_n = __halves2half2(d0_nn.x, d1_nn.x);
-                half2 dy_p = __halves2half2(d0_pp.y, d1_pp.y), dy_n = __halves2half2(d0_nn.y, d1_nn.y);
-                s_err_h2[idx2 + 1024] = __hadd2(dx_p, dy_p);
-                s_err_h2[idx2 + 3072] = __hadd2(dx_n, dy_p);
-                s_err_h2[idx2 + 5120] = __hadd2(dx_p, dy_n);
-                s_err_h2[idx2 + 7168] = __hadd2(dx_n, dy_n);
-            }
+            uint32_t s0 = (b0 >> 16) | (b0 << 16);
+            uint32_t s1 = (b1 >> 16) | (b1 << 16);
+            store_pair2_errs(s_err_h2, idx2 + 1024, s0, s1, neg_sh, hx);
         }
     }
 }
@@ -126,6 +111,8 @@ __device__ __forceinline__ void dp_step_cta(
     const int tid,
     const bool pinned_mode
 ) {
+    static_assert(CTA_THREADS >= 64 && CTA_THREADS <= 256 && (CTA_THREADS % 32) == 0,
+                  "CTA_THREADS must be a warp multiple in [64, 256]");
     constexpr int S = 1 << S_BITS;
     constexpr int B = 1 << K_STEP;
     constexpr int S_MASK = S - 1;
@@ -179,10 +166,17 @@ __device__ __forceinline__ void dp_step_cta(
                 __half bc1 = __ushort_as_half((uint16_t)(bk1 >> 16));
                 __half bc2 = __ushort_as_half((uint16_t)(bk2 >> 16));
                 __half bc3 = __ushort_as_half((uint16_t)(bk3 >> 16));
-                dp_nxt[swz_h16((uint32_t)(s0                  ))] = bc0;
-                dp_nxt[swz_h16((uint32_t)(s0 +     CTA_THREADS))] = bc1;
-                dp_nxt[swz_h16((uint32_t)(s0 + 2 * CTA_THREADS))] = bc2;
-                dp_nxt[swz_h16((uint32_t)(s0 + 3 * CTA_THREADS))] = bc3;
+                if constexpr (NO_BASE_SP) {
+                    dp_nxt[s0                  ] = bc0;
+                    dp_nxt[s0 +     CTA_THREADS] = bc1;
+                    dp_nxt[s0 + 2 * CTA_THREADS] = bc2;
+                    dp_nxt[s0 + 3 * CTA_THREADS] = bc3;
+                } else {
+                    dp_nxt[swz_h16((uint32_t)(s0                  ))] = bc0;
+                    dp_nxt[swz_h16((uint32_t)(s0 +     CTA_THREADS))] = bc1;
+                    dp_nxt[swz_h16((uint32_t)(s0 + 2 * CTA_THREADS))] = bc2;
+                    dp_nxt[swz_h16((uint32_t)(s0 + 3 * CTA_THREADS))] = bc3;
+                }
                 if constexpr (WRITE_BP) {
                     bp_step[s0                  ] = (uint8_t)(bk0 & 0xFFu);
                     bp_step[s0 +     CTA_THREADS] = (uint8_t)(bk1 & 0xFFu);
@@ -206,10 +200,17 @@ __device__ __forceinline__ void dp_step_cta(
                     bc01 = __hmin2(bc01, __hadd2(prev_c2, e01));
                     bc23 = __hmin2(bc23, __hadd2(prev_c2, e23));
                 }
-                dp_nxt[swz_h16((uint32_t)(s0                  ))] = bc01.x;
-                dp_nxt[swz_h16((uint32_t)(s0 +     CTA_THREADS))] = bc01.y;
-                dp_nxt[swz_h16((uint32_t)(s0 + 2 * CTA_THREADS))] = bc23.x;
-                dp_nxt[swz_h16((uint32_t)(s0 + 3 * CTA_THREADS))] = bc23.y;
+                if constexpr (NO_BASE_SP) {
+                    dp_nxt[s0                  ] = bc01.x;
+                    dp_nxt[s0 +     CTA_THREADS] = bc01.y;
+                    dp_nxt[s0 + 2 * CTA_THREADS] = bc23.x;
+                    dp_nxt[s0 + 3 * CTA_THREADS] = bc23.y;
+                } else {
+                    dp_nxt[swz_h16((uint32_t)(s0                  ))] = bc01.x;
+                    dp_nxt[swz_h16((uint32_t)(s0 +     CTA_THREADS))] = bc01.y;
+                    dp_nxt[swz_h16((uint32_t)(s0 + 2 * CTA_THREADS))] = bc23.x;
+                    dp_nxt[swz_h16((uint32_t)(s0 + 3 * CTA_THREADS))] = bc23.y;
+                }
                 half2 m = __hmin2(bc01, bc23);
                 lane_min = __hmin(lane_min, __hmin(m.x, m.y));
             }
@@ -294,34 +295,8 @@ __device__ __forceinline__ void dp_step_cta(
             }
         }
     } else {
-        for (int s_next = tid; s_next < S; s_next += CTA_THREADS) {
-            const uint32_t base_win = ((uint32_t)s_next << K_STEP);
-            const uint32_t base_sp  = base_win & (uint32_t)S_MASK;
-            uint32_t h_cur = (base_win & WIN_MASK) * HYB_HMUL + HYB_HADD;
-            if constexpr (KEEP_BP_IDX) {
-                uint32_t bk = INIT_KEY;
-                #pragma unroll 4
-                for (uint32_t pidx = 0; pidx < (uint32_t)B; ++pidx) {
-                    __half c = __hadd(dp_cur[swz_h16(base_sp | pidx)], s_err[h_cur >> 18]);
-                    h_cur += HYB_HMUL;
-                    bk = min(bk, ((uint32_t)__half_as_ushort(c) << 16) | pidx);
-                }
-                __half bc = __ushort_as_half((uint16_t)(bk >> 16));
-                dp_nxt[swz_h16((uint32_t)s_next)] = bc;
-                if constexpr (WRITE_BP) bp_step[s_next] = (uint8_t)(bk & 0xFFu);
-                lane_min = __hmin(lane_min, bc);
-            } else {
-                __half bc = __float2half(60000.0f);
-                #pragma unroll 4
-                for (uint32_t pidx = 0; pidx < (uint32_t)B; ++pidx) {
-                    __half c = __hadd(dp_cur[swz_h16(base_sp | pidx)], s_err[h_cur >> 18]);
-                    h_cur += HYB_HMUL;
-                    bc = __hmin(bc, c);
-                }
-                dp_nxt[swz_h16((uint32_t)s_next)] = bc;
-                lane_min = __hmin(lane_min, bc);
-            }
-        }
+        static_assert((TILE_K == 4 || TILE_K == 2) && T_STRIDE == CTA_THREADS,
+                      "All dispatched configs must use TILE_K in {2, 4} with T_STRIDE == CTA_THREADS");
     }
 
     const int warp = tid >> 5;
@@ -374,7 +349,11 @@ void bvt4_l16_turbo_fast_kernel(
     int mode_fast_pin,
     float lut_rms
 ) {
+    static_assert(CTA_THREADS >= 64 && CTA_THREADS <= 256 && (CTA_THREADS % 32) == 0,
+                  "CTA_THREADS must be a warp multiple in [64, 256]");
     constexpr int D_PAIRS = 64;
+    static_assert(CTA_THREADS >= 64 && CTA_THREADS <= 256 && (CTA_THREADS % 32) == 0,
+                  "CTA_THREADS must be a warp multiple in [64, 256]");
     constexpr int S = 1 << S_BITS;
     constexpr int S_MASK = S - 1;
     constexpr int SHIFT_HI = S_BITS - K_STEP;
@@ -405,34 +384,61 @@ void bvt4_l16_turbo_fast_kernel(
         const float* h_row = h_per_row ? (h_diag + (size_t)row * 128) : h_diag;
 
         float h_max = 1e-12f;
+        float t_max = 0.0f;
         for (int i = tid; i < 128; i += CTA_THREADS) {
             float hv = h_row[i];
-            if (hv > h_max) h_max = hv;
+            if (isfinite(hv) && hv > h_max) h_max = hv;
+            float tv = t_row[i];
+            if (isfinite(tv)) {
+                float atv = fabsf(tv);
+                if (atv > t_max) t_max = atv;
+            }
         }
         #pragma unroll
         for (int off = 16; off > 0; off >>= 1) {
             float oh = __shfl_xor_sync(0xFFFFFFFFu, h_max, off);
             if (oh > h_max) h_max = oh;
+            float ot = __shfl_xor_sync(0xFFFFFFFFu, t_max, off);
+            if (ot > t_max) t_max = ot;
         }
-        if (lane == 0) s_red_f[warp] = h_max;
+        if (lane == 0) {
+            s_red_f[warp] = h_max;
+            s_red_f[8 + warp] = t_max;
+        }
         __syncthreads();
         if (warp == 0) {
             float hm = (lane < WARPS) ? s_red_f[lane] : 1e-12f;
+            float tm = (lane < WARPS) ? s_red_f[8 + lane] : 0.0f;
             #pragma unroll
             for (int off = 4; off > 0; off >>= 1) {
                 float oh = __shfl_xor_sync(0xFFFFFFFFu, hm, off);
                 if (oh > hm) hm = oh;
+                float ot = __shfl_xor_sync(0xFFFFFFFFu, tm, off);
+                if (ot > tm) tm = ot;
             }
-            if (lane == 0) s_red_f[0] = hm;
+            if (lane == 0) {
+                s_red_f[0] = hm;
+                s_red_f[8] = tm;
+            }
         }
         __syncthreads();
-        const float sqrt_h_scale = rsqrtf(s_red_f[0]) * inv_rms;
+        // Keep FP16 s_err strictly below pinned thresh (25000.0) & FP16 max (65504.0) on extreme
+        // outliers (|t_row| > 96) without altering a single bit for normal rows (|t_row| <= 96).
+        const float cta_t_max = s_red_f[8];
+        const float outlier_scale = (cta_t_max > 96.0f) ? (96.0f / cta_t_max) : 1.0f;
+        const float sqrt_h_scale = rsqrtf(s_red_f[0]) * inv_rms * outlier_scale;
 
         if (tid < D_PAIRS) {
-            float sh0 = sqrtf(h_row[2 * tid]) * sqrt_h_scale;
-            float sh1 = sqrtf(h_row[2 * tid + 1]) * sqrt_h_scale;
+            float h0 = h_row[2 * tid];
+            float h1 = h_row[2 * tid + 1];
+            float sh0 = sqrtf(fmaxf(isfinite(h0) ? h0 : 0.0f, 0.0f)) * sqrt_h_scale;
+            float sh1 = sqrtf(fmaxf(isfinite(h1) ? h1 : 0.0f, 0.0f)) * sqrt_h_scale;
+            float t0 = t_row[2 * tid];
+            float t1 = t_row[2 * tid + 1];
+            if (!isfinite(t0)) t0 = 0.0f;
+            if (!isfinite(t1)) t1 = 0.0f;
             s_neg_sh[tid] = __floats2half2_rn(-sh0, -sh1);
-            s_hx[tid] = __floats2half2_rn(t_row[2 * tid] * lut_rms * sh0, t_row[2 * tid + 1] * lut_rms * sh1);
+            s_hx[tid] = __floats2half2_rn(t0 * lut_rms * sh0, t1 * lut_rms * sh1);
         }
 
         __half* dp_cur = s_dp0;
@@ -502,7 +508,7 @@ void bvt4_l16_turbo_fast_kernel(
                     s_best_v[p] = (uint8_t)(s >> SHIFT_HI);
                     s = ((s << K_STEP) & S_MASK) | (int)pidx;
                 }
-                if (direct_closed_cnt) atomicAdd(direct_closed_cnt, 1);
+                if (s == s_anchor && direct_closed_cnt) atomicAdd(direct_closed_cnt, 1);
             }
             __syncthreads();
         } else {
@@ -611,18 +617,29 @@ extern "C" int bvt4_ultra_encode_cuda(
     float* q_out, uint8_t* v_out, int* direct_closed_cnt,
     int N, int grid_ctas, int h_per_row, int mode_halo, int top_k_fallback, float lut_rms, cudaStream_t stream
 ) {
+    (void)top_k_fallback;
+    if (N == 0) return 0;
+    if (N < 0 || grid_ctas <= 0 || lut_rms <= 0.0f || !isfinite(lut_rms) || (mode_halo != 1 && mode_halo != 2)) {
+        return -4;
+    }
     int mode_fast_pin = (mode_halo == 2) ? 1 : 0;
     #define LAUNCH_FAST(M, KS, SB, TH, MB, GMULT) do { \
         constexpr size_t ERR_B = 16384 * 2; \
         constexpr size_t DP_B  = (size_t)2 * (1u << (SB)) * 2; \
         constexpr size_t SMEM  = ERR_B + DP_B + 768; \
-        if (SMEM > 49152) cudaFuncSetAttribute(bvt4_l16_turbo_fast_kernel<M, KS, SB, TH, MB>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)SMEM); \
-        int target_g = (grid_ctas > 0) ? (grid_ctas * (GMULT)) : N; \
+        if (SMEM > 49152) { \
+            cudaError_t attr_err = cudaFuncSetAttribute( \
+                bvt4_l16_turbo_fast_kernel<M, KS, SB, TH, MB>, \
+                cudaFuncAttributeMaxDynamicSharedMemorySize, (int)SMEM); \
+            if (attr_err != cudaSuccess) return (int)attr_err; \
+        } \
+        int target_g = grid_ctas * (GMULT); \
         int g = (target_g < N) ? target_g : N; \
         bvt4_l16_turbo_fast_kernel<M, KS, SB, TH, MB><<<g, TH, SMEM, stream>>>( \
             target, h_diag, g_lut_u16, g_bp_scratch, q_out, v_out, direct_closed_cnt, \
             N, h_per_row, mode_fast_pin, lut_rms); \
-        return (cudaGetLastError() == cudaSuccess) ? 0 : -1; \
+        cudaError_t launch_err = cudaGetLastError(); \
+        return (launch_err == cudaSuccess) ? 0 : (int)launch_err; \
     } while (0)
     #define DISPATCH_FAST(M) do { \
         if (k_step == 3 && s_bits == 11)      LAUNCH_FAST(M, 3, 11, 256, 2, 2); \
@@ -631,7 +648,7 @@ extern "C" int bvt4_ultra_encode_cuda(
         else if (k_step == 5 && s_bits == 10) LAUNCH_FAST(M, 5, 10, 256, 2, 2); \
         else if (k_step == 6 && s_bits == 10) LAUNCH_FAST(M, 6, 10, 256, 2, 2); \
         else if (k_step == 7 && s_bits == 9)  LAUNCH_FAST(M, 7,  9, 128, 2, 2); \
-        else if (k_step == 8 && s_bits == 8)  LAUNCH_FAST(M, 8,  8, 128, 3, 3); \
+        else if (k_step == 8 && s_bits == 8)  LAUNCH_FAST(M, 8,  8, 128, 2, 2); \
         else return -2; \
     } while (0)
     if (mode == 1) DISPATCH_FAST(1);

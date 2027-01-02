@@ -43,8 +43,8 @@ dev = [
 quantkit = "quantkit.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/eidonix-ai/bvt"
-Repository = "https://github.com/eidonix-ai/bvt"
+Homepage = "https://github.com/local-inference-lab/bvt"
+Repository = "https://github.com/local-inference-lab/bvt"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
