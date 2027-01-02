@@ -7,6 +7,8 @@
 - **Whitepaper:** [paper/bvt.pdf](paper/bvt.pdf) ([LaTeX source](paper/bvt.tex))
 - **Calibration Corpus:** [`local-inference-lab/eidocal-ptq`](https://huggingface.co/datasets/local-inference-lab/eidocal-ptq) (`v1.2.2`, strictly non-ShareAlike permissive-SPDX calibration pantry & OOD eval suite; Paper 1 `v1.1.1` permanently pinned via git tag `v1.1.1`)
 
+`BVT v4.2` (`src/bvt/`, `src/quantkit/`, `spec/BVT_V4_ABI.md`) delivers 10-rate single- and dual-plane Vernier `HYB-E4M3` (`1.50–6.00 bpw`), 1-pass Weight-Space Backward-Fisher sensitivity (`rademacher_sqrt_p`) + Cholesky-LDLQ coding gain + unified Joint Global KKT allocation, `256`-block universal online TP-splitting (`tp_degree=1 -> 2/4/8`), and a `0`-spill CTA-cooperative CUDA WAVA encoder (`1.8×–3.0×` faster). Legacy `BVT v3.2` (`bvt_v32`) and `v3.1` modules remain included for backwards compatibility.
+
 `BVT v3.2` combines a zero-shared-memory, single-plane (`1× e2m1`) circular trellis across `1.75–3.50 bpw` with a zero-scale-overhead **Vernier dual-plane (`R400_DUAL2`)** superposition (`W_hi + 2⁻² W_lo` at `4.00 bpw`) for the most sensitive experts, executing inside a single **Uniform W4A8** (`mxf8f6f4`, `e4m3 × e2m1`) kernel pipeline with **0 bytes of SMEM lookup tables** and **0 register spills**. *(The `v3.1` single-plane modules remain included under `bvt_v3*` / `flare_bvt_v3_moe` for backwards compatibility.)*
 
 ## Design Summary
@@ -22,7 +24,7 @@
 ## Quick Start
 
 ```bash
-# 1. Install editable (or pinned from GitHub: pip install git+https://github.com/local-inference-lab/bvt.git@feat/v4.1)
+# 1. Install editable (or pinned from GitHub: pip install git+https://github.com/local-inference-lab/bvt.git@main)
 pip install -e .
 
 # 2. Verify bit-exact encode/pack/unpack across all bitrates (CPU or GPU)
@@ -81,6 +83,7 @@ nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
 ## Pre-Built Checkpoints, FLARE Cores & Calibration Data
 
 - [`local-inference-lab/eidocal-ptq`](https://huggingface.co/datasets/local-inference-lab/eidocal-ptq) (`v1.2.2`, `v1.1.1` tagged for Paper 1) — Strictly non-ShareAlike permissive-SPDX PTQ/QAD calibration & evaluation corpus (`0` `CC-BY-SA` rows)
+- [`local-inference-lab/DeepSeek-V4.1-Flash-1214-BVT4.1-HYB-E4M3-2.54bpw-QAD-FLARE`](https://huggingface.co/local-inference-lab/DeepSeek-V4.1-Flash-1214-BVT4.1-HYB-E4M3-2.54bpw-QAD-FLARE) (`@gb202`) — `DeepSeek-V4.1-Flash-1214` `BVT v4.1` (`HYB-E4M3`, `2.54 bpw` + Symmetric-KL QAD v2.2 + single-launch persistent decode megakernel) signed FLARE core (`2× 96 GB` Blackwell all-VRAM `TP=2`, `8.55M` KV, `C=32`, `496.7 AVG / 705.4 MAX` coding, `2,153 tok/s @ C=32`, `OOD-15 KLD 0.02711`)
 - [`eidonix/GLM-5.4-BVT32-E4M3-3.30bpw-TP4`](https://huggingface.co/eidonix/GLM-5.4-BVT32-E4M3-3.30bpw-TP4) — Standalone `GLM-5.4` (`754B`) `3.30 bpw` BVT safetensors checkpoint
 - [`eidonix/DeepSeek-V4.1-Flash-1214-BVT3-2.42bpw-TP2-FLARE`](https://huggingface.co/eidonix/DeepSeek-V4.1-Flash-1214-BVT3-2.42bpw-TP2-FLARE) (`@gb202`, `@gb10`)
 - [`eidonix/NemoChonk-Flash-422B-A24B-Preview-BVT3-2.50bpw-TP2-FLARE`](https://huggingface.co/eidonix/NemoChonk-Flash-422B-A24B-Preview-BVT3-2.50bpw-TP2-FLARE) (`@gb202`, `@gb10`)
