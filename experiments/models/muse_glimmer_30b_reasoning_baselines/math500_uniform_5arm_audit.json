@@ -1,0 +1,2393 @@
+{
+  "schema": "muse_glimmer.math500_uniform_5arm_audit.v1",
+  "timestamp_utc": "2026-12-29T09:57:14Z",
+  "sympy_version": "1.14.0",
+  "canonical_grader_sha256": "8ef59a6468cda9b964c673bcdc49ae91b80c30da6a1140bb83c778436b7e5388",
+  "raw_files_sha256": {
+    "results/bf16/bf16_aime2425.jsonl.gz": "b34462f57c44acde4559af3c3ad64189c807ae87238464c2bc411eb0e217a8df",
+    "results/bf16/bf16_gpqa_diamond.jsonl.gz": "65e1360e3ee51db150406d3c46fb7c0299aeb73958f7e8abfb0eaf7ad6e154c2",
+    "results/bf16/bf16_math500.jsonl.gz": "f032916b9fe675fd525c53c041cc54b2d981a5bca219be5d82a223e3a0f92797",
+    "results/hw_mxfp8/hw_mxfp8_aime2425.jsonl.gz": "d56548354c65765ae0c4d8dbf8ebe5c0517d59755ddb6f6aafbe8e473a70e654",
+    "results/hw_mxfp8/hw_mxfp8_gpqa_diamond.jsonl.gz": "a0885bb76bcbfb6fdad43a60d4e7edfe7eb446f0b006564f6b078fa991043c2f",
+    "results/hw_mxfp8/hw_mxfp8_math500.jsonl.gz": "2066bdaa290a61d4bcecb3341b86b0f4b9e81ef9fc9b6091fa77eade5a93065b",
+    "bvt_v4_hyb_e4m3_550bpw/bvt_v4_hyb_e4m3_550bpw_hw_aime2425.jsonl": "fa5b9de564190a1f2029585602ebdfe9317cfe4fd7f32a30487aa8287ce027c4",
+    "bvt_v4_hyb_e4m3_550bpw/bvt_v4_hyb_e4m3_550bpw_hw_gpqa_diamond.jsonl": "47d3b05bd01df1c78d68822a09d0b9388e057c3c4dae32e7657b0e2a142f08b1",
+    "bvt_v4_hyb_e4m3_550bpw/bvt_v4_hyb_e4m3_550bpw_hw_math500.jsonl": "1c33e96d73a84c6962271e7061f7676756381644c593856aab095c55aea30000",
+    "results/meta_qad_nvfp4/meta_qad_nvfp4_aime2425.jsonl.gz": "004c23fee2ab7921696a9366aabed1d9432f674b4fe6284ca79f5966ce91acb3",
+    "results/meta_qad_nvfp4/meta_qad_nvfp4_gpqa_diamond.jsonl.gz": "9a3d1f78d8c0ee902aaa1712911e93fba9a95dfc80ca10a902ce594ee40c5dca",
+    "results/meta_qad_nvfp4/meta_qad_nvfp4_math500.jsonl.gz": "e525e623920a5d3963c7f4a0b75b6b7c62aa23d6f79917e100b0890346e58aee",
+    "bvt_v4_hyb_e4m3_400bpw/bvt_v4_hyb_e4m3_400bpw_hw_aime2425.jsonl": "cd879b82c732410afb976677abc3e317b5add90e6f51e5756a94d4cb28d4abdd",
+    "bvt_v4_hyb_e4m3_400bpw/bvt_v4_hyb_e4m3_400bpw_hw_gpqa_diamond.jsonl": "610094301962efcf81ce4e311ad39b6478a8df9f98e614ccb9a8f72545e1a865",
+    "bvt_v4_hyb_e4m3_400bpw/bvt_v4_hyb_e4m3_400bpw_hw_math500.jsonl": "b86661d4a3cc9cbd6a8bb96d4bc146e910f89a6b7e47581dc6dc9a1d51efa13c"
+  },
+  "arms": {
+    "bf16": {
+      "label": "BF16",
+      "bpw": 16.0,
+      "aime2425": {
+        "correct": 56,
+        "total": 60,
+        "acc_pct": 93.33,
+        "ci95_pct": [
+          84.07,
+          97.38
+        ]
+      },
+      "gpqa_diamond": {
+        "correct": 164,
+        "total": 198,
+        "acc_pct": 82.83,
+        "ci95_pct": [
+          76.96,
+          87.44
+        ]
+      },
+      "pooled_258": {
+        "correct": 220,
+        "total": 258,
+        "acc_pct": 85.27,
+        "ci95_pct": [
+          80.43,
+          89.08
+        ]
+      },
+      "math500_8ef59a64": {
+        "correct": 478,
+        "total": 500,
+        "acc_pct": 95.6,
+        "ci95_pct": [
+          93.43,
+          97.08
+        ]
+      },
+      "math500_uniform_symbolic": {
+        "correct": 497,
+        "total": 500,
+        "acc_pct": 99.4,
+        "ci95_pct": [
+          98.25,
+          99.8
+        ]
+      },
+      "math500_flips_pos": 19,
+      "math500_flips_neg": 0,
+      "math500_truncated": 1,
+      "math500_trunc_correct_8ef": 0,
+      "math500_trunc_correct_sym": 0,
+      "math500_loop_detected": 0,
+      "math500_parse_fail": 0,
+      "math500_non_trunc_parse_fail": 0,
+      "pooled_758_8ef59a64": {
+        "correct": 698,
+        "total": 758,
+        "acc_pct": 92.08
+      },
+      "pooled_758_uniform_symbolic": {
+        "correct": 717,
+        "total": 758,
+        "acc_pct": 94.59
+      }
+    },
+    "hw_mxfp8": {
+      "label": "HW b12x MXFP8",
+      "bpw": 8.25,
+      "aime2425": {
+        "correct": 54,
+        "total": 60,
+        "acc_pct": 90.0,
+        "ci95_pct": [
+          79.85,
+          95.34
+        ]
+      },
+      "gpqa_diamond": {
+        "correct": 168,
+        "total": 198,
+        "acc_pct": 84.85,
+        "ci95_pct": [
+          79.19,
+          89.18
+        ]
+      },
+      "pooled_258": {
+        "correct": 222,
+        "total": 258,
+        "acc_pct": 86.05,
+        "ci95_pct": [
+          81.29,
+          89.75
+        ]
+      },
+      "math500_8ef59a64": {
+        "correct": 480,
+        "total": 500,
+        "acc_pct": 96.0,
+        "ci95_pct": [
+          93.9,
+          97.4
+        ]
+      },
+      "math500_uniform_symbolic": {
+        "correct": 498,
+        "total": 500,
+        "acc_pct": 99.6,
+        "ci95_pct": [
+          98.55,
+          99.89
+        ]
+      },
+      "math500_flips_pos": 18,
+      "math500_flips_neg": 0,
+      "math500_truncated": 1,
+      "math500_trunc_correct_8ef": 0,
+      "math500_trunc_correct_sym": 0,
+      "math500_loop_detected": 0,
+      "math500_parse_fail": 0,
+      "math500_non_trunc_parse_fail": 0,
+      "pooled_758_8ef59a64": {
+        "correct": 702,
+        "total": 758,
+        "acc_pct": 92.61
+      },
+      "pooled_758_uniform_symbolic": {
+        "correct": 720,
+        "total": 758,
+        "acc_pct": 94.99
+      }
+    },
+    "bvt_v4_hyb_e4m3_550bpw_hw": {
+      "label": "BVT v4 HYB-E4M3 5.50bpw (Vernier, 0 QAD)",
+      "bpw": 5.502,
+      "aime2425": {
+        "correct": 56,
+        "total": 60,
+        "acc_pct": 93.33,
+        "ci95_pct": [
+          84.07,
+          97.38
+        ]
+      },
+      "gpqa_diamond": {
+        "correct": 164,
+        "total": 198,
+        "acc_pct": 82.83,
+        "ci95_pct": [
+          76.96,
+          87.44
+        ]
+      },
+      "pooled_258": {
+        "correct": 220,
+        "total": 258,
+        "acc_pct": 85.27,
+        "ci95_pct": [
+          80.43,
+          89.08
+        ]
+      },
+      "math500_8ef59a64": {
+        "correct": 474,
+        "total": 500,
+        "acc_pct": 94.8,
+        "ci95_pct": [
+          92.49,
+          96.43
+        ]
+      },
+      "math500_uniform_symbolic": {
+        "correct": 494,
+        "total": 500,
+        "acc_pct": 98.8,
+        "ci95_pct": [
+          97.41,
+          99.45
+        ]
+      },
+      "math500_flips_pos": 20,
+      "math500_flips_neg": 0,
+      "math500_truncated": 2,
+      "math500_trunc_correct_8ef": 0,
+      "math500_trunc_correct_sym": 0,
+      "math500_loop_detected": 1,
+      "math500_parse_fail": 0,
+      "math500_non_trunc_parse_fail": 0,
+      "pooled_758_8ef59a64": {
+        "correct": 694,
+        "total": 758,
+        "acc_pct": 91.56
+      },
+      "pooled_758_uniform_symbolic": {
+        "correct": 714,
+        "total": 758,
+        "acc_pct": 94.2
+      }
+    },
+    "meta_qad_nvfp4": {
+      "label": "Meta QAD NVFP4",
+      "bpw": 4.5,
+      "aime2425": {
+        "correct": 53,
+        "total": 60,
+        "acc_pct": 88.33,
+        "ci95_pct": [
+          77.82,
+          94.23
+        ]
+      },
+      "gpqa_diamond": {
+        "correct": 163,
+        "total": 198,
+        "acc_pct": 82.32,
+        "ci95_pct": [
+          76.41,
+          87.01
+        ]
+      },
+      "pooled_258": {
+        "correct": 216,
+        "total": 258,
+        "acc_pct": 83.72,
+        "ci95_pct": [
+          78.73,
+          87.73
+        ]
+      },
+      "math500_8ef59a64": {
+        "correct": 479,
+        "total": 500,
+        "acc_pct": 95.8,
+        "ci95_pct": [
+          93.66,
+          97.24
+        ]
+      },
+      "math500_uniform_symbolic": {
+        "correct": 498,
+        "total": 500,
+        "acc_pct": 99.6,
+        "ci95_pct": [
+          98.55,
+          99.89
+        ]
+      },
+      "math500_flips_pos": 19,
+      "math500_flips_neg": 0,
+      "math500_truncated": 2,
+      "math500_trunc_correct_8ef": 2,
+      "math500_trunc_correct_sym": 2,
+      "math500_loop_detected": 1,
+      "math500_parse_fail": 0,
+      "math500_non_trunc_parse_fail": 0,
+      "pooled_758_8ef59a64": {
+        "correct": 695,
+        "total": 758,
+        "acc_pct": 91.69
+      },
+      "pooled_758_uniform_symbolic": {
+        "correct": 714,
+        "total": 758,
+        "acc_pct": 94.2
+      }
+    },
+    "bvt_v4_hyb_e4m3_400bpw_hw": {
+      "label": "BVT v4 HYB-E4M3 4.00bpw (1-Plane, 0 QAD)",
+      "bpw": 4.002,
+      "aime2425": {
+        "correct": 54,
+        "total": 60,
+        "acc_pct": 90.0,
+        "ci95_pct": [
+          79.85,
+          95.34
+        ]
+      },
+      "gpqa_diamond": {
+        "correct": 158,
+        "total": 198,
+        "acc_pct": 79.8,
+        "ci95_pct": [
+          73.66,
+          84.8
+        ]
+      },
+      "pooled_258": {
+        "correct": 212,
+        "total": 258,
+        "acc_pct": 82.17,
+        "ci95_pct": [
+          77.04,
+          86.36
+        ]
+      },
+      "math500_8ef59a64": {
+        "correct": 478,
+        "total": 500,
+        "acc_pct": 95.6,
+        "ci95_pct": [
+          93.43,
+          97.08
+        ]
+      },
+      "math500_uniform_symbolic": {
+        "correct": 498,
+        "total": 500,
+        "acc_pct": 99.6,
+        "ci95_pct": [
+          98.55,
+          99.89
+        ]
+      },
+      "math500_flips_pos": 20,
+      "math500_flips_neg": 0,
+      "math500_truncated": 2,
+      "math500_trunc_correct_8ef": 1,
+      "math500_trunc_correct_sym": 1,
+      "math500_loop_detected": 0,
+      "math500_parse_fail": 0,
+      "math500_non_trunc_parse_fail": 0,
+      "pooled_758_8ef59a64": {
+        "correct": 690,
+        "total": 758,
+        "acc_pct": 91.03
+      },
+      "pooled_758_uniform_symbolic": {
+        "correct": 710,
+        "total": 758,
+        "acc_pct": 93.67
+      }
+    }
+  },
+  "rule_flip_counts": {
+    "var_prefix_strip": 10,
+    "base_subscript_strip": 22,
+    "pm_and_set_equiv": 10,
+    "matrix_elementwise_sympy": 15,
+    "trailing_unit_strip": 20,
+    "general_frac_canon": 15,
+    "equation_sympy_equiv": 3,
+    "inequality_interval_equiv": 1
+  },
+  "flips_by_arm": {
+    "bf16": [
+      {
+        "id": "math500_023",
+        "subset": "Algebra",
+        "gold": "x=5",
+        "extracted": "5",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "var_prefix_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_030",
+        "subset": "Number Theory",
+        "gold": "52_8",
+        "extracted": "52",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_070",
+        "subset": "Number Theory",
+        "gold": "40_9",
+        "extracted": "40",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_071",
+        "subset": "Number Theory",
+        "gold": "2516_8",
+        "extracted": "2516",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_096",
+        "subset": "Intermediate Algebra",
+        "gold": "1 \\pm \\sqrt{19}",
+        "extracted": "1-\\sqrt{19},1+\\sqrt{19}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "pm_and_set_equiv",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_099",
+        "subset": "Precalculus",
+        "gold": "\\begin{pmatrix} -1/3 \\\\ 2/3 \\\\ 5/3 \\end{pmatrix}",
+        "extracted": "\\begin{pmatrix} -\\frac{1}{3} \\\\ \\frac{2}{3} \\\\ \\frac{5}{3} \\end{pmatrix}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "matrix_elementwise_sympy",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_127",
+        "subset": "Number Theory",
+        "gold": "4210_{5}",
+        "extracted": "4210",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_166",
+        "subset": "Prealgebra",
+        "gold": "\\frac{270}7\\text{ degrees}",
+        "extracted": "\\frac{270}{7}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_235",
+        "subset": "Prealgebra",
+        "gold": "\\frac 59",
+        "extracted": "\\frac{5}{9}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "general_frac_canon",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_257",
+        "subset": "Geometry",
+        "gold": "864 \\mbox{ inches}^2",
+        "extracted": "864",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_301",
+        "subset": "Prealgebra",
+        "gold": "5.4 \\text{ cents}",
+        "extracted": "5.4",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_305",
+        "subset": "Algebra",
+        "gold": "\\frac9{19}",
+        "extracted": "\\frac{9}{19}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "general_frac_canon",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_338",
+        "subset": "Number Theory",
+        "gold": "4343_6",
+        "extracted": "4343",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_383",
+        "subset": "Algebra",
+        "gold": "x \\in [-2,7]",
+        "extracted": "[-2,7]",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "var_prefix_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_393",
+        "subset": "Algebra",
+        "gold": "\\frac 34",
+        "extracted": "\\frac{3}{4}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "general_frac_canon",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_408",
+        "subset": "Precalculus",
+        "gold": "\\begin{pmatrix} 1/5 \\\\ -18/5 \\end{pmatrix}",
+        "extracted": "\\begin{pmatrix} \\frac{1}{5} \\\\ -\\frac{18}{5} \\end{pmatrix}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "matrix_elementwise_sympy",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_420",
+        "subset": "Precalculus",
+        "gold": "\\begin{pmatrix} 16/49 \\\\ 48/49 \\\\ 24/49 \\end{pmatrix}",
+        "extracted": "\\begin{pmatrix} \\frac{16}{49} \\\\ \\frac{48}{49} \\\\ \\frac{24}{49} \\end{pmatrix}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "matrix_elementwise_sympy",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_422",
+        "subset": "Intermediate Algebra",
+        "gold": "\\{1\\pm\\sqrt{5},-2\\}",
+        "extracted": "\\{-2, 1-\\sqrt{5}, 1+\\sqrt{5}\\}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "pm_and_set_equiv",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_467",
+        "subset": "Prealgebra",
+        "gold": "15\\mbox{ cm}^2",
+        "extracted": "15",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      }
+    ],
+    "hw_mxfp8": [
+      {
+        "id": "math500_023",
+        "subset": "Algebra",
+        "gold": "x=5",
+        "extracted": "5",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "var_prefix_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_030",
+        "subset": "Number Theory",
+        "gold": "52_8",
+        "extracted": "52",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_070",
+        "subset": "Number Theory",
+        "gold": "40_9",
+        "extracted": "40",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_071",
+        "subset": "Number Theory",
+        "gold": "2516_8",
+        "extracted": "2516",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_096",
+        "subset": "Intermediate Algebra",
+        "gold": "1 \\pm \\sqrt{19}",
+        "extracted": "1-\\sqrt{19},1+\\sqrt{19}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "pm_and_set_equiv",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_099",
+        "subset": "Precalculus",
+        "gold": "\\begin{pmatrix} -1/3 \\\\ 2/3 \\\\ 5/3 \\end{pmatrix}",
+        "extracted": "\\begin{pmatrix} -\\frac{1}{3} \\\\ \\frac{2}{3} \\\\ \\frac{5}{3} \\end{pmatrix}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "matrix_elementwise_sympy",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_127",
+        "subset": "Number Theory",
+        "gold": "4210_{5}",
+        "extracted": "4210",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_166",
+        "subset": "Prealgebra",
+        "gold": "\\frac{270}7\\text{ degrees}",
+        "extracted": "\\frac{270}{7}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_235",
+        "subset": "Prealgebra",
+        "gold": "\\frac 59",
+        "extracted": "\\frac{5}{9}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "general_frac_canon",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_257",
+        "subset": "Geometry",
+        "gold": "864 \\mbox{ inches}^2",
+        "extracted": "864",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_301",
+        "subset": "Prealgebra",
+        "gold": "5.4 \\text{ cents}",
+        "extracted": "5.4",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_305",
+        "subset": "Algebra",
+        "gold": "\\frac9{19}",
+        "extracted": "\\frac{9}{19}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "general_frac_canon",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_383",
+        "subset": "Algebra",
+        "gold": "x \\in [-2,7]",
+        "extracted": "[-2,7]",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "var_prefix_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_393",
+        "subset": "Algebra",
+        "gold": "\\frac 34",
+        "extracted": "\\frac{3}{4}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "general_frac_canon",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_408",
+        "subset": "Precalculus",
+        "gold": "\\begin{pmatrix} 1/5 \\\\ -18/5 \\end{pmatrix}",
+        "extracted": "\\begin{pmatrix} \\frac{1}{5} \\\\ -\\frac{18}{5} \\end{pmatrix}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "matrix_elementwise_sympy",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_420",
+        "subset": "Precalculus",
+        "gold": "\\begin{pmatrix} 16/49 \\\\ 48/49 \\\\ 24/49 \\end{pmatrix}",
+        "extracted": "\\begin{pmatrix} \\frac{16}{49} \\\\ \\frac{48}{49} \\\\ \\frac{24}{49} \\end{pmatrix}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "matrix_elementwise_sympy",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_422",
+        "subset": "Intermediate Algebra",
+        "gold": "\\{1\\pm\\sqrt{5},-2\\}",
+        "extracted": "\\{-2,1-\\sqrt{5},1+\\sqrt{5}\\}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "pm_and_set_equiv",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_467",
+        "subset": "Prealgebra",
+        "gold": "15\\mbox{ cm}^2",
+        "extracted": "15",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      }
+    ],
+    "bvt_v4_hyb_e4m3_550bpw_hw": [
+      {
+        "id": "math500_023",
+        "subset": "Algebra",
+        "gold": "x=5",
+        "extracted": "5",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "var_prefix_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_030",
+        "subset": "Number Theory",
+        "gold": "52_8",
+        "extracted": "52",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_070",
+        "subset": "Number Theory",
+        "gold": "40_9",
+        "extracted": "40",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_071",
+        "subset": "Number Theory",
+        "gold": "2516_8",
+        "extracted": "2516",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_096",
+        "subset": "Intermediate Algebra",
+        "gold": "1 \\pm \\sqrt{19}",
+        "extracted": "1-\\sqrt{19},1+\\sqrt{19}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "pm_and_set_equiv",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_099",
+        "subset": "Precalculus",
+        "gold": "\\begin{pmatrix} -1/3 \\\\ 2/3 \\\\ 5/3 \\end{pmatrix}",
+        "extracted": "\\begin{pmatrix} -\\frac{1}{3} \\\\ \\frac{2}{3} \\\\ \\frac{5}{3} \\end{pmatrix}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "matrix_elementwise_sympy",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_127",
+        "subset": "Number Theory",
+        "gold": "4210_{5}",
+        "extracted": "4210",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_166",
+        "subset": "Prealgebra",
+        "gold": "\\frac{270}7\\text{ degrees}",
+        "extracted": "\\frac{270}{7}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_235",
+        "subset": "Prealgebra",
+        "gold": "\\frac 59",
+        "extracted": "\\frac{5}{9}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "general_frac_canon",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_257",
+        "subset": "Geometry",
+        "gold": "864 \\mbox{ inches}^2",
+        "extracted": "864",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_301",
+        "subset": "Prealgebra",
+        "gold": "5.4 \\text{ cents}",
+        "extracted": "5.4",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_305",
+        "subset": "Algebra",
+        "gold": "\\frac9{19}",
+        "extracted": "\\frac{9}{19}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "general_frac_canon",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_338",
+        "subset": "Number Theory",
+        "gold": "4343_6",
+        "extracted": "4343",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_383",
+        "subset": "Algebra",
+        "gold": "x \\in [-2,7]",
+        "extracted": "[-2,7]",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "var_prefix_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_393",
+        "subset": "Algebra",
+        "gold": "\\frac 34",
+        "extracted": "\\frac{3}{4}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "general_frac_canon",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_408",
+        "subset": "Precalculus",
+        "gold": "\\begin{pmatrix} 1/5 \\\\ -18/5 \\end{pmatrix}",
+        "extracted": "\\begin{pmatrix} \\frac{1}{5} \\\\ -\\frac{18}{5} \\end{pmatrix}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "matrix_elementwise_sympy",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_420",
+        "subset": "Precalculus",
+        "gold": "\\begin{pmatrix} 16/49 \\\\ 48/49 \\\\ 24/49 \\end{pmatrix}",
+        "extracted": "\\begin{pmatrix} \\frac{16}{49} \\\\ \\frac{48}{49} \\\\ \\frac{24}{49} \\end{pmatrix}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "matrix_elementwise_sympy",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_422",
+        "subset": "Intermediate Algebra",
+        "gold": "\\{1\\pm\\sqrt{5},-2\\}",
+        "extracted": "\\{-2, 1-\\sqrt{5}, 1+\\sqrt{5}\\}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "pm_and_set_equiv",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_467",
+        "subset": "Prealgebra",
+        "gold": "15\\mbox{ cm}^2",
+        "extracted": "15",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_492",
+        "subset": "Precalculus",
+        "gold": "y = -2x",
+        "extracted": "y = -2x + 0",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "equation_sympy_equiv",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      }
+    ],
+    "meta_qad_nvfp4": [
+      {
+        "id": "math500_023",
+        "subset": "Algebra",
+        "gold": "x=5",
+        "extracted": "5",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "var_prefix_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_030",
+        "subset": "Number Theory",
+        "gold": "52_8",
+        "extracted": "52",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_071",
+        "subset": "Number Theory",
+        "gold": "2516_8",
+        "extracted": "2516",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_096",
+        "subset": "Intermediate Algebra",
+        "gold": "1 \\pm \\sqrt{19}",
+        "extracted": "1-\\sqrt{19},1+\\sqrt{19}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "pm_and_set_equiv",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_099",
+        "subset": "Precalculus",
+        "gold": "\\begin{pmatrix} -1/3 \\\\ 2/3 \\\\ 5/3 \\end{pmatrix}",
+        "extracted": "\\begin{pmatrix} -\\frac{1}{3} \\\\ \\frac{2}{3} \\\\ \\frac{5}{3} \\end{pmatrix}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "matrix_elementwise_sympy",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_127",
+        "subset": "Number Theory",
+        "gold": "4210_{5}",
+        "extracted": "4210",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_166",
+        "subset": "Prealgebra",
+        "gold": "\\frac{270}7\\text{ degrees}",
+        "extracted": "\\frac{270}{7}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_235",
+        "subset": "Prealgebra",
+        "gold": "\\frac 59",
+        "extracted": "\\frac{5}{9}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "general_frac_canon",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_257",
+        "subset": "Geometry",
+        "gold": "864 \\mbox{ inches}^2",
+        "extracted": "864",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_301",
+        "subset": "Prealgebra",
+        "gold": "5.4 \\text{ cents}",
+        "extracted": "5.4",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_305",
+        "subset": "Algebra",
+        "gold": "\\frac9{19}",
+        "extracted": "\\frac{9}{19}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "general_frac_canon",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_338",
+        "subset": "Number Theory",
+        "gold": "4343_6",
+        "extracted": "4343",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_383",
+        "subset": "Algebra",
+        "gold": "x \\in [-2,7]",
+        "extracted": "[-2,7]",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "var_prefix_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_393",
+        "subset": "Algebra",
+        "gold": "\\frac 34",
+        "extracted": "\\frac{3}{4}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "general_frac_canon",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_408",
+        "subset": "Precalculus",
+        "gold": "\\begin{pmatrix} 1/5 \\\\ -18/5 \\end{pmatrix}",
+        "extracted": "\\begin{pmatrix} \\frac{1}{5} \\\\ -\\frac{18}{5} \\end{pmatrix}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "matrix_elementwise_sympy",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_420",
+        "subset": "Precalculus",
+        "gold": "\\begin{pmatrix} 16/49 \\\\ 48/49 \\\\ 24/49 \\end{pmatrix}",
+        "extracted": "\\begin{pmatrix}\\frac{16}{49}\\\\\\frac{48}{49}\\\\\\frac{24}{49}\\end{pmatrix}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "matrix_elementwise_sympy",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_422",
+        "subset": "Intermediate Algebra",
+        "gold": "\\{1\\pm\\sqrt{5},-2\\}",
+        "extracted": "\\{-2, 1-\\sqrt{5}, 1+\\sqrt{5}\\}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "pm_and_set_equiv",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_467",
+        "subset": "Prealgebra",
+        "gold": "15\\mbox{ cm}^2",
+        "extracted": "15",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_492",
+        "subset": "Precalculus",
+        "gold": "y = -2x",
+        "extracted": "y = -2x + 0",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "equation_sympy_equiv",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      }
+    ],
+    "bvt_v4_hyb_e4m3_400bpw_hw": [
+      {
+        "id": "math500_023",
+        "subset": "Algebra",
+        "gold": "x=5",
+        "extracted": "5",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "var_prefix_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_030",
+        "subset": "Number Theory",
+        "gold": "52_8",
+        "extracted": "52",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_071",
+        "subset": "Number Theory",
+        "gold": "2516_8",
+        "extracted": "2516",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_096",
+        "subset": "Intermediate Algebra",
+        "gold": "1 \\pm \\sqrt{19}",
+        "extracted": "1-\\sqrt{19},1+\\sqrt{19}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "pm_and_set_equiv",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_099",
+        "subset": "Precalculus",
+        "gold": "\\begin{pmatrix} -1/3 \\\\ 2/3 \\\\ 5/3 \\end{pmatrix}",
+        "extracted": "\\begin{pmatrix} -\\frac{1}{3} \\\\ \\frac{2}{3} \\\\ \\frac{5}{3} \\end{pmatrix}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "matrix_elementwise_sympy",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_103",
+        "subset": "Intermediate Algebra",
+        "gold": "(3,4]",
+        "extracted": "3<\\lambda\\le4",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "inequality_interval_equiv",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_127",
+        "subset": "Number Theory",
+        "gold": "4210_{5}",
+        "extracted": "4210",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_166",
+        "subset": "Prealgebra",
+        "gold": "\\frac{270}7\\text{ degrees}",
+        "extracted": "\\frac{270}{7}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_235",
+        "subset": "Prealgebra",
+        "gold": "\\frac 59",
+        "extracted": "\\frac{5}{9}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "general_frac_canon",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_257",
+        "subset": "Geometry",
+        "gold": "864 \\mbox{ inches}^2",
+        "extracted": "864",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_301",
+        "subset": "Prealgebra",
+        "gold": "5.4 \\text{ cents}",
+        "extracted": "5.4",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_305",
+        "subset": "Algebra",
+        "gold": "\\frac9{19}",
+        "extracted": "\\frac{9}{19}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "general_frac_canon",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_338",
+        "subset": "Number Theory",
+        "gold": "4343_6",
+        "extracted": "4343",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "base_subscript_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_383",
+        "subset": "Algebra",
+        "gold": "x \\in [-2,7]",
+        "extracted": "[-2,7]",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "var_prefix_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_393",
+        "subset": "Algebra",
+        "gold": "\\frac 34",
+        "extracted": "\\frac{3}{4}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "general_frac_canon",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_408",
+        "subset": "Precalculus",
+        "gold": "\\begin{pmatrix} 1/5 \\\\ -18/5 \\end{pmatrix}",
+        "extracted": "\\begin{pmatrix} \\frac{1}{5} \\\\ -\\frac{18}{5} \\end{pmatrix}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "matrix_elementwise_sympy",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_420",
+        "subset": "Precalculus",
+        "gold": "\\begin{pmatrix} 16/49 \\\\ 48/49 \\\\ 24/49 \\end{pmatrix}",
+        "extracted": "\\begin{pmatrix}\\frac{16}{49}\\\\\\frac{48}{49}\\\\\\frac{24}{49}\\end{pmatrix}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "matrix_elementwise_sympy",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_422",
+        "subset": "Intermediate Algebra",
+        "gold": "\\{1\\pm\\sqrt{5},-2\\}",
+        "extracted": "\\{-2,1-\\sqrt{5},1+\\sqrt{5}\\}",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "pm_and_set_equiv",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_467",
+        "subset": "Prealgebra",
+        "gold": "15\\mbox{ cm}^2",
+        "extracted": "15",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "trailing_unit_strip",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_492",
+        "subset": "Precalculus",
+        "gold": "y = -2x",
+        "extracted": "y = -2x + 0",
+        "from_8ef59a64": false,
+        "to_uniform_sym": true,
+        "rule": "equation_sympy_equiv",
+        "truncated": false,
+        "parse_source": "final_boxed"
+      }
+    ]
+  },
+  "remaining_misses_uniform_symbolic": {
+    "bf16": [
+      {
+        "id": "math500_154",
+        "subset": "Geometry",
+        "gold": "2\\sqrt{113}",
+        "extracted": "",
+        "truncated": true,
+        "loop_detected": false,
+        "parse_source": "truncated_reasoning_boxed"
+      },
+      {
+        "id": "math500_284",
+        "subset": "Precalculus",
+        "gold": "3 \\pm 2 \\sqrt{2}",
+        "extracted": "-3-2\\sqrt{2},-3+2\\sqrt{2},3-2\\sqrt{2},3+2\\sqrt{2}",
+        "truncated": false,
+        "loop_detected": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_477",
+        "subset": "Number Theory",
+        "gold": "2",
+        "extracted": "3",
+        "truncated": false,
+        "loop_detected": false,
+        "parse_source": "final_boxed"
+      }
+    ],
+    "hw_mxfp8": [
+      {
+        "id": "math500_154",
+        "subset": "Geometry",
+        "gold": "2\\sqrt{113}",
+        "extracted": "",
+        "truncated": true,
+        "loop_detected": false,
+        "parse_source": "truncated_reasoning_boxed"
+      },
+      {
+        "id": "math500_284",
+        "subset": "Precalculus",
+        "gold": "3 \\pm 2 \\sqrt{2}",
+        "extracted": "-3-2\\sqrt{2}, -3+2\\sqrt{2}, 3-2\\sqrt{2}, 3+2\\sqrt{2}",
+        "truncated": false,
+        "loop_detected": false,
+        "parse_source": "final_boxed"
+      }
+    ],
+    "bvt_v4_hyb_e4m3_550bpw_hw": [
+      {
+        "id": "math500_088",
+        "subset": "Algebra",
+        "gold": "2",
+        "extracted": "-2",
+        "truncated": false,
+        "loop_detected": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_154",
+        "subset": "Geometry",
+        "gold": "2\\sqrt{113}",
+        "extracted": "2\\sqrt{106}",
+        "truncated": true,
+        "loop_detected": false,
+        "parse_source": "truncated_reasoning_boxed"
+      },
+      {
+        "id": "math500_168",
+        "subset": "Counting & Probability",
+        "gold": "19",
+        "extracted": "",
+        "truncated": true,
+        "loop_detected": true,
+        "parse_source": "truncated_reasoning_boxed"
+      },
+      {
+        "id": "math500_193",
+        "subset": "Intermediate Algebra",
+        "gold": "4",
+        "extracted": "3",
+        "truncated": false,
+        "loop_detected": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_284",
+        "subset": "Precalculus",
+        "gold": "3 \\pm 2 \\sqrt{2}",
+        "extracted": "-3-2\\sqrt{2},-3+2\\sqrt{2},3-2\\sqrt{2},3+2\\sqrt{2}",
+        "truncated": false,
+        "loop_detected": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_477",
+        "subset": "Number Theory",
+        "gold": "2",
+        "extracted": "3",
+        "truncated": false,
+        "loop_detected": false,
+        "parse_source": "final_boxed"
+      }
+    ],
+    "meta_qad_nvfp4": [
+      {
+        "id": "math500_284",
+        "subset": "Precalculus",
+        "gold": "3 \\pm 2 \\sqrt{2}",
+        "extracted": "-3-2\\sqrt{2}, -3+2\\sqrt{2}, 3-2\\sqrt{2}, 3+2\\sqrt{2}",
+        "truncated": false,
+        "loop_detected": false,
+        "parse_source": "final_boxed"
+      },
+      {
+        "id": "math500_477",
+        "subset": "Number Theory",
+        "gold": "2",
+        "extracted": "3",
+        "truncated": false,
+        "loop_detected": false,
+        "parse_source": "final_boxed"
+      }
+    ],
+    "bvt_v4_hyb_e4m3_400bpw_hw": [
+      {
+        "id": "math500_154",
+        "subset": "Geometry",
+        "gold": "2\\sqrt{113}",
+        "extracted": "",
+        "truncated": true,
+        "loop_detected": false,
+        "parse_source": "truncated_reasoning_boxed"
+      },
+      {
+        "id": "math500_284",
+        "subset": "Precalculus",
+        "gold": "3 \\pm 2 \\sqrt{2}",
+        "extracted": "-3-2\\sqrt{2}, -3+2\\sqrt{2}, 3-2\\sqrt{2}, 3+2\\sqrt{2}",
+        "truncated": false,
+        "loop_detected": false,
+        "parse_source": "final_boxed"
+      }
+    ]
+  },
+  "truncated_math500_items_detail": {
+    "bf16": [
+      {
+        "id": "math500_154",
+        "gold": "2\\sqrt{113}",
+        "extracted": "",
+        "parse_source": "truncated_reasoning_boxed",
+        "loop_detected": false,
+        "ok_8ef59a64": false,
+        "ok_uniform_sym": false,
+        "rule": "empty"
+      }
+    ],
+    "hw_mxfp8": [
+      {
+        "id": "math500_154",
+        "gold": "2\\sqrt{113}",
+        "extracted": "",
+        "parse_source": "truncated_reasoning_boxed",
+        "loop_detected": false,
+        "ok_8ef59a64": false,
+        "ok_uniform_sym": false,
+        "rule": "empty"
+      }
+    ],
+    "bvt_v4_hyb_e4m3_550bpw_hw": [
+      {
+        "id": "math500_154",
+        "gold": "2\\sqrt{113}",
+        "extracted": "2\\sqrt{106}",
+        "parse_source": "truncated_reasoning_boxed",
+        "loop_detected": false,
+        "ok_8ef59a64": false,
+        "ok_uniform_sym": false,
+        "rule": "mismatch"
+      },
+      {
+        "id": "math500_168",
+        "gold": "19",
+        "extracted": "",
+        "parse_source": "truncated_reasoning_boxed",
+        "loop_detected": true,
+        "ok_8ef59a64": false,
+        "ok_uniform_sym": false,
+        "rule": "empty"
+      }
+    ],
+    "meta_qad_nvfp4": [
+      {
+        "id": "math500_154",
+        "gold": "2\\sqrt{113}",
+        "extracted": "2\\sqrt{113}",
+        "parse_source": "truncated_reasoning_boxed",
+        "loop_detected": false,
+        "ok_8ef59a64": true,
+        "ok_uniform_sym": true,
+        "rule": "8ef59a64_exact"
+      },
+      {
+        "id": "math500_168",
+        "gold": "19",
+        "extracted": "19",
+        "parse_source": "truncated_reasoning_boxed",
+        "loop_detected": true,
+        "ok_8ef59a64": true,
+        "ok_uniform_sym": true,
+        "rule": "8ef59a64_exact"
+      }
+    ],
+    "bvt_v4_hyb_e4m3_400bpw_hw": [
+      {
+        "id": "math500_154",
+        "gold": "2\\sqrt{113}",
+        "extracted": "",
+        "parse_source": "truncated_reasoning_boxed",
+        "loop_detected": false,
+        "ok_8ef59a64": false,
+        "ok_uniform_sym": false,
+        "rule": "empty"
+      },
+      {
+        "id": "math500_478",
+        "gold": "\\frac{2}{1005}",
+        "extracted": "\\frac{2}{1005}",
+        "parse_source": "truncated_reasoning_boxed",
+        "loop_detected": false,
+        "ok_8ef59a64": true,
+        "ok_uniform_sym": true,
+        "rule": "8ef59a64_exact"
+      }
+    ]
+  },
+  "pairwise_mcnemar": {
+    "aime2425": {
+      "bf16__vs__hw_mxfp8": {
+        "n": 60,
+        "both_correct": 54,
+        "both_wrong": 4,
+        "a_only": 2,
+        "b_only": 0,
+        "delta_correct": 2,
+        "delta_pp": 3.333,
+        "exact_mcnemar_p": 0.5
+      },
+      "bf16__vs__bvt_v4_hyb_e4m3_550bpw_hw": {
+        "n": 60,
+        "both_correct": 55,
+        "both_wrong": 3,
+        "a_only": 1,
+        "b_only": 1,
+        "delta_correct": 0,
+        "delta_pp": 0.0,
+        "exact_mcnemar_p": 1.0
+      },
+      "bf16__vs__meta_qad_nvfp4": {
+        "n": 60,
+        "both_correct": 52,
+        "both_wrong": 3,
+        "a_only": 4,
+        "b_only": 1,
+        "delta_correct": 3,
+        "delta_pp": 5.0,
+        "exact_mcnemar_p": 0.375
+      },
+      "bf16__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 60,
+        "both_correct": 54,
+        "both_wrong": 4,
+        "a_only": 2,
+        "b_only": 0,
+        "delta_correct": 2,
+        "delta_pp": 3.333,
+        "exact_mcnemar_p": 0.5
+      },
+      "hw_mxfp8__vs__bvt_v4_hyb_e4m3_550bpw_hw": {
+        "n": 60,
+        "both_correct": 54,
+        "both_wrong": 4,
+        "a_only": 0,
+        "b_only": 2,
+        "delta_correct": -2,
+        "delta_pp": -3.333,
+        "exact_mcnemar_p": 0.5
+      },
+      "hw_mxfp8__vs__meta_qad_nvfp4": {
+        "n": 60,
+        "both_correct": 52,
+        "both_wrong": 5,
+        "a_only": 2,
+        "b_only": 1,
+        "delta_correct": 1,
+        "delta_pp": 1.667,
+        "exact_mcnemar_p": 1.0
+      },
+      "hw_mxfp8__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 60,
+        "both_correct": 53,
+        "both_wrong": 5,
+        "a_only": 1,
+        "b_only": 1,
+        "delta_correct": 0,
+        "delta_pp": 0.0,
+        "exact_mcnemar_p": 1.0
+      },
+      "bvt_v4_hyb_e4m3_550bpw_hw__vs__meta_qad_nvfp4": {
+        "n": 60,
+        "both_correct": 53,
+        "both_wrong": 4,
+        "a_only": 3,
+        "b_only": 0,
+        "delta_correct": 3,
+        "delta_pp": 5.0,
+        "exact_mcnemar_p": 0.25
+      },
+      "bvt_v4_hyb_e4m3_550bpw_hw__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 60,
+        "both_correct": 53,
+        "both_wrong": 3,
+        "a_only": 3,
+        "b_only": 1,
+        "delta_correct": 2,
+        "delta_pp": 3.333,
+        "exact_mcnemar_p": 0.625
+      },
+      "meta_qad_nvfp4__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 60,
+        "both_correct": 52,
+        "both_wrong": 5,
+        "a_only": 1,
+        "b_only": 2,
+        "delta_correct": -1,
+        "delta_pp": -1.667,
+        "exact_mcnemar_p": 1.0
+      }
+    },
+    "gpqa_diamond": {
+      "bf16__vs__hw_mxfp8": {
+        "n": 198,
+        "both_correct": 159,
+        "both_wrong": 25,
+        "a_only": 5,
+        "b_only": 9,
+        "delta_correct": -4,
+        "delta_pp": -2.02,
+        "exact_mcnemar_p": 0.424
+      },
+      "bf16__vs__bvt_v4_hyb_e4m3_550bpw_hw": {
+        "n": 198,
+        "both_correct": 156,
+        "both_wrong": 26,
+        "a_only": 8,
+        "b_only": 8,
+        "delta_correct": 0,
+        "delta_pp": 0.0,
+        "exact_mcnemar_p": 1.0
+      },
+      "bf16__vs__meta_qad_nvfp4": {
+        "n": 198,
+        "both_correct": 155,
+        "both_wrong": 26,
+        "a_only": 9,
+        "b_only": 8,
+        "delta_correct": 1,
+        "delta_pp": 0.505,
+        "exact_mcnemar_p": 1.0
+      },
+      "bf16__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 198,
+        "both_correct": 155,
+        "both_wrong": 31,
+        "a_only": 9,
+        "b_only": 3,
+        "delta_correct": 6,
+        "delta_pp": 3.03,
+        "exact_mcnemar_p": 0.146
+      },
+      "hw_mxfp8__vs__bvt_v4_hyb_e4m3_550bpw_hw": {
+        "n": 198,
+        "both_correct": 159,
+        "both_wrong": 25,
+        "a_only": 9,
+        "b_only": 5,
+        "delta_correct": 4,
+        "delta_pp": 2.02,
+        "exact_mcnemar_p": 0.424
+      },
+      "hw_mxfp8__vs__meta_qad_nvfp4": {
+        "n": 198,
+        "both_correct": 159,
+        "both_wrong": 26,
+        "a_only": 9,
+        "b_only": 4,
+        "delta_correct": 5,
+        "delta_pp": 2.525,
+        "exact_mcnemar_p": 0.2668
+      },
+      "hw_mxfp8__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 198,
+        "both_correct": 157,
+        "both_wrong": 29,
+        "a_only": 11,
+        "b_only": 1,
+        "delta_correct": 10,
+        "delta_pp": 5.051,
+        "exact_mcnemar_p": 0.0063
+      },
+      "bvt_v4_hyb_e4m3_550bpw_hw__vs__meta_qad_nvfp4": {
+        "n": 198,
+        "both_correct": 154,
+        "both_wrong": 25,
+        "a_only": 10,
+        "b_only": 9,
+        "delta_correct": 1,
+        "delta_pp": 0.505,
+        "exact_mcnemar_p": 1.0
+      },
+      "bvt_v4_hyb_e4m3_550bpw_hw__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 198,
+        "both_correct": 154,
+        "both_wrong": 30,
+        "a_only": 10,
+        "b_only": 4,
+        "delta_correct": 6,
+        "delta_pp": 3.03,
+        "exact_mcnemar_p": 0.1796
+      },
+      "meta_qad_nvfp4__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 198,
+        "both_correct": 154,
+        "both_wrong": 31,
+        "a_only": 9,
+        "b_only": 4,
+        "delta_correct": 5,
+        "delta_pp": 2.525,
+        "exact_mcnemar_p": 0.2668
+      }
+    },
+    "pooled_258": {
+      "bf16__vs__hw_mxfp8": {
+        "n": 258,
+        "both_correct": 213,
+        "both_wrong": 29,
+        "a_only": 7,
+        "b_only": 9,
+        "delta_correct": -2,
+        "delta_pp": -0.775,
+        "exact_mcnemar_p": 0.8036
+      },
+      "bf16__vs__bvt_v4_hyb_e4m3_550bpw_hw": {
+        "n": 258,
+        "both_correct": 211,
+        "both_wrong": 29,
+        "a_only": 9,
+        "b_only": 9,
+        "delta_correct": 0,
+        "delta_pp": 0.0,
+        "exact_mcnemar_p": 1.0
+      },
+      "bf16__vs__meta_qad_nvfp4": {
+        "n": 258,
+        "both_correct": 207,
+        "both_wrong": 29,
+        "a_only": 13,
+        "b_only": 9,
+        "delta_correct": 4,
+        "delta_pp": 1.55,
+        "exact_mcnemar_p": 0.5235
+      },
+      "bf16__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 258,
+        "both_correct": 209,
+        "both_wrong": 35,
+        "a_only": 11,
+        "b_only": 3,
+        "delta_correct": 8,
+        "delta_pp": 3.101,
+        "exact_mcnemar_p": 0.0574
+      },
+      "hw_mxfp8__vs__bvt_v4_hyb_e4m3_550bpw_hw": {
+        "n": 258,
+        "both_correct": 213,
+        "both_wrong": 29,
+        "a_only": 9,
+        "b_only": 7,
+        "delta_correct": 2,
+        "delta_pp": 0.775,
+        "exact_mcnemar_p": 0.8036
+      },
+      "hw_mxfp8__vs__meta_qad_nvfp4": {
+        "n": 258,
+        "both_correct": 211,
+        "both_wrong": 31,
+        "a_only": 11,
+        "b_only": 5,
+        "delta_correct": 6,
+        "delta_pp": 2.326,
+        "exact_mcnemar_p": 0.2101
+      },
+      "hw_mxfp8__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 258,
+        "both_correct": 210,
+        "both_wrong": 34,
+        "a_only": 12,
+        "b_only": 2,
+        "delta_correct": 10,
+        "delta_pp": 3.876,
+        "exact_mcnemar_p": 0.0129
+      },
+      "bvt_v4_hyb_e4m3_550bpw_hw__vs__meta_qad_nvfp4": {
+        "n": 258,
+        "both_correct": 207,
+        "both_wrong": 29,
+        "a_only": 13,
+        "b_only": 9,
+        "delta_correct": 4,
+        "delta_pp": 1.55,
+        "exact_mcnemar_p": 0.5235
+      },
+      "bvt_v4_hyb_e4m3_550bpw_hw__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 258,
+        "both_correct": 207,
+        "both_wrong": 33,
+        "a_only": 13,
+        "b_only": 5,
+        "delta_correct": 8,
+        "delta_pp": 3.101,
+        "exact_mcnemar_p": 0.0963
+      },
+      "meta_qad_nvfp4__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 258,
+        "both_correct": 206,
+        "both_wrong": 36,
+        "a_only": 10,
+        "b_only": 6,
+        "delta_correct": 4,
+        "delta_pp": 1.55,
+        "exact_mcnemar_p": 0.4545
+      }
+    },
+    "math500_8ef59a64": {
+      "bf16__vs__hw_mxfp8": {
+        "n": 500,
+        "both_correct": 478,
+        "both_wrong": 20,
+        "a_only": 0,
+        "b_only": 2,
+        "delta_correct": -2,
+        "delta_pp": -0.4,
+        "exact_mcnemar_p": 0.5
+      },
+      "bf16__vs__bvt_v4_hyb_e4m3_550bpw_hw": {
+        "n": 500,
+        "both_correct": 474,
+        "both_wrong": 22,
+        "a_only": 4,
+        "b_only": 0,
+        "delta_correct": 4,
+        "delta_pp": 0.8,
+        "exact_mcnemar_p": 0.125
+      },
+      "bf16__vs__meta_qad_nvfp4": {
+        "n": 500,
+        "both_correct": 477,
+        "both_wrong": 20,
+        "a_only": 1,
+        "b_only": 2,
+        "delta_correct": -1,
+        "delta_pp": -0.2,
+        "exact_mcnemar_p": 1.0
+      },
+      "bf16__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 500,
+        "both_correct": 476,
+        "both_wrong": 20,
+        "a_only": 2,
+        "b_only": 2,
+        "delta_correct": 0,
+        "delta_pp": 0.0,
+        "exact_mcnemar_p": 1.0
+      },
+      "hw_mxfp8__vs__bvt_v4_hyb_e4m3_550bpw_hw": {
+        "n": 500,
+        "both_correct": 474,
+        "both_wrong": 20,
+        "a_only": 6,
+        "b_only": 0,
+        "delta_correct": 6,
+        "delta_pp": 1.2,
+        "exact_mcnemar_p": 0.0312
+      },
+      "hw_mxfp8__vs__meta_qad_nvfp4": {
+        "n": 500,
+        "both_correct": 477,
+        "both_wrong": 18,
+        "a_only": 3,
+        "b_only": 2,
+        "delta_correct": 1,
+        "delta_pp": 0.2,
+        "exact_mcnemar_p": 1.0
+      },
+      "hw_mxfp8__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 500,
+        "both_correct": 477,
+        "both_wrong": 19,
+        "a_only": 3,
+        "b_only": 1,
+        "delta_correct": 2,
+        "delta_pp": 0.4,
+        "exact_mcnemar_p": 0.625
+      },
+      "bvt_v4_hyb_e4m3_550bpw_hw__vs__meta_qad_nvfp4": {
+        "n": 500,
+        "both_correct": 474,
+        "both_wrong": 21,
+        "a_only": 0,
+        "b_only": 5,
+        "delta_correct": -5,
+        "delta_pp": -1.0,
+        "exact_mcnemar_p": 0.0625
+      },
+      "bvt_v4_hyb_e4m3_550bpw_hw__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 500,
+        "both_correct": 473,
+        "both_wrong": 21,
+        "a_only": 1,
+        "b_only": 5,
+        "delta_correct": -4,
+        "delta_pp": -0.8,
+        "exact_mcnemar_p": 0.2188
+      },
+      "meta_qad_nvfp4__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 500,
+        "both_correct": 477,
+        "both_wrong": 20,
+        "a_only": 2,
+        "b_only": 1,
+        "delta_correct": 1,
+        "delta_pp": 0.2,
+        "exact_mcnemar_p": 1.0
+      }
+    },
+    "math500_uniform_symbolic": {
+      "bf16__vs__hw_mxfp8": {
+        "n": 500,
+        "both_correct": 497,
+        "both_wrong": 2,
+        "a_only": 0,
+        "b_only": 1,
+        "delta_correct": -1,
+        "delta_pp": -0.2,
+        "exact_mcnemar_p": 1.0
+      },
+      "bf16__vs__bvt_v4_hyb_e4m3_550bpw_hw": {
+        "n": 500,
+        "both_correct": 494,
+        "both_wrong": 3,
+        "a_only": 3,
+        "b_only": 0,
+        "delta_correct": 3,
+        "delta_pp": 0.6,
+        "exact_mcnemar_p": 0.25
+      },
+      "bf16__vs__meta_qad_nvfp4": {
+        "n": 500,
+        "both_correct": 497,
+        "both_wrong": 2,
+        "a_only": 0,
+        "b_only": 1,
+        "delta_correct": -1,
+        "delta_pp": -0.2,
+        "exact_mcnemar_p": 1.0
+      },
+      "bf16__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 500,
+        "both_correct": 497,
+        "both_wrong": 2,
+        "a_only": 0,
+        "b_only": 1,
+        "delta_correct": -1,
+        "delta_pp": -0.2,
+        "exact_mcnemar_p": 1.0
+      },
+      "hw_mxfp8__vs__bvt_v4_hyb_e4m3_550bpw_hw": {
+        "n": 500,
+        "both_correct": 494,
+        "both_wrong": 2,
+        "a_only": 4,
+        "b_only": 0,
+        "delta_correct": 4,
+        "delta_pp": 0.8,
+        "exact_mcnemar_p": 0.125
+      },
+      "hw_mxfp8__vs__meta_qad_nvfp4": {
+        "n": 500,
+        "both_correct": 497,
+        "both_wrong": 1,
+        "a_only": 1,
+        "b_only": 1,
+        "delta_correct": 0,
+        "delta_pp": 0.0,
+        "exact_mcnemar_p": 1.0
+      },
+      "hw_mxfp8__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 500,
+        "both_correct": 498,
+        "both_wrong": 2,
+        "a_only": 0,
+        "b_only": 0,
+        "delta_correct": 0,
+        "delta_pp": 0.0,
+        "exact_mcnemar_p": 1.0
+      },
+      "bvt_v4_hyb_e4m3_550bpw_hw__vs__meta_qad_nvfp4": {
+        "n": 500,
+        "both_correct": 494,
+        "both_wrong": 2,
+        "a_only": 0,
+        "b_only": 4,
+        "delta_correct": -4,
+        "delta_pp": -0.8,
+        "exact_mcnemar_p": 0.125
+      },
+      "bvt_v4_hyb_e4m3_550bpw_hw__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 500,
+        "both_correct": 494,
+        "both_wrong": 2,
+        "a_only": 0,
+        "b_only": 4,
+        "delta_correct": -4,
+        "delta_pp": -0.8,
+        "exact_mcnemar_p": 0.125
+      },
+      "meta_qad_nvfp4__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 500,
+        "both_correct": 497,
+        "both_wrong": 1,
+        "a_only": 1,
+        "b_only": 1,
+        "delta_correct": 0,
+        "delta_pp": 0.0,
+        "exact_mcnemar_p": 1.0
+      }
+    },
+    "pooled_758_8ef59a64": {
+      "bf16__vs__hw_mxfp8": {
+        "n": 758,
+        "both_correct": 691,
+        "both_wrong": 49,
+        "a_only": 7,
+        "b_only": 11,
+        "delta_correct": -4,
+        "delta_pp": -0.528,
+        "exact_mcnemar_p": 0.4807
+      },
+      "bf16__vs__bvt_v4_hyb_e4m3_550bpw_hw": {
+        "n": 758,
+        "both_correct": 685,
+        "both_wrong": 51,
+        "a_only": 13,
+        "b_only": 9,
+        "delta_correct": 4,
+        "delta_pp": 0.528,
+        "exact_mcnemar_p": 0.5235
+      },
+      "bf16__vs__meta_qad_nvfp4": {
+        "n": 758,
+        "both_correct": 684,
+        "both_wrong": 49,
+        "a_only": 14,
+        "b_only": 11,
+        "delta_correct": 3,
+        "delta_pp": 0.396,
+        "exact_mcnemar_p": 0.69
+      },
+      "bf16__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 758,
+        "both_correct": 685,
+        "both_wrong": 55,
+        "a_only": 13,
+        "b_only": 5,
+        "delta_correct": 8,
+        "delta_pp": 1.055,
+        "exact_mcnemar_p": 0.0963
+      },
+      "hw_mxfp8__vs__bvt_v4_hyb_e4m3_550bpw_hw": {
+        "n": 758,
+        "both_correct": 687,
+        "both_wrong": 49,
+        "a_only": 15,
+        "b_only": 7,
+        "delta_correct": 8,
+        "delta_pp": 1.055,
+        "exact_mcnemar_p": 0.1338
+      },
+      "hw_mxfp8__vs__meta_qad_nvfp4": {
+        "n": 758,
+        "both_correct": 688,
+        "both_wrong": 49,
+        "a_only": 14,
+        "b_only": 7,
+        "delta_correct": 7,
+        "delta_pp": 0.923,
+        "exact_mcnemar_p": 0.1892
+      },
+      "hw_mxfp8__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 758,
+        "both_correct": 687,
+        "both_wrong": 53,
+        "a_only": 15,
+        "b_only": 3,
+        "delta_correct": 12,
+        "delta_pp": 1.583,
+        "exact_mcnemar_p": 0.0075
+      },
+      "bvt_v4_hyb_e4m3_550bpw_hw__vs__meta_qad_nvfp4": {
+        "n": 758,
+        "both_correct": 681,
+        "both_wrong": 50,
+        "a_only": 13,
+        "b_only": 14,
+        "delta_correct": -1,
+        "delta_pp": -0.132,
+        "exact_mcnemar_p": 1.0
+      },
+      "bvt_v4_hyb_e4m3_550bpw_hw__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 758,
+        "both_correct": 680,
+        "both_wrong": 54,
+        "a_only": 14,
+        "b_only": 10,
+        "delta_correct": 4,
+        "delta_pp": 0.528,
+        "exact_mcnemar_p": 0.5413
+      },
+      "meta_qad_nvfp4__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 758,
+        "both_correct": 683,
+        "both_wrong": 56,
+        "a_only": 12,
+        "b_only": 7,
+        "delta_correct": 5,
+        "delta_pp": 0.66,
+        "exact_mcnemar_p": 0.3593
+      }
+    },
+    "pooled_758_uniform_symbolic": {
+      "bf16__vs__hw_mxfp8": {
+        "n": 758,
+        "both_correct": 710,
+        "both_wrong": 31,
+        "a_only": 7,
+        "b_only": 10,
+        "delta_correct": -3,
+        "delta_pp": -0.396,
+        "exact_mcnemar_p": 0.6291
+      },
+      "bf16__vs__bvt_v4_hyb_e4m3_550bpw_hw": {
+        "n": 758,
+        "both_correct": 705,
+        "both_wrong": 32,
+        "a_only": 12,
+        "b_only": 9,
+        "delta_correct": 3,
+        "delta_pp": 0.396,
+        "exact_mcnemar_p": 0.6636
+      },
+      "bf16__vs__meta_qad_nvfp4": {
+        "n": 758,
+        "both_correct": 704,
+        "both_wrong": 31,
+        "a_only": 13,
+        "b_only": 10,
+        "delta_correct": 3,
+        "delta_pp": 0.396,
+        "exact_mcnemar_p": 0.6776
+      },
+      "bf16__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 758,
+        "both_correct": 706,
+        "both_wrong": 37,
+        "a_only": 11,
+        "b_only": 4,
+        "delta_correct": 7,
+        "delta_pp": 0.923,
+        "exact_mcnemar_p": 0.1185
+      },
+      "hw_mxfp8__vs__bvt_v4_hyb_e4m3_550bpw_hw": {
+        "n": 758,
+        "both_correct": 707,
+        "both_wrong": 31,
+        "a_only": 13,
+        "b_only": 7,
+        "delta_correct": 6,
+        "delta_pp": 0.792,
+        "exact_mcnemar_p": 0.2632
+      },
+      "hw_mxfp8__vs__meta_qad_nvfp4": {
+        "n": 758,
+        "both_correct": 708,
+        "both_wrong": 32,
+        "a_only": 12,
+        "b_only": 6,
+        "delta_correct": 6,
+        "delta_pp": 0.792,
+        "exact_mcnemar_p": 0.2379
+      },
+      "hw_mxfp8__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 758,
+        "both_correct": 708,
+        "both_wrong": 36,
+        "a_only": 12,
+        "b_only": 2,
+        "delta_correct": 10,
+        "delta_pp": 1.319,
+        "exact_mcnemar_p": 0.0129
+      },
+      "bvt_v4_hyb_e4m3_550bpw_hw__vs__meta_qad_nvfp4": {
+        "n": 758,
+        "both_correct": 701,
+        "both_wrong": 31,
+        "a_only": 13,
+        "b_only": 13,
+        "delta_correct": 0,
+        "delta_pp": 0.0,
+        "exact_mcnemar_p": 1.0
+      },
+      "bvt_v4_hyb_e4m3_550bpw_hw__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 758,
+        "both_correct": 701,
+        "both_wrong": 35,
+        "a_only": 13,
+        "b_only": 9,
+        "delta_correct": 4,
+        "delta_pp": 0.528,
+        "exact_mcnemar_p": 0.5235
+      },
+      "meta_qad_nvfp4__vs__bvt_v4_hyb_e4m3_400bpw_hw": {
+        "n": 758,
+        "both_correct": 703,
+        "both_wrong": 37,
+        "a_only": 11,
+        "b_only": 7,
+        "delta_correct": 4,
+        "delta_pp": 0.528,
+        "exact_mcnemar_p": 0.4807
+      }
+    }
+  }
+}

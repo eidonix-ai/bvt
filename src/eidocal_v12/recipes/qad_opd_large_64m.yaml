@@ -1,0 +1,97 @@
+# EidoCal-PTQ v1.2.0 — Large-Scale On-Policy Distillation (QAD / OPD) Recipe
+# Designed for 64M+ loss-token continuous QAD/OPD runs joined against model-specific
+# sidecar traces (`--sidecar-dir <model_sidecar>/v1.2/`) via `eidocal-mix`.
+
+schema: eidocal.mix.v2
+name: qad_opd_large_64m
+tokens: 64M
+budget_basis: loss_tokens
+seq_len: 8192
+pack_raw_text: true
+pack_group_by: [domain, language, programming_language]
+drop_last_partial_block: false
+seed: 20261230
+on_shortfall: cap_and_redistribute
+long_row_policy: truncate_to_seq_len
+allow_single_row_above_budget: true
+cell_overshoot_tolerance: 1.25
+trace_effort:
+  chat: none
+  multiturn: high
+language_scope: global
+languages:
+  english: 80
+
+domains:
+  code:
+    pct: 28
+    format:
+      raw_text:
+        pct: 35
+        programming_languages:
+          python: 15
+          rust: 15
+          java: 15
+          cpp: 14
+          go: 13
+          typescript: 13
+      chat:
+        pct: 25
+        programming_languages:
+          python: 18
+          rust: 17
+          java: 17
+          cpp: 16
+          go: 16
+          typescript: 16
+      multiturn:
+        pct: 40
+        programming_languages:
+          python: 18
+          rust: 17
+          java: 17
+          cpp: 16
+          go: 16
+          typescript: 16
+  structured_tools:
+    pct: 16
+    format:
+      raw_text: 15
+      chat: 20
+      multiturn: 65
+  math:
+    pct: 14
+    format:
+      raw_text: 25
+      chat:
+        pct: 75
+        effort:
+          none: 25
+          high: 75
+  science:
+    pct: 12
+    format:
+      raw_text: 45
+      chat:
+        pct: 55
+        effort:
+          none: 45
+          high: 55
+  grounded_chat:
+    pct: 12
+    format:
+      chat: 45
+      multiturn: 55
+  tech_docs:
+    pct: 8
+    format:
+      raw_text: 70
+      chat: 30
+  general_prose:
+    pct: 6
+    format:
+      raw_text: 100
+  legal:
+    pct: 4
+    format:
+      raw_text: 100

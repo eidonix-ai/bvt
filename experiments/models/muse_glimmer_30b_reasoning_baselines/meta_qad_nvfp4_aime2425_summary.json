@@ -1,0 +1,88 @@
+{
+  "schema": "muse_glimmer.reasoning_eval.v1",
+  "timestamp_utc": "2026-12-28T17:49:19Z",
+  "arm": "nvfp4",
+  "arm_label": "meta_qad_nvfp4",
+  "model_dir": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+  "hw_act_h128_e4m3": false,
+  "benchmark": "aime2425",
+  "input_jsonl": "benchmarks/aime2425_60.jsonl",
+  "input_sha256": "6122fc1ec170ee55de5d7248c8741af90fb6ceedd28f5dfe3ef2e449f78a7e44",
+  "current_date_lock": "2026-12-28",
+  "reasoning_effort": "xhigh",
+  "max_new_tokens": 16384,
+  "temperature": 0.0,
+  "top_p": 0.95,
+  "top_k": 64,
+  "seed_base": 20261228,
+  "batch_size": 32,
+  "ood15_parity": null,
+  "run_wall_s": 7538.26,
+  "run_new_tokens": 330101,
+  "run_agg_tok_per_s": 43.79,
+  "n_total": 60,
+  "correct": 53,
+  "acc_pct": 88.333,
+  "wilson_ci95_pct": [
+    77.82,
+    94.23
+  ],
+  "parse_fail_count": 5,
+  "parse_fail_rate_pct": 8.333,
+  "truncated_count": 6,
+  "truncation_rate_pct": 10.0,
+  "loop_detected_count": 0,
+  "hit_to_user_count": 54,
+  "parse_sources": {
+    "final_boxed": 54,
+    "parse_fail": 5,
+    "truncated_reasoning_boxed": 1
+  },
+  "total_gen_tokens": {
+    "mean": 5501.68,
+    "median": 4266.0,
+    "p95": 16384.0,
+    "max": 16384,
+    "sum": 330101
+  },
+  "reasoning_tokens": {
+    "mean": 5486.02,
+    "median": 4251.0,
+    "p95": 16381.0,
+    "max": 16381,
+    "sum": 329161
+  },
+  "final_tokens": {
+    "mean": 6.37,
+    "median": 5.0,
+    "p95": 5.0,
+    "max": 117,
+    "sum": 382
+  },
+  "by_subset": {
+    "aime24": {
+      "correct": 27,
+      "total": 30,
+      "acc_pct": 90.0,
+      "ci95_pct": [
+        74.38,
+        96.54
+      ],
+      "truncated": 2,
+      "loop_detected": 0,
+      "parse_fail": 1
+    },
+    "aime25": {
+      "correct": 26,
+      "total": 30,
+      "acc_pct": 86.67,
+      "ci95_pct": [
+        70.32,
+        94.69
+      ],
+      "truncated": 4,
+      "loop_detected": 0,
+      "parse_fail": 4
+    }
+  }
+}

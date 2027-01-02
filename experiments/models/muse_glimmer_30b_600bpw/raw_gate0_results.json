@@ -1,0 +1,216 @@
+{
+  "timestamp_utc": "2026-12-29T12:30:51Z",
+  "luts": {
+    "p1_4k_d4": {
+      "sha256": "89f771da9c057f05b4fc1fd51ef0327caac5baf1d6a39e3d2789d0491471be62",
+      "rms": 16.010149898317447,
+      "n_unique": 923,
+      "n_nan_bytes": 0,
+      "bytes": 4096
+    },
+    "p2_4k_d4": {
+      "sha256": "2ec820ec4ae21ffd6eaf35b538dfb589439a5ac2c83f9a317ebc5fdb1c9e7bb4",
+      "rms": 17.12045396400998,
+      "n_unique": 935,
+      "n_nan_bytes": 0,
+      "bytes": 4096
+    }
+  },
+  "n01_gate": {
+    "test_tensor_sha256": "818129a5419cf359947e39ab798216b196467b5ceec48dc29b19ae712d459636",
+    "configs": {
+      "smem_fast_delta3_R300x2_S1024": {
+        "encoder": "hyb_wava_d4_fast.cu",
+        "vernier_delta": 3,
+        "sfb_packed": "0x7c7f",
+        "sqnr_db": 34.8508,
+        "nmse": 0.00032728,
+        "encode_ms_2iters": 2610.8,
+        "p1_direct_close_pct": 93.72,
+        "p2_direct_close_pct": 93.21,
+        "cuda_roundtrip_max_abs": 0.0,
+        "cpu_roundtrip_max_abs": 0.0,
+        "gate_pass": true
+      },
+      "smem_fast_delta2_R300x2_S1024": {
+        "encoder": "hyb_wava_d4_fast.cu",
+        "vernier_delta": 2,
+        "sfb_packed": "0x7d7f",
+        "sqnr_db": 32.4386,
+        "nmse": 0.00057035,
+        "encode_ms_2iters": 2532.0,
+        "p1_direct_close_pct": 93.55,
+        "p2_direct_close_pct": 87.18,
+        "cuda_roundtrip_max_abs": 0.0,
+        "cpu_roundtrip_max_abs": 0.0,
+        "gate_pass": true
+      },
+      "ultra_delta3_R300x2_S1024": {
+        "encoder": "bvt4_ultra_encoder.cu",
+        "vernier_delta": 3,
+        "sfb_packed": "0x7c7f",
+        "sqnr_db": 34.8239,
+        "nmse": 0.00032932,
+        "encode_ms_2iters": 4252.0,
+        "p1_direct_close_pct": 13.62,
+        "p2_direct_close_pct": 13.75,
+        "cuda_roundtrip_max_abs": 0.0,
+        "cpu_roundtrip_max_abs": 0.0,
+        "gate_pass": true
+      }
+    }
+  },
+  "l00_qproj_encoder_shootout": {
+    "smem_fast_delta3": {
+      "vernier_delta": 3,
+      "q_proj_s": 23.31,
+      "projected_52l_h": 5.98,
+      "wnse_raw": 4.398e-06,
+      "wnse_beta": 4.398e-06,
+      "hsqnr_db": 53.568,
+      "beta": 1.0,
+      "p1_direct_close_pct": 94.05,
+      "p2_direct_close_pct": 93.48
+    },
+    "smem_fast_delta2": {
+      "vernier_delta": 2,
+      "q_proj_s": 25.93,
+      "projected_52l_h": 6.65,
+      "wnse_raw": 7.378e-06,
+      "wnse_beta": 7.364e-06,
+      "hsqnr_db": 51.329,
+      "beta": 0.999999,
+      "p1_direct_close_pct": 93.91,
+      "p2_direct_close_pct": 87.46
+    },
+    "bvt4_ultra_delta3": {
+      "vernier_delta": 3,
+      "q_proj_s": 32.47,
+      "projected_52l_h": 8.33,
+      "wnse_raw": 4.425e-06,
+      "wnse_beta": 4.416e-06,
+      "hsqnr_db": 53.55,
+      "beta": 1.000014,
+      "p1_direct_close_pct": 11.43,
+      "p2_direct_close_pct": 12.49
+    }
+  },
+  "delta_sanity_check": {
+    "L00_q_proj": {
+      "delta3": {
+        "vernier_delta": 3,
+        "q_proj_s": 23.31,
+        "projected_52l_h": 5.98,
+        "wnse_raw": 4.398e-06,
+        "wnse_beta": 4.398e-06,
+        "hsqnr_db": 53.568,
+        "beta": 1.0,
+        "p1_direct_close_pct": 94.05,
+        "p2_direct_close_pct": 93.48
+      },
+      "delta2": {
+        "vernier_delta": 2,
+        "q_proj_s": 25.93,
+        "projected_52l_h": 6.65,
+        "wnse_raw": 7.378e-06,
+        "wnse_beta": 7.364e-06,
+        "hsqnr_db": 51.329,
+        "beta": 0.999999,
+        "p1_direct_close_pct": 93.91,
+        "p2_direct_close_pct": 87.46
+      },
+      "delta3_wins": true
+    },
+    "L00_k_proj": {
+      "delta3": {
+        "wnse_beta": 2.739e-06,
+        "hsqnr_db": 55.623
+      },
+      "delta2": {
+        "wnse_beta": 4.558e-06,
+        "hsqnr_db": 53.412
+      },
+      "delta3_wins": true
+    }
+  },
+  "hw_sm121a_vernier_parity": {
+    "L00_q_proj_delta3_S1024": {
+      "N": 4096,
+      "K": 6656,
+      "M": 256,
+      "vernier_delta": 3,
+      "p1_cpu_vs_cuda_max_abs": 0.0,
+      "p2_cpu_vs_cuda_max_abs": 0.0,
+      "dual_cpu_vs_cuda_max_abs": 0.0,
+      "cases": {
+        "inhomog_0.02_2.50": {
+          "l2_rel_err": 1.803e-06,
+          "max_abs_err": 0.0258736,
+          "pass": true
+        },
+        "real_l00_row_scale": {
+          "l2_rel_err": 1.832e-06,
+          "max_abs_err": 8e-06,
+          "pass": true
+        }
+      },
+      "wnse_beta": 4.398e-06,
+      "hsqnr_db": 53.568
+    },
+    "L00_k_proj_delta3_S1024": {
+      "N": 256,
+      "K": 6656,
+      "M": 256,
+      "vernier_delta": 3,
+      "p1_cpu_vs_cuda_max_abs": 0.0,
+      "p2_cpu_vs_cuda_max_abs": 0.0,
+      "dual_cpu_vs_cuda_max_abs": 0.0,
+      "cases": {
+        "inhomog_0.02_2.50": {
+          "l2_rel_err": 1.795e-06,
+          "max_abs_err": 0.0174838,
+          "pass": true
+        },
+        "real_l00_row_scale": {
+          "l2_rel_err": 1.827e-06,
+          "max_abs_err": 5.5e-06,
+          "pass": true
+        }
+      },
+      "wnse_beta": 2.739e-06,
+      "hsqnr_db": 55.623
+    }
+  },
+  "worst_inhomog_row_scale_rel_err": 1.803e-06,
+  "selected_config": {
+    "profile": "fast_R300x2_S1024_delta3",
+    "vernier_delta": 3,
+    "sfb_packed": "0x7C7F",
+    "reason": "delta=3 strictly beats delta=2 on N(0,1) and real L00 Hessians per R1=3.0 residual scale; SMEM FP32-DP WAVA encoder (hyb_wava_d4_fast.cu, exact dev/v4 hyb_n32k64 pair_msb_swap ABI, S1=1024, S2=1024) matches bvt4_ultra_encoder.cu with 0.0e+00 bit-exact roundtrip and faster wall-clock on 48-SM GB10.",
+    "encoder_kernel": "hyb_wava_d4_fast.cu (exact dev/v4 hyb_n32k64 pair_msb_swap ABI)",
+    "s_bits1": 10,
+    "s_bits2": 10,
+    "rate_ids": [
+      0,
+      1,
+      3,
+      5,
+      6,
+      7
+    ],
+    "rate_s_bits": [
+      11,
+      11,
+      10,
+      10,
+      9,
+      8
+    ],
+    "scale_iters": 2,
+    "wava_revs": 2,
+    "top_k_fallback": 8,
+    "beta_fold": true
+  },
+  "gate0_pass": true,
+  "elapsed_s": 107.42
+}

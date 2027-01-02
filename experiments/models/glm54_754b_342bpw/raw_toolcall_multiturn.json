@@ -1,0 +1,15 @@
+{
+  "tool_call": {
+    "pass": true,
+    "n_tool_calls": 1,
+    "args": {
+      "gpu_id": 2
+    },
+    "raw_content": "",
+    "elapsed_s": 0.853
+  },
+  "multi_turn": {
+    "pass": true,
+    "reply": "7500 ALBATROSS"
+  }
+}

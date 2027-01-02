@@ -1,0 +1,12 @@
+{
+  "gpu_sku": "DGX Spark GB10",
+  "gpu_count": 1,
+  "memory_architecture": "unified_lpddr5x",
+  "driver": "580.178.04",
+  "cuda": "13.0",
+  "nvml_gpc_vf_offset": 0,
+  "nvml_gpc_rc": 0,
+  "nvml_mem_vf_offset": null,
+  "nvml_mem_rc": 3,
+  "zero_offset_verified": true
+}

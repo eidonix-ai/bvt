@@ -1,0 +1,48 @@
+{
+  "HYB-INT8-CF": {
+    "V400_20+20": {
+      "int32_max_abs_err": 0.0,
+      "inhomog_rel_err": 3.542947404391145e-08
+    },
+    "V450_25+20": {
+      "int32_max_abs_err": 0.0,
+      "inhomog_rel_err": 3.551909661382708e-08
+    },
+    "V500_25+25": {
+      "int32_max_abs_err": 0.0,
+      "inhomog_rel_err": 3.474120027127621e-08
+    },
+    "V550_30+25": {
+      "int32_max_abs_err": 0.0,
+      "inhomog_rel_err": 3.5428814939270024e-08
+    },
+    "V600_30+30": {
+      "int32_max_abs_err": 0.0,
+      "inhomog_rel_err": 3.564852194961725e-08
+    }
+  },
+  "1MAD-INT8-CF": {
+    "V400_20+20": {
+      "int32_max_abs_err": 0.0,
+      "inhomog_rel_err": 3.494669055944114e-08
+    },
+    "V450_25+20": {
+      "int32_max_abs_err": 0.0,
+      "inhomog_rel_err": 3.540025988702438e-08
+    },
+    "V500_25+25": {
+      "int32_max_abs_err": 0.0,
+      "inhomog_rel_err": 3.589151773893614e-08
+    },
+    "V550_30+25": {
+      "int32_max_abs_err": 0.0,
+      "inhomog_rel_err": 3.569599861015853e-08
+    },
+    "V600_30+30": {
+      "int32_max_abs_err": 0.0,
+      "inhomog_rel_err": 3.5358853723935e-08
+    }
+  },
+  "max_int32_abs_err": 0.0,
+  "max_inhomog_rel_err": 3.589151773893614e-08
+}

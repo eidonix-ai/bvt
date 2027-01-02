@@ -1,0 +1,70 @@
+# EidoCal-PTQ v1.2.1 — Targeted Systems / Rust / C++ / C / Go / Shell Specialist Recipe
+# Demonstrates steering a specialist quantization calibration set using implicit remainders.
+
+schema: eidocal.mix.v2
+name: ptq_systems_rust_cpp
+tokens: 2M
+budget_basis: non_pad_tokens
+seq_len: 8192
+pack_raw_text: true
+pack_group_by: [domain, language, programming_language]
+drop_last_partial_block: false
+seed: 20261230
+on_shortfall: cap_and_redistribute
+long_row_policy: truncate_to_seq_len
+allow_single_row_above_budget: true
+cell_overshoot_tolerance: 1.25
+trace_effort:
+  chat: none
+  multiturn: high
+language_scope: global
+languages:
+  english: 95
+
+domains:
+  code:
+    pct: 55
+    format:
+      raw_text:
+        pct: 55
+        programming_languages:
+          rust: 40
+          cpp: 30
+          c: 15
+          go: 7
+          shell: 5
+          assembly: 2
+          cuda: 1
+      chat:
+        pct: 20
+        programming_languages:
+          rust: 45
+          cpp: 30
+          c: 15
+          go: 10
+      multiturn:
+        pct: 25
+        programming_languages:
+          rust: 50
+          cpp: 25
+          shell: 25
+  tech_docs:
+    pct: 20
+    format:
+      raw_text: 80
+      chat: 20
+  structured_tools:
+    pct: 15
+    format:
+      raw_text: 30
+      chat: 20
+      multiturn: 50
+  math:
+    pct: 5
+    format:
+      raw_text: 50
+      chat: 50
+  general_prose:
+    pct: 5
+    format:
+      raw_text: 100

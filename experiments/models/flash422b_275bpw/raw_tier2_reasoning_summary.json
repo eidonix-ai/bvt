@@ -1,0 +1,14 @@
+{
+  "gpqa_diamond": {
+    "n": 198,
+    "correct": 176,
+    "acc_pct": 88.89,
+    "errors": 0
+  },
+  "aime": {
+    "n": 60,
+    "correct": 59,
+    "acc_pct": 98.33,
+    "errors": 0
+  }
+}

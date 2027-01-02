@@ -1,0 +1,62 @@
+{
+  "status": "PASS",
+  "lut_p1_8k_d2_sha256": "40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49",
+  "lut_p1_4k_d4_sha256": "89f771da9c057f05b4fc1fd51ef0327caac5baf1d6a39e3d2789d0491471be62",
+  "roundtrip_all_6_rates": {
+    "rate_0": {
+      "s_bits": 11,
+      "w1_rt": 0.0,
+      "w2_rt": 0.0,
+      "ms": 1280.47
+    },
+    "rate_1": {
+      "s_bits": 11,
+      "w1_rt": 0.0,
+      "w2_rt": 0.0,
+      "ms": 2135.28
+    },
+    "rate_3": {
+      "s_bits": 11,
+      "w1_rt": 0.0,
+      "w2_rt": 0.0,
+      "ms": 3991.92
+    },
+    "rate_5": {
+      "s_bits": 10,
+      "w1_rt": 0.0,
+      "w2_rt": 0.0,
+      "ms": 3486.3
+    },
+    "rate_6": {
+      "s_bits": 9,
+      "w1_rt": 0.0,
+      "w2_rt": 0.0,
+      "ms": 3407.18
+    },
+    "rate_7": {
+      "s_bits": 8,
+      "w1_rt": 0.0,
+      "w2_rt": 0.0,
+      "ms": 3878.28
+    }
+  },
+  "exact_x1_decw1_inhomog_rel_err": 0.0,
+  "split_k_parity": {
+    "rel_sk1_sk2": 0.0,
+    "rel_sk1_sk4": 0.0
+  },
+  "live_bvt33_ungated_parity": {
+    "R0_M3": {
+      "cos": 0.9995374,
+      "rel_l2": 0.030432
+    },
+    "R1_M32": {
+      "cos": 0.9994633,
+      "rel_l2": 0.032762
+    },
+    "R2_M256": {
+      "cos": 0.9994702,
+      "rel_l2": 0.032548
+    }
+  }
+}

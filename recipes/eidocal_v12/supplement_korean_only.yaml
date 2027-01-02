@@ -1,0 +1,23 @@
+schema: eidocal.mix.v2
+name: supplement_korean_only
+tokens: 2M
+budget_basis: non_pad_tokens
+seq_len: 8192
+pack_raw_text: true
+pack_group_by: [domain, language]
+seed: 20261230
+on_shortfall: error
+
+languages:
+  korean: 100
+
+domains:
+  general_prose:
+    pct: 55
+    format: { raw_text: 100 }
+  math:
+    pct: 25
+    format: { raw_text: 30, chat: { pct: 70, effort: { none: 30, high: 70 } } }
+  grounded_chat:
+    pct: 20
+    format: { chat: 100 }

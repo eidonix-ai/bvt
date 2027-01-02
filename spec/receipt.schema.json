@@ -1,0 +1,246 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/eidonix-ai/bvt/spec/receipt.schema.json",
+  "title": "BVT v4 Standardized Experiment Receipt",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "tier",
+    "timestamp_utc",
+    "model",
+    "codec",
+    "hardware",
+    "safety",
+    "metrics",
+    "artifacts"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "bvt.receipt.v1"
+    },
+    "tier": {
+      "type": "string",
+      "enum": ["tier1_dev", "tier2_paper"]
+    },
+    "timestamp_utc": {
+      "type": "string"
+    },
+    "git_commit": {
+      "type": "string"
+    },
+    "model": {
+      "type": "object",
+      "required": ["name", "bpw_resident", "calibration_dataset"],
+      "properties": {
+        "name": { "type": "string" },
+        "revision": { "type": "string" },
+        "bpw_resident": { "type": "number" },
+        "calibration_dataset": { "type": "string" },
+        "calibration_commit": { "type": "string" },
+        "qad_stage": {
+          "type": "string",
+          "enum": ["ptq_step0", "qad_v22_discrete", "qad_continuous_opd"]
+        },
+        "teacher_engine": {
+          "type": "string",
+          "enum": ["same_engine_bf16", "b200_ref", "native_tp4"]
+        }
+      }
+    },
+    "codec": {
+      "type": "object",
+      "required": ["token", "tile_layout", "sign_xor_mode", "rate_ids", "rate_s_bits"],
+      "properties": {
+        "token": {
+          "type": "string",
+          "enum": ["HYB-E4M3", "1MAD-E4M3", "LUT-E4M3", "1MAD-E2M1"]
+        },
+        "tile_layout": { "type": "string" },
+        "sign_xor_mode": { "type": "string" },
+        "rate_ids": { "type": "array", "items": { "type": "integer" } },
+        "rate_s_bits": { "type": "array", "items": { "type": "integer" } },
+        "lut_plane1_sha256": { "type": ["string", "null"] },
+        "lut_plane2_sha256": { "type": ["string", "null"] },
+        "vernier_delta": { "type": ["integer", "null"] }
+      }
+    },
+    "hardware": {
+      "type": "object",
+      "required": [
+        "gpu_sku",
+        "gpu_count",
+        "driver",
+        "cuda",
+        "clocks_mem_max_mhz",
+        "clocks_mem_active_mhz",
+        "power_limit_w",
+        "zero_offset_verified",
+        "cold_l2_flush_mib"
+      ],
+      "properties": {
+        "gpu_sku": { "type": "string" },
+        "gpu_count": { "type": "integer", "minimum": 1 },
+        "memory_architecture": {
+          "type": "string",
+          "enum": ["discrete_vram", "unified_lpddr5x"]
+        },
+        "driver": { "type": "string" },
+        "cuda": { "type": "string" },
+        "clocks_mem_max_mhz": { "type": ["integer", "null"] },
+        "clocks_mem_active_mhz": { "type": ["integer", "null"] },
+        "nvml_mem_vf_offset": { "type": ["integer", "null"] },
+        "nvml_gpc_vf_offset": { "type": "integer" },
+        "power_limit_w": { "type": ["number", "null"] },
+        "power_default_limit_w": { "type": ["number", "null"] },
+        "zero_offset_verified": { "type": "boolean" },
+        "cold_l2_flush_mib": { "type": "integer", "minimum": 0 },
+        "notes": { "type": "string" }
+      }
+    },
+    "safety": {
+      "type": "object",
+      "required": ["memcheck_errors", "max_local_bytes", "max_stl_ldl", "inhomog_row_scale_rel_err"],
+      "properties": {
+        "memcheck_errors": { "type": "integer" },
+        "max_local_bytes": { "type": "integer" },
+        "max_stl_ldl": { "type": "integer" },
+        "inhomog_row_scale_rel_err": { "type": "number" },
+        "pytest_passed": { "type": "string" }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "quality": {
+          "type": "object",
+          "properties": {
+            "decoding": {
+              "type": "object",
+              "description": "Pinned per-model-family decoding settings logged verbatim for reasoning evals.",
+              "properties": {
+                "temperature": { "type": "number" },
+                "top_p": { "type": "number" },
+                "top_k": { "type": ["integer", "null"] },
+                "max_new_tokens": { "type": "integer" },
+                "reasoning_effort": { "type": ["string", "null"] },
+                "seed": { "type": ["integer", "null"] }
+              }
+            }
+          }
+        },
+        "silicon": { "type": "object" },
+        "serving": {
+          "type": "object",
+          "properties": {
+            "topology": {
+              "type": "object",
+              "required": ["tp", "dcp", "mtp_depth", "concurrency", "kv_cache_tokens"],
+              "properties": {
+                "tp": { "type": "integer", "minimum": 1 },
+                "dcp": { "type": "integer", "minimum": 1 },
+                "mtp_depth": { "type": "integer", "minimum": 0 },
+                "concurrency": { "type": "integer", "minimum": 1 },
+                "kv_cache_tokens": { "type": "integer", "minimum": 0 }
+              }
+            },
+            "tool_call_multiturn_errors": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "encode": { "type": "object" }
+      }
+    },
+    "artifacts": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "tier": { "const": "tier2_paper" } },
+        "required": ["tier"]
+      },
+      "then": {
+        "properties": {
+          "model": {
+            "required": ["qad_stage", "teacher_engine"]
+          },
+          "hardware": {
+            "required": ["nvml_mem_vf_offset", "nvml_gpc_vf_offset"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tier": { "const": "tier2_paper" },
+          "hardware": {
+            "properties": { "zero_offset_verified": { "const": true } },
+            "required": ["zero_offset_verified"]
+          }
+        },
+        "required": ["tier", "hardware"]
+      },
+      "then": {
+        "properties": {
+          "hardware": {
+            "properties": {
+              "nvml_gpc_vf_offset": { "const": 0 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tier": { "const": "tier2_paper" },
+          "hardware": {
+            "properties": { "zero_offset_verified": { "const": true } },
+            "required": ["zero_offset_verified"],
+            "not": {
+              "properties": { "memory_architecture": { "const": "unified_lpddr5x" } },
+              "required": ["memory_architecture"]
+            }
+          }
+        },
+        "required": ["tier", "hardware"]
+      },
+      "then": {
+        "properties": {
+          "hardware": {
+            "properties": {
+              "clocks_mem_max_mhz": { "type": "integer" },
+              "clocks_mem_active_mhz": { "type": "integer" },
+              "nvml_mem_vf_offset": { "const": 0 },
+              "power_limit_w": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tier": { "const": "tier2_paper" },
+          "metrics": {
+            "required": ["serving"]
+          }
+        },
+        "required": ["tier", "metrics"]
+      },
+      "then": {
+        "properties": {
+          "metrics": {
+            "properties": {
+              "serving": {
+                "required": ["topology"]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

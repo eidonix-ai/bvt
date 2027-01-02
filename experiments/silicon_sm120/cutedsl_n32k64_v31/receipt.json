@@ -1,0 +1,64 @@
+{
+  "schema_version": "bvt.receipt.v1",
+  "tier": "tier1_dev",
+  "timestamp_utc": "2026-12-28T17:11:09Z",
+  "git_commit": "a971bd3a9826+v31",
+  "model": {
+    "name": "DeepSeek-V4.1-Flash-1214 (MoE Shapes: FC1 4608x5120, FC2 5120x2304, SatW13 73728x5120)",
+    "bpw_resident": 2.45,
+    "calibration_dataset": "N/A (silicon microbench + inhomogeneous row_scale parity)"
+  },
+  "codec": {
+    "token": "HYB-E4M3",
+    "tile_layout": "hyb_n32k64",
+    "sign_xor_mode": "hash_msb_d2",
+    "rate_ids": [0, 1, 3, 5, 6, 7],
+    "rate_s_bits": [11, 11, 11, 10, 9, 8],
+    "lut_plane1_sha256": "40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49",
+    "lut_plane2_sha256": "2ec820ec4ae21ffd6eaf35b538dfb589439a5ac2c83f9a317ebc5fdb1c9e7bb4",
+    "vernier_delta": null
+  },
+  "hardware": {
+    "gpu_sku": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+    "gpu_count": 1,
+    "driver": "595.71.05",
+    "cuda": "13.2",
+    "clocks_mem_max_mhz": 14001,
+    "clocks_mem_active_mhz": 13365,
+    "power_limit_w": 300.0,
+    "power_default_limit_w": 600.0,
+    "zero_offset_verified": true,
+    "cold_l2_flush_mib": 256,
+    "notes": "Host power.limit = 300 W triggers SW Power Cap (0x4) during sustained large-M prefill; decode unthrottled (0x0). All 4 codecs interleaved back-to-back in same process with 256 MiB Cold-L2 flush."
+  },
+  "safety": {
+    "memcheck_errors": 0,
+    "max_local_bytes": 0,
+    "max_stl_ldl": 0,
+    "inhomog_row_scale_rel_err": 0.0,
+    "pytest_passed": "9/9"
+  },
+  "metrics": {
+    "silicon": {
+      "c1_fc1_sk4_us": { "R200": 16.90, "R250": 19.39, "R300": 20.00, "R400": 20.58 },
+      "c1_fc1_lut_e4m3_us": { "R200": 22.53, "R250": 24.58, "R300": 26.62, "R400": 27.04 },
+      "c1_fc2_us": { "R200": 16.38, "R250": 16.38, "R300": 16.38, "R400": 18.43 },
+      "sat_w13_73728x5120_us": { "R200": 98.24, "R250": 116.80, "R300": 135.20, "R400": 156.70 },
+      "ws_fc1_m8192_tflops_300w": { "R200": 408.1, "R250": 303.2, "R300": 257.7, "R400": 261.5 },
+      "ws_fc2_m8192_tflops_300w": { "R200": 269.6, "R250": 212.1, "R300": 195.2, "R400": 203.4 },
+      "live_kernels_audited": 19,
+      "ws_fc2_regs": 168,
+      "ws_fc2_ctas_per_sm": 2,
+      "dec_w1_splitk_regs": 80,
+      "dec_w1_splitk_ctas_per_sm": 6,
+      "dec_w1_splitk_ldg_e_u16": 0
+    }
+  },
+  "artifacts": [
+    "REPORT.md",
+    "receipt.json",
+    "n32k64_cold256m_bench.json",
+    "n32k64_parity.json",
+    "cuobjdump_v31_n32k64_live.json"
+  ]
+}

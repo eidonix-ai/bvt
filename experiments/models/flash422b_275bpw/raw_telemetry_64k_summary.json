@@ -1,0 +1,15 @@
+{
+  "samples": 6794,
+  "power_limit_w": [
+    300.0
+  ],
+  "gfx_mhz_mean": 1496.1,
+  "gfx_mhz_p95": 1860.0,
+  "mem_mhz_active_median": 13365.0,
+  "mem_mhz_max": 13365.0,
+  "power_w_mean": 288.4,
+  "power_w_max": 310.4,
+  "temp_c_max": 73.0,
+  "gpu_util_mean_pct": 95.6,
+  "non_idle_throttle_samples": 0
+}

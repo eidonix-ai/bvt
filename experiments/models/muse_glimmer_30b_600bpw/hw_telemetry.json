@@ -1,0 +1,15 @@
+{
+  "gpu_name": "NVIDIA GB10",
+  "compute_capability": [
+    12,
+    1
+  ],
+  "sm_count": 48,
+  "cuda_version": "13.2",
+  "nvidia_smi_csv": "NVIDIA GB10, 580.178.04, [N/A], [N/A], 3003 MHz, 208 MHz, [N/A], [N/A], 5.51 W, 43, 0 %",
+  "nvml_mem_vf_offset_err": "Not Supported",
+  "nvml_gpc_vf_offset": 0,
+  "nvml_max_mem_clk_err": "Not Supported",
+  "nvml_cur_mem_clk_err": "Not Supported",
+  "nvml_power_limit_err": "Not Supported"
+}

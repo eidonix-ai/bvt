@@ -1,0 +1,27 @@
+{
+  "seed_gpqa_shuffle": 42,
+  "gpqa_gold_letter_distribution": {
+    "A": 45,
+    "B": 49,
+    "C": 49,
+    "D": 55
+  },
+  "aime25_opencompass_cross_check_exact": true,
+  "files": {
+    "aime2425_60.jsonl": {
+      "sha256": "6122fc1ec170ee55de5d7248c8741af90fb6ceedd28f5dfe3ef2e449f78a7e44",
+      "rows": 60,
+      "bytes": 35266
+    },
+    "gpqa_diamond_198.jsonl": {
+      "sha256": "418479b961369e254dc6aa0633339000d09358653d85c35536c1342f809de337",
+      "rows": 198,
+      "bytes": 195749
+    },
+    "math500.jsonl": {
+      "sha256": "3497066c7fbc8d10ba11337d80290c390680e5b6493d8bd724926ff55791fcf5",
+      "rows": 500,
+      "bytes": 205285
+    }
+  }
+}

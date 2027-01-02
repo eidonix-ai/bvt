@@ -1,0 +1,356 @@
+{
+  "schema_version": "bvt.receipt.v1",
+  "tier": "tier2_paper",
+  "timestamp_utc": "2026-12-29T19:28:33Z",
+  "git_commit": "e512e56",
+  "model": {
+    "name": "Muse-Glimmer-1.5-30B-BVT-HYB-E4M3-4.50bpw",
+    "revision": "4bc2b4050e6e",
+    "bpw_resident": 4.502048,
+    "calibration_dataset": "EidoCal-PTQ v1.1.1+ mix_E",
+    "calibration_commit": "44214fd",
+    "qad_stage": "ptq_step0",
+    "teacher_engine": "same_engine_bf16"
+  },
+  "codec": {
+    "token": "HYB-E4M3",
+    "tile_layout": "hyb_n32k64",
+    "sign_xor_mode": "pair_msb_swap",
+    "rate_ids": [
+      0,
+      1,
+      3,
+      5,
+      6,
+      7
+    ],
+    "rate_s_bits": [
+      11,
+      11,
+      10,
+      10,
+      9,
+      8
+    ],
+    "lut_plane1_sha256": "89f771da9c057f05b4fc1fd51ef0327caac5baf1d6a39e3d2789d0491471be62",
+    "lut_plane2_sha256": "2ec820ec4ae21ffd6eaf35b538dfb589439a5ac2c83f9a317ebc5fdb1c9e7bb4",
+    "vernier_delta": 2
+  },
+  "hardware": {
+    "gpu_sku": "DGX Spark GB10",
+    "gpu_count": 1,
+    "memory_architecture": "unified_lpddr5x",
+    "driver": "580.178.04",
+    "cuda": "13.2",
+    "clocks_mem_max_mhz": null,
+    "clocks_mem_active_mhz": null,
+    "nvml_mem_vf_offset": null,
+    "nvml_gpc_vf_offset": 0,
+    "power_limit_w": null,
+    "power_default_limit_w": null,
+    "zero_offset_verified": true,
+    "cold_l2_flush_mib": 0,
+    "notes": "NVIDIA DGX Spark GB10 (sm_121a, 48 SMs, 128 GiB unified LPDDR5X). nvmlDeviceGetGpcClkVfOffset verified 0; NVML memory clock, mem VF offset, and power.limit queries return NVMLError_NotSupported on GB10 unified LPDDR5X (recorded as null under memory_architecture=unified_lpddr5x per dev/v4@e512e56). This Tier-2 receipt covers PTQ encode, Gate 0 safety/parity/delta verification, and exact 202,048-vocab FP64 quality (no discrete 14 GHz / 600 W silicon throughput claims)."
+  },
+  "safety": {
+    "memcheck_errors": 0,
+    "max_local_bytes": 0,
+    "max_stl_ldl": 0,
+    "inhomog_row_scale_rel_err": 1.616e-06
+  },
+  "metrics": {
+    "quality": {
+      "vocab_size": 202048,
+      "kld_scope": "full_vocab_fp64",
+      "teacher_precision": "bf16_native_fp64_kl_accum",
+      "allow_bf16_reduced_precision_reduction": false,
+      "lm_head_sha256": "f2d3604e9fe6d0f681bfcc95cae3d632991e3c6a5cfbe4ba596ce524bad3efdc",
+      "n01_gate_sqnr_db": 25.3278,
+      "n01_gate_delta3_sqnr_db": 25.0959,
+      "wikitext2_2048_hw": {
+        "chunks_sha256": "f5bda4741ed9fb2fcc577bec80469f655414904f6e1b62591536502c577a29ac",
+        "n_rows": 141,
+        "n_positions": 288627,
+        "missing_tokens": 0,
+        "bf16_teacher_ppl": 6.560333,
+        "student_ppl": 6.635443,
+        "delta_ppl": 0.07511,
+        "kl_pos_mean": 0.017896,
+        "kl_pos_ci95": [
+          0.017278,
+          0.018622
+        ],
+        "top1_pos_pct": 94.68,
+        "tv95": 0.139227
+      },
+      "wikitext2_2048_a16": {
+        "n_rows": 141,
+        "n_positions": 288627,
+        "missing_tokens": 0,
+        "student_ppl": 6.624611,
+        "delta_ppl": 0.064277,
+        "kl_pos_mean": 0.014543,
+        "kl_pos_ci95": [
+          0.014031,
+          0.015136
+        ],
+        "top1_pos_pct": 95.24,
+        "tv95": 0.125714
+      },
+      "ood15_hw": {
+        "n_rows": 15,
+        "n_positions": 29127,
+        "missing_tokens": 0,
+        "kl_pos_mean": 0.026839,
+        "kl_pos_ci95": [
+          0.015553,
+          0.040665
+        ],
+        "top1_pos_pct": 94.771,
+        "tv95": 0.15545
+      },
+      "ood15_a16": {
+        "n_rows": 15,
+        "n_positions": 29127,
+        "missing_tokens": 0,
+        "kl_pos_mean": 0.021811,
+        "kl_pos_ci95": [
+          0.012624,
+          0.033141
+        ],
+        "top1_pos_pct": 95.245,
+        "tv95": 0.140506
+      },
+      "eval_dev_384_hw": {
+        "n_rows": 384,
+        "n_positions": 24249,
+        "missing_tokens": 0,
+        "no_mtp_verified": true,
+        "kl_pos_mean": 0.018381,
+        "kl_pos_ci95": [
+          0.017054,
+          0.019731
+        ],
+        "top1_pos_pct": 95.909,
+        "tv95": 0.167228
+      },
+      "eval_confirm_1152_hw": {
+        "n_rows": 1152,
+        "n_positions": 72916,
+        "missing_tokens": 0,
+        "no_mtp_verified": true,
+        "n_boot": 10000,
+        "kl_pos_mean": 0.018661,
+        "kl_pos_ci95": [
+          0.017771,
+          0.019646
+        ],
+        "top1_pos_pct": 95.894,
+        "tv95": 0.168166,
+        "by_style_all": {
+          "agentic_reasoning": {
+            "kl_pos_mean": 0.019907,
+            "kl_pos_ci95": [
+              0.018585,
+              0.021278
+            ],
+            "top1_pos_pct": 95.71,
+            "tv95": 0.185827
+          },
+          "assistant": {
+            "kl_pos_mean": 0.021076,
+            "kl_pos_ci95": [
+              0.019657,
+              0.022555
+            ],
+            "top1_pos_pct": 95.851,
+            "tv95": 0.18915
+          },
+          "raw_text": {
+            "kl_pos_mean": 0.015041,
+            "kl_pos_ci95": [
+              0.013288,
+              0.017073
+            ],
+            "top1_pos_pct": 96.114,
+            "tv95": 0.123304
+          }
+        },
+        "by_domain_all": {
+          "code": {
+            "kl_pos_mean": 0.01192,
+            "kl_pos_ci95": [
+              0.010384,
+              0.013805
+            ],
+            "top1_pos_pct": 96.737,
+            "tv95": 0.135594
+          },
+          "general_prose": {
+            "kl_pos_mean": 0.030564,
+            "kl_pos_ci95": [
+              0.026385,
+              0.035633
+            ],
+            "top1_pos_pct": 94.197,
+            "tv95": 0.216225
+          },
+          "grounded_chat": {
+            "kl_pos_mean": 0.016841,
+            "kl_pos_ci95": [
+              0.015093,
+              0.018626
+            ],
+            "top1_pos_pct": 96.105,
+            "tv95": 0.1596
+          },
+          "legal": {
+            "kl_pos_mean": 0.022925,
+            "kl_pos_ci95": [
+              0.02097,
+              0.024949
+            ],
+            "top1_pos_pct": 95.388,
+            "tv95": 0.187712
+          },
+          "math": {
+            "kl_pos_mean": 0.012921,
+            "kl_pos_ci95": [
+              0.011897,
+              0.013984
+            ],
+            "top1_pos_pct": 96.56,
+            "tv95": 0.138202
+          },
+          "science": {
+            "kl_pos_mean": 0.016475,
+            "kl_pos_ci95": [
+              0.015142,
+              0.017886
+            ],
+            "top1_pos_pct": 96.3,
+            "tv95": 0.157887
+          },
+          "structured_tools": {
+            "kl_pos_mean": 0.012911,
+            "kl_pos_ci95": [
+              0.011043,
+              0.015116
+            ],
+            "top1_pos_pct": 96.94,
+            "tv95": 0.138917
+          },
+          "tech_docs": {
+            "kl_pos_mean": 0.0243,
+            "kl_pos_ci95": [
+              0.021614,
+              0.027181
+            ],
+            "top1_pos_pct": 94.975,
+            "tv95": 0.197539
+          }
+        }
+      }
+    },
+    "silicon": {
+      "arch": "sm_121a",
+      "hw_vernier_mma_parity_l00_qproj_d2_s2048_inhomog_rel_err": 1.514e-06,
+      "hw_vernier_mma_parity_l00_kproj_d2_s2048_inhomog_rel_err": 1.516e-06,
+      "hw_vernier_mma_parity_l00_kproj_d3_s1024_inhomog_rel_err": 1.616e-06
+    },
+    "encode": {
+      "num_layers": 52,
+      "num_projections": 416,
+      "total_quant_params": 25163726848,
+      "code_bytes": 14154596352,
+      "row_scale_bytes": 6443008,
+      "effective_bpw": 4.502048,
+      "scale_iters": 2,
+      "coupled_both_iters": true,
+      "beta_fold": true,
+      "mean_layer_encode_wall_s": 324.23,
+      "total_52l_encode_s": 16859.92,
+      "total_52l_encode_hours": 4.683,
+      "mean_p1_direct_close_pct": 92.72,
+      "mean_p2_direct_close_pct": 80.71,
+      "roundtrip_l00_l25_l51_cuda_max_abs": 0.0,
+      "roundtrip_l00_l25_l51_cpu_max_abs": 0.0,
+      "wnse_summary_52L": {
+        "q_proj": {
+          "mean_wnse_raw": 3.5032e-05,
+          "mean_wnse_beta": 3.5032e-05,
+          "mean_hsqnr_beta_db": 44.555,
+          "mean_beta_e": 1.0
+        },
+        "k_proj": {
+          "mean_wnse_raw": 2.9686e-05,
+          "mean_wnse_beta": 2.9686e-05,
+          "mean_hsqnr_beta_db": 45.274,
+          "mean_beta_e": 1.0
+        },
+        "v_proj": {
+          "mean_wnse_raw": 0.000118525,
+          "mean_wnse_beta": 0.000118525,
+          "mean_hsqnr_beta_db": 39.262,
+          "mean_beta_e": 1.0
+        },
+        "gate_attn": {
+          "mean_wnse_raw": 1.5904e-05,
+          "mean_wnse_beta": 1.5904e-05,
+          "mean_hsqnr_beta_db": 47.985,
+          "mean_beta_e": 1.0
+        },
+        "o_proj": {
+          "mean_wnse_raw": 0.000123784,
+          "mean_wnse_beta": 0.000123784,
+          "mean_hsqnr_beta_db": 39.073,
+          "mean_beta_e": 1.0
+        },
+        "gate_mlp": {
+          "mean_wnse_raw": 0.000117801,
+          "mean_wnse_beta": 0.000117801,
+          "mean_hsqnr_beta_db": 39.289,
+          "mean_beta_e": 1.0
+        },
+        "up_mlp": {
+          "mean_wnse_raw": 0.000269611,
+          "mean_wnse_beta": 0.000269611,
+          "mean_hsqnr_beta_db": 35.693,
+          "mean_beta_e": 1.0
+        },
+        "down_mlp": {
+          "mean_wnse_raw": 4.7698e-05,
+          "mean_wnse_beta": 4.7698e-05,
+          "mean_hsqnr_beta_db": 43.215,
+          "mean_beta_e": 1.0
+        }
+      }
+    }
+  },
+  "artifacts": [
+    "REPORT.md",
+    "bvt_manifest.json",
+    "checkpoint_SHA256SUMS.txt",
+    "cu/bvt4_ultra_encoder.cu",
+    "cu/bvt4_v4_450_ops.cu",
+    "cu/hyb_wava_d4_fast_450.cu",
+    "cu/sm120_bvt4_ldg128_abi_v450.cu",
+    "gate0_results.json",
+    "gpu_release.txt",
+    "hw_telemetry.json",
+    "logs/cuobjdump_resource_usage.txt",
+    "logs/gate0.log",
+    "logs/memcheck.log",
+    "logs/run_450_final.log",
+    "luts/bvt4_v4_450_luts_manifest.json",
+    "luts/bvt4_v4_450_luts_u16.npz",
+    "luts/p1_4k_d4_u16.bin",
+    "luts/p2_4k_d4_u16.bin",
+    "raw_bvt_v4_muse450_results.json",
+    "scripts/bvt4_v4_450_codec.py",
+    "scripts/gate0_bvt4_v4_muse450.py",
+    "scripts/memcheck_450_selftest.py",
+    "scripts/muse_eval_utils.py",
+    "scripts/run_bvt4_v4_muse450_final.py"
+  ]
+}

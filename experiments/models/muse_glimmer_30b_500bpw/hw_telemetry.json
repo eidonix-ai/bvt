@@ -1,0 +1,16 @@
+{
+  "timestamp_utc": "2026-12-29T12:25:07Z",
+  "gpu_sku": "DGX Spark GB10",
+  "gpu_name_nvml": "NVIDIA GB10",
+  "gpu_count": 1,
+  "memory_architecture": "unified_lpddr5x",
+  "driver": "580.178.04",
+  "cuda_torch": "13.2",
+  "clocks_mem_max_mhz": null,
+  "clocks_mem_active_mhz": null,
+  "nvml_mem_vf_offset": null,
+  "nvml_gpc_vf_offset": 0,
+  "power_limit_w": null,
+  "power_default_limit_w": null,
+  "zero_offset_verified": true
+}

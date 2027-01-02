@@ -1,0 +1,232 @@
+{
+  "schema_version": "bvt.receipt.v1",
+  "tier": "tier2_paper",
+  "timestamp_utc": "2026-12-30T01:04:00Z",
+  "git_commit": "eidonix-ai/flashinfer@3ee42186; eidonix-ai/flare-recipes@fcb26b4; eidonix-ai/bvt@4a59623",
+  "model": {
+    "name": "eidonix/Ling-3.3-flash-BVT-HYB-E4M3-3.55bpw",
+    "revision": "dc830a57e4d00d675978946b7a48f33115a6af6c",
+    "bpw_resident": 3.55003,
+    "calibration_dataset": "eidonix/eidocal-ptq",
+    "calibration_commit": "44214fd",
+    "qad_stage": "ptq_step0",
+    "teacher_engine": "native_tp4"
+  },
+  "codec": {
+    "token": "HYB-E4M3",
+    "tile_layout": "hyb_n32k64",
+    "sign_xor_mode": "hash_msb_d2",
+    "rate_ids": [
+      0,
+      1,
+      3,
+      5,
+      6,
+      7
+    ],
+    "rate_s_bits": [
+      11,
+      11,
+      11,
+      10,
+      9,
+      8
+    ],
+    "lut_plane1_sha256": "40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49",
+    "vernier_delta": 0
+  },
+  "hardware": {
+    "gpu_sku": "NVIDIA RTX PRO 6000 Blackwell Max-Q (300 W TDP)",
+    "gpu_count": 4,
+    "driver": "595.71.05",
+    "cuda": "13.0",
+    "clocks_mem_max_mhz": 14001,
+    "clocks_mem_active_mhz": 13365,
+    "nvml_mem_vf_offset": 0,
+    "nvml_gpc_vf_offset": 0,
+    "power_limit_w": 300.0,
+    "power_default_limit_w": 300.0,
+    "zero_offset_verified": true,
+    "cold_l2_flush_mib": 256,
+    "notes": "300 W Max-Q Workstation SKU explicitly disclosed (not 600 W Workstation Edition). Encode, Core F1 TP=4/EP=4/DCP=4 serving qual, and Tier-2 reasoning all ran on 4 GPUs at stock 0-offset clocks. Core exported with --lm-head-quantization bf16 (+40 MB/GPU, lossless) to bypass upstream bf12_csr CUDA-graph validation bug."
+  },
+  "safety": {
+    "memcheck_errors": 0,
+    "max_local_bytes": 0,
+    "max_stl_ldl": 0,
+    "inhomog_row_scale_rel_err": 0.0,
+    "pytest_passed": "Gate 0 bit-exact 0.0e+00 across all 6 rates (rate_0..rate_7) + live bvt33 v34 parity on L04 clamp=0 (cos 0.999406/0.999067/0.999072) and L64 clamp=10 (cos 0.999110/0.998981/0.998964) + BVT4-008 v34 Regime-0 FP32 FMA audit (26/26 decode cubins 0 B stack/local, 0 memcheck errors)"
+  },
+  "metrics": {
+    "quality": {
+      "fp8_teacher_eval_dev": {
+        "teacher_model": "inclusionAI/Ling-3.3-flash",
+        "teacher_revision": "dc830a57e4d00d675978946b7a48f33115a6af6c",
+        "n_rows": 128,
+        "n_positions": 2046,
+        "missing_tokens": 2,
+        "kl_lumped_pos_mean": 0.035049,
+        "kl_lumped_pos_ci95": [
+          0.029011,
+          0.041639
+        ],
+        "kl_lumped_row_mean": 0.035043,
+        "kl_median": 0.006639,
+        "kl_p95": 0.151336,
+        "kl_p99": 0.428769,
+        "top1_pos_pct": 92.864,
+        "tv_mean": 0.058348,
+        "no_mtp_verified": true,
+        "spec_delta_all_18_counters": 0.0
+      },
+      "gate_b_pass_3_of_3": true,
+      "prefill_needles": {
+        "8k": {
+          "prompt_tokens": 7425,
+          "completion_tokens": 392,
+          "elapsed_s": 2.692,
+          "e2e_tok_s": 2758.0,
+          "needle_pass": true,
+          "reply": "KESTREL-8K-7710"
+        },
+        "32k": {
+          "prompt_tokens": 29566,
+          "completion_tokens": 130,
+          "elapsed_s": 3.77,
+          "e2e_tok_s": 7842.7,
+          "needle_pass": true,
+          "reply": "KESTREL-32K-8821"
+        },
+        "128k": {
+          "prompt_tokens": 118019,
+          "completion_tokens": 140,
+          "elapsed_s": 12.219,
+          "e2e_tok_s": 9658.9,
+          "needle_pass": true,
+          "reply": "KESTREL-128K-9942"
+        }
+      },
+      "aime_24_25": {
+        "n": 60,
+        "correct": 57,
+        "acc_pct": 95.0,
+        "aime_2024": "28/30 (93.33%)",
+        "aime_2025": "29/30 (96.67%)",
+        "errors": 0,
+        "length_cap": 3,
+        "max_new_tokens": 65536,
+        "prior_32k_capped_ref": "53/60 (88.33%, length_cap=6)"
+      },
+      "gpqa_diamond": {
+        "n": 198,
+        "correct": 178,
+        "acc_pct": 89.9,
+        "errors": 0,
+        "length_cap": 10,
+        "max_new_tokens": 65536,
+        "prior_16k_capped_ref": "155/198 (78.28%, length_cap=38)"
+      },
+      "math500": {
+        "n": 500,
+        "correct": 489,
+        "acc_pct": 97.8,
+        "errors": 0,
+        "length_cap": 1,
+        "max_new_tokens": 65536,
+        "grader": "math_verify(parsing_timeout=None, timeout_seconds=None)",
+        "prior_16k_capped_ref": "484/500 (96.80%, length_cap=6)"
+      },
+      "decoding": {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 20,
+        "max_new_tokens": 65536,
+        "seed": 42
+      }
+    },
+    "serving": {
+      "engine": "flare 0.7.11",
+      "topology": {
+        "tp": 4,
+        "ep": 4,
+        "dcp": 4,
+        "speculative_method": "dspark",
+        "mtp_depth": 5,
+        "concurrency": 32,
+        "kv_cache_tokens": 17966080,
+        "kv_cache_gib": 113.6,
+        "context_length": 1048576,
+        "prefill_chunk": 16384,
+        "kv_layout": "i8_ring",
+        "lm_head_quantization": "bf16"
+      },
+      "host_offload_gib": 0.0,
+      "cold_prefill_e2e_tok_s": {
+        "8k": 2758.0,
+        "32k": 7842.7,
+        "128k": 9658.9
+      },
+      "dspark5_decode_agg_tok_s": {
+        "C1": 186.2,
+        "C4": 432.1,
+        "C8": 609.9,
+        "C16": 826.9,
+        "C32": 1057.6
+      },
+      "tool_call_pass": true,
+      "multi_turn_pass": true,
+      "telemetry_1hz": {
+        "encode": {
+          "samples": 113860,
+          "gfx_mhz_mean": 2181.4,
+          "gfx_mhz_p95": 2587.0,
+          "mem_mhz_active_median": 13365.0,
+          "mem_mhz_max": 14001.0,
+          "power_w_mean": 256.4,
+          "power_w_max": 319.6,
+          "power_limit_w": 300.0,
+          "temp_c_max": 88.0,
+          "non_idle_throttle_samples": 0
+        },
+        "qual_and_tier2": {
+          "samples": 13472,
+          "gfx_mhz_mean": 2113.3,
+          "gfx_mhz_p95": 2550.0,
+          "mem_mhz_active_median": 13365.0,
+          "mem_mhz_max": 13365.0,
+          "power_w_mean": 274.4,
+          "power_w_max": 311.8,
+          "power_limit_w": 300.0,
+          "temp_c_max": 87.0,
+          "non_idle_throttle_samples": 0
+        },
+        "tier2_64k": {
+          "samples": 18564,
+          "gfx_mhz_mean": 2128.8,
+          "gfx_mhz_p95": 2527.0,
+          "mem_mhz_active_median": 13365.0,
+          "mem_mhz_max": 14001.0,
+          "power_w_mean": 285.7,
+          "power_w_max": 313.4,
+          "power_limit_w": 300.0,
+          "temp_c_max": 87.0,
+          "non_idle_throttle_samples": 0
+        }
+      }
+    }
+  },
+  "artifacts": [
+    "AUDIT_VERIFICATION.md",
+    "REPORT.md",
+    "SHA256SUMS.txt",
+    "raw_gate0_receipt.json",
+    "raw_kld_fp8_eval_dev.json",
+    "raw_math500_regrade_math_verify.json",
+    "raw_nvml_offsets.json",
+    "raw_speed_needles_gateb_dspark5.json",
+    "raw_telemetry_summary.json",
+    "raw_tier2_64k_summary.json",
+    "raw_tier2_summary.json",
+    "receipt.json"
+  ]
+}

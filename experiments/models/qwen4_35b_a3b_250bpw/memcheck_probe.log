@@ -1,0 +1,3 @@
+========= COMPUTE-SANITIZER
+MEMCHECK_PROBE_PASS: ALL 7 (k, s_bits) configs encoder + GEMM + GEMV(SK=1,4) OK!
+========= ERROR SUMMARY: 0 errors

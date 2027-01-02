@@ -1,0 +1,181 @@
+{
+  "timestamp_utc": "2026-12-28T18:08:16Z",
+  "luts": {
+    "p1_4k_d4": {
+      "sha256": "89f771da9c057f05b4fc1fd51ef0327caac5baf1d6a39e3d2789d0491471be62",
+      "rms": 16.010149898317447,
+      "n_unique": 923,
+      "n_nan_bytes": 0,
+      "bytes": 4096
+    },
+    "p2_4k_d4": {
+      "sha256": "2ec820ec4ae21ffd6eaf35b538dfb589439a5ac2c83f9a317ebc5fdb1c9e7bb4",
+      "rms": 17.12045396400998,
+      "n_unique": 935,
+      "n_nan_bytes": 0,
+      "bytes": 4096
+    }
+  },
+  "n01_gate": {
+    "test_tensor_sha256": "818129a5419cf359947e39ab798216b196467b5ceec48dc29b19ae712d459636",
+    "configs": {
+      "smem_fast_R2_S1024_WAVA2": {
+        "encoder": "hyb_wava_d4_fast.cu",
+        "s_bits2": 10,
+        "sqnr_db": 31.9506,
+        "nmse": 0.00063817,
+        "encode_ms_2iters": 2082.0,
+        "p1_direct_close_pct": 93.63,
+        "p2_direct_close_pct": 92.02,
+        "cuda_roundtrip_max_abs": 0.0,
+        "cpu_roundtrip_max_abs": 0.0,
+        "gate_pass": true
+      },
+      "ultra_R2_S2048_WAVA2": {
+        "encoder": "bvt4_ultra_encoder.cu",
+        "s_bits2": 11,
+        "sqnr_db": 31.9721,
+        "nmse": 0.00063503,
+        "encode_ms_2iters": 4230.9,
+        "p1_direct_close_pct": 13.6,
+        "p2_direct_close_pct": 9.8,
+        "cuda_roundtrip_max_abs": 0.0,
+        "cpu_roundtrip_max_abs": 0.0,
+        "gate_pass": true
+      },
+      "ultra_R2_S1024_WAVA2": {
+        "encoder": "bvt4_ultra_encoder.cu",
+        "s_bits2": 10,
+        "sqnr_db": 31.921,
+        "nmse": 0.00064254,
+        "encode_ms_2iters": 3175.7,
+        "p1_direct_close_pct": 13.62,
+        "p2_direct_close_pct": 12.18,
+        "cuda_roundtrip_max_abs": 0.0,
+        "cpu_roundtrip_max_abs": 0.0,
+        "gate_pass": true
+      }
+    }
+  },
+  "l00_qproj_encoder_shootout": {
+    "bvt4_ultra_S2048_g48_WAVA2": {
+      "q_proj_s": 53.2,
+      "projected_52l_h": 13.64,
+      "wnse_beta": 8.5e-06,
+      "hsqnr_db": 50.71
+    },
+    "bvt4_ultra_S1024_g96_WAVA2_ieee": {
+      "q_proj_s": 24.52,
+      "projected_52l_h": 6.29,
+      "wnse_beta": 8.6e-06,
+      "hsqnr_db": 50.66
+    },
+    "bvt4_ultra_S1024_g96_WAVA2_fm_hrow1": {
+      "q_proj_s": 23.99,
+      "projected_52l_h": 6.15,
+      "wnse_beta": 8.5e-06,
+      "hsqnr_db": 50.69
+    },
+    "smem_d4_fast_S1024_WAVA2_fb8_hrow1": {
+      "q_proj_s": 18.3,
+      "projected_52l_h": 4.69,
+      "wnse_beta": 8.5e-06,
+      "hsqnr_db": 50.71,
+      "p1_direct_close_pct": 94.0,
+      "p2_direct_close_pct": 92.1
+    }
+  },
+  "hw_sm121a_vernier_parity": {
+    "L00_q_proj_S1024": {
+      "N": 4096,
+      "K": 6656,
+      "M": 256,
+      "s_bits2": 10,
+      "cpu_vs_cuda_unpack_max_abs": 0.0,
+      "cases": {
+        "inhomog_0.02_2.50": {
+          "l2_rel_err": 1.807e-06,
+          "max_abs_err": 0.0286033,
+          "pass": true
+        },
+        "real_l00_row_scale": {
+          "l2_rel_err": 1.83e-06,
+          "max_abs_err": 7.3e-06,
+          "pass": true
+        }
+      },
+      "wnse_beta": 8.49e-06,
+      "hsqnr_db": 50.711
+    },
+    "L00_k_proj_S1024": {
+      "N": 256,
+      "K": 6656,
+      "M": 256,
+      "s_bits2": 10,
+      "cpu_vs_cuda_unpack_max_abs": 0.0,
+      "cases": {
+        "inhomog_0.02_2.50": {
+          "l2_rel_err": 1.83e-06,
+          "max_abs_err": 0.0216858,
+          "pass": true
+        },
+        "real_l00_row_scale": {
+          "l2_rel_err": 1.864e-06,
+          "max_abs_err": 5.6e-06,
+          "pass": true
+        }
+      },
+      "wnse_beta": 5.321e-06,
+      "hsqnr_db": 52.74
+    },
+    "L00_k_proj_S2048": {
+      "N": 256,
+      "K": 6656,
+      "M": 256,
+      "s_bits2": 11,
+      "cpu_vs_cuda_unpack_max_abs": 0.0,
+      "cases": {
+        "inhomog_0.02_2.50": {
+          "l2_rel_err": 1.8e-06,
+          "max_abs_err": 0.0188148,
+          "pass": true
+        },
+        "real_l00_row_scale": {
+          "l2_rel_err": 1.798e-06,
+          "max_abs_err": 4.3e-06,
+          "pass": true
+        }
+      }
+    }
+  },
+  "worst_inhomog_row_scale_rel_err": 1.83e-06,
+  "selected_config": {
+    "profile": "fast_R2_S1024",
+    "reason": "Flagship R2 S=2048 projects 13.64h (> 3.5h threshold on 48-SM GB10 Spark); selected Fast R2 S=1024 ([11,11,10,10,9,8]) with 100% SMEM FP32-DP WAVA encoder (hyb_wava_d4_fast.cu, 1.31x faster than bvt4_ultra_encoder.cu on GB10 Spark and matches S=2048 50.71 dB on L00.q_proj with 0.0e+00 bit-exact ABI parity!).",
+    "encoder_kernel": "hyb_wava_d4_fast.cu (exact dev/v4 hyb_n32k64 pair_msb_swap ABI)",
+    "s_bits1": 10,
+    "s_bits2": 10,
+    "rate_ids": [
+      0,
+      1,
+      3,
+      5,
+      6,
+      7
+    ],
+    "rate_s_bits": [
+      11,
+      11,
+      10,
+      10,
+      9,
+      8
+    ],
+    "scale_iters": 2,
+    "wava_revs": 2,
+    "top_k_fallback": 8,
+    "beta_fold": true
+  },
+  "gate0_pass": true,
+  "elapsed_s": 46.89
+}

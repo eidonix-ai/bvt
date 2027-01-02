@@ -1,0 +1,279 @@
+{
+  "schema": "eidonix.ood15.student_eval.v1",
+  "timestamp_utc": "2026-12-29T15:54:12Z",
+  "teacher_model": "zai-org/GLM-5.4",
+  "teacher_revision": "e123c583d8cea643b7fec941d9b4b925a4ca4c2b",
+  "teacher_pack_sha256": "91b1f584f46d0eb4e2342da0c5fc7b92021eebce83416817d3082a5bf1f25b34",
+  "student_model": "GLM-5.4",
+  "n_docs": 15,
+  "total_positions": 960,
+  "student_no_mtp_verified": true,
+  "speculative_rounds_delta": 0.0,
+  "missing_tokens": 0,
+  "overall": {
+    "n_rows": 15,
+    "n_positions": 960,
+    "kl_lumped_pos_mean": 0.029159,
+    "kl_lumped_pos_ci95": [
+      0.022746,
+      0.036575
+    ],
+    "kl_lumped_row_mean": 0.029159,
+    "kl_lumped_row_ci95": [
+      0.022746,
+      0.036575
+    ],
+    "kl_median": 0.004566,
+    "kl_p99": 0.314018,
+    "top1_pos_pct": 94.375,
+    "top1_pos_ci95_pct": [
+      92.396,
+      96.354
+    ],
+    "top1_row_pct": 94.375,
+    "top1_row_ci95_pct": [
+      92.396,
+      96.354
+    ],
+    "tv_mean": 0.051033,
+    "tv95": 0.176053,
+    "kl_p95": 0.116447
+  },
+  "by_domain": {
+    "code_python": {
+      "n_rows": 3,
+      "n_positions": 192,
+      "kl_lumped_pos_mean": 0.038038,
+      "kl_lumped_pos_ci95": [
+        0.010434,
+        0.063598
+      ],
+      "kl_lumped_row_mean": 0.038038,
+      "kl_lumped_row_ci95": [
+        0.010434,
+        0.063598
+      ],
+      "kl_median": 3.7e-05,
+      "kl_p99": 0.496933,
+      "top1_pos_pct": 97.396,
+      "top1_pos_ci95_pct": [
+        95.312,
+        100.0
+      ],
+      "top1_row_pct": 97.396,
+      "top1_row_ci95_pct": [
+        95.312,
+        100.0
+      ],
+      "tv_mean": 0.025928,
+      "tv95": 0.204178
+    },
+    "code_rust": {
+      "n_rows": 4,
+      "n_positions": 256,
+      "kl_lumped_pos_mean": 0.023017,
+      "kl_lumped_pos_ci95": [
+        0.020761,
+        0.025273
+      ],
+      "kl_lumped_row_mean": 0.023017,
+      "kl_lumped_row_ci95": [
+        0.020761,
+        0.025273
+      ],
+      "kl_median": 0.005228,
+      "kl_p99": 0.158465,
+      "top1_pos_pct": 96.484,
+      "top1_pos_ci95_pct": [
+        95.312,
+        97.656
+      ],
+      "top1_row_pct": 96.484,
+      "top1_row_ci95_pct": [
+        95.312,
+        97.656
+      ],
+      "tv_mean": 0.050422,
+      "tv95": 0.169149
+    },
+    "prose_docs": {
+      "n_rows": 4,
+      "n_positions": 256,
+      "kl_lumped_pos_mean": 0.033005,
+      "kl_lumped_pos_ci95": [
+        0.024893,
+        0.043961
+      ],
+      "kl_lumped_row_mean": 0.033005,
+      "kl_lumped_row_ci95": [
+        0.024893,
+        0.043961
+      ],
+      "kl_median": 0.022141,
+      "kl_p99": 0.187575,
+      "top1_pos_pct": 89.453,
+      "top1_pos_ci95_pct": [
+        87.5,
+        92.188
+      ],
+      "top1_row_pct": 89.453,
+      "top1_row_ci95_pct": [
+        87.5,
+        92.188
+      ],
+      "tv_mean": 0.078593,
+      "tv95": 0.174701
+    },
+    "prose_paper": {
+      "n_rows": 4,
+      "n_positions": 256,
+      "kl_lumped_pos_mean": 0.024795,
+      "kl_lumped_pos_ci95": [
+        0.01544,
+        0.035852
+      ],
+      "kl_lumped_row_mean": 0.024795,
+      "kl_lumped_row_ci95": [
+        0.01544,
+        0.035852
+      ],
+      "kl_median": 0.002257,
+      "kl_p99": 0.254035,
+      "top1_pos_pct": 94.922,
+      "top1_pos_ci95_pct": [
+        92.578,
+        98.438
+      ],
+      "top1_row_pct": 94.922,
+      "top1_row_ci95_pct": [
+        92.578,
+        98.438
+      ],
+      "tv_mean": 0.042915,
+      "tv95": 0.191754
+    }
+  },
+  "per_doc": [
+    {
+      "doc_name": "paper_0",
+      "domain": "prose_paper",
+      "n_positions": 64,
+      "kl_lumped": 0.026095,
+      "top1_pct": 92.188,
+      "tv_mean": 0.05167
+    },
+    {
+      "doc_name": "paper_1",
+      "domain": "prose_paper",
+      "n_positions": 64,
+      "kl_lumped": 0.041106,
+      "top1_pct": 93.75,
+      "tv_mean": 0.060161
+    },
+    {
+      "doc_name": "paper_2",
+      "domain": "prose_paper",
+      "n_positions": 64,
+      "kl_lumped": 0.020089,
+      "top1_pct": 100.0,
+      "tv_mean": 0.033801
+    },
+    {
+      "doc_name": "paper_3",
+      "domain": "prose_paper",
+      "n_positions": 64,
+      "kl_lumped": 0.011888,
+      "top1_pct": 93.75,
+      "tv_mean": 0.026027
+    },
+    {
+      "doc_name": "doc_cli-design.md",
+      "domain": "prose_docs",
+      "n_positions": 64,
+      "kl_lumped": 0.02844,
+      "top1_pct": 89.062,
+      "tv_mean": 0.075025
+    },
+    {
+      "doc_name": "doc_model-preparation.md",
+      "domain": "prose_docs",
+      "n_positions": 64,
+      "kl_lumped": 0.031884,
+      "top1_pct": 93.75,
+      "tv_mean": 0.079564
+    },
+    {
+      "doc_name": "doc_core-design.md",
+      "domain": "prose_docs",
+      "n_positions": 64,
+      "kl_lumped": 0.022562,
+      "top1_pct": 87.5,
+      "tv_mean": 0.063504
+    },
+    {
+      "doc_name": "doc_prefix-cache-offload.md",
+      "domain": "prose_docs",
+      "n_positions": 64,
+      "kl_lumped": 0.049135,
+      "top1_pct": 87.5,
+      "tv_mean": 0.096279
+    },
+    {
+      "doc_name": "py_argparse.py",
+      "domain": "code_python",
+      "n_positions": 64,
+      "kl_lumped": 0.010434,
+      "top1_pct": 100.0,
+      "tv_mean": 0.008529
+    },
+    {
+      "doc_name": "py_difflib.py",
+      "domain": "code_python",
+      "n_positions": 64,
+      "kl_lumped": 0.063598,
+      "top1_pct": 96.875,
+      "tv_mean": 0.03128
+    },
+    {
+      "doc_name": "py_request.py",
+      "domain": "code_python",
+      "n_positions": 64,
+      "kl_lumped": 0.040082,
+      "top1_pct": 95.312,
+      "tv_mean": 0.037974
+    },
+    {
+      "doc_name": "rs_phase_tests.rs",
+      "domain": "code_rust",
+      "n_positions": 64,
+      "kl_lumped": 0.021003,
+      "top1_pct": 95.312,
+      "tv_mean": 0.048011
+    },
+    {
+      "doc_name": "rs_policy_tests.rs",
+      "domain": "code_rust",
+      "n_positions": 64,
+      "kl_lumped": 0.02052,
+      "top1_pct": 98.438,
+      "tv_mean": 0.045673
+    },
+    {
+      "doc_name": "rs_mod.rs",
+      "domain": "code_rust",
+      "n_positions": 64,
+      "kl_lumped": 0.026201,
+      "top1_pct": 96.875,
+      "tv_mean": 0.056414
+    },
+    {
+      "doc_name": "rs_cache.rs",
+      "domain": "code_rust",
+      "n_positions": 64,
+      "kl_lumped": 0.024346,
+      "top1_pct": 95.312,
+      "tv_mean": 0.05159
+    }
+  ],
+  "elapsed_seconds": 380.27
+}
