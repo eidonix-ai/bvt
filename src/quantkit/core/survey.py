@@ -185,7 +185,7 @@ class BpwSurveyResult:
 def _write_json_atomic(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.parent / f".tmp_{path.name}.{os.getpid()}"
-    data = json.dumps(payload, indent=2, sort_keys=False) + "\n"
+    data = json.dumps(payload, indent=2, sort_keys=False, allow_nan=False) + "\n"
     with tmp.open("w", encoding="utf-8") as f:
         f.write(data)
         f.flush()
@@ -1094,6 +1094,7 @@ def compute_and_save_backward_fisher_sensitivity(
         ]
     ] = None,
     trust_remote_code: bool = False,
+    fisher_agg: str = "token_median",
     n_draws: int = 1,
     batch_seqs: int = 1,
     max_seqs: Optional[int] = None,
@@ -1101,10 +1102,16 @@ def compute_and_save_backward_fisher_sensitivity(
 ) -> Path:
     """Run 1-pass Weight-Space Backward-Fisher (`rademacher_sqrt_p`, frozen weights) and save `layer_sensitivity.json`.
 
+    Uses `fisher_agg="token_median"` by default (or `"mean"` for legacy ablations).
     The written JSON is directly consumable by both `quantkit bpw-survey --sensitivity`
     and `quantkit quant --sensitivity` (`LoadedSensitivityJsonProfile`).
     """
-    from bvt.causal_sensitivity import compute_backward_fisher_sensitivity
+    from bvt.causal_sensitivity import (
+        compute_backward_fisher_sensitivity,
+        validate_backward_fisher_agg,
+    )
+
+    fisher_agg_norm = validate_backward_fisher_agg(fisher_agg, param_name="fisher_agg")
 
     mtp_set = set(model_spec.mtp_layers)
     main_layers = [int(l) for l in model_spec.quant_layers if int(l) not in mtp_set]
@@ -1192,6 +1199,7 @@ def compute_and_save_backward_fisher_sensitivity(
             fwd_fn,
             freeze_model=loaded_model,
             mode="rademacher_sqrt_p",
+            agg=fisher_agg_norm,
             n_draws=int(n_draws),
             stage_map=stage_map,
             seed=int(seed),

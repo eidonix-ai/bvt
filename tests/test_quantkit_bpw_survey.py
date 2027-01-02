@@ -545,6 +545,29 @@ def test_backward_fisher_sensitivity_hook_and_quant_reuse(tmp_path: Path) -> Non
     )
     assert sens_path == out_dir / "layer_sensitivity.json"
     assert sens_path.is_file()
+    saved_sens = json.loads(sens_path.read_text(encoding="utf-8"))
+    assert saved_sens["agg"] == "token_median"
+
+    # Opt-in fisher_agg="mean" and fail-closed invalid fisher_agg
+    sens_mean_path = compute_and_save_backward_fisher_sensitivity(
+        model_spec=spec,
+        calib_path=calib_path,
+        out_dir=tmp_path / "bf_survey_mean",
+        model=model,
+        fisher_agg="mean",
+        n_draws=2,
+        batch_seqs=2,
+        seed=123,
+    )
+    assert json.loads(sens_mean_path.read_text(encoding="utf-8"))["agg"] == "mean"
+    with pytest.raises(ValueError, match="Unsupported fisher_agg"):
+        compute_and_save_backward_fisher_sensitivity(
+            model_spec=spec,
+            calib_path=calib_path,
+            out_dir=tmp_path / "bf_survey_bad",
+            model=model,
+            fisher_agg="bogus",
+        )
 
     # Every parameter stayed frozen during backward (0 weight grads allocated) and flags restored
     for p in model.parameters():
@@ -1267,7 +1290,25 @@ def test_s4_and_nits_cli_guards_sensitivity_path_and_bvt_exports(
             "9",
         ]
     )
-    assert (ns_s.max_seqs, ns_s.batch_seqs, ns_s.n_draws, ns_s.seed) == (16, 4, 2, 9)
+    assert (
+        ns_s.max_seqs,
+        ns_s.batch_seqs,
+        ns_s.n_draws,
+        ns_s.seed,
+        ns_s.fisher_agg,
+    ) == (
+        16,
+        4,
+        2,
+        9,
+        "token_median",
+    )
+    ns_s_mean = ap.parse_args(
+        ["bpw-survey", "--model", str(tmp_path), "--fisher-agg", "mean"]
+    )
+    assert ns_s_mean.fisher_agg == "mean"
+    with pytest.raises(SystemExit):
+        ap.parse_args(["bpw-survey", "--model", str(tmp_path), "--fisher-agg", "bogus"])
     ns_q = ap.parse_args(
         ["quant", "--model", str(tmp_path), "--max-dual-plane-frac", "0.10"]
     )
@@ -1344,3 +1385,97 @@ def test_s4_and_nits_cli_guards_sensitivity_path_and_bvt_exports(
         depth_profile="warped_hann",
     )
     assert res_wh.sensitivity_path is None
+
+    # S1: _write_json_atomic rejects non-RFC-8259 NaN/Infinity fail-closed
+    from quantkit.core.survey import _write_json_atomic
+
+    with pytest.raises(ValueError):
+        _write_json_atomic(tmp_path / "bad_inf.json", {"x": float("inf")})
+    with pytest.raises(ValueError):
+        _write_json_atomic(tmp_path / "bad_nan.json", {"x": float("nan")})
+
+
+def test_cli_bpw_survey_forwards_fisher_agg_end_to_end(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """S5 regression: `quantkit bpw-survey --calib ... --fisher-agg` forwards exact mode end-to-end."""
+    import quantkit.cli as cli_mod
+
+    model_dir = tmp_path / "m_cli_agg"
+    model_dir.mkdir()
+    (model_dir / "config.json").write_text(
+        json.dumps(
+            {
+                "model_type": "llama",
+                "num_hidden_layers": 2,
+                "hidden_size": 256,
+                "intermediate_size": 512,
+            }
+        ),
+        encoding="utf-8",
+    )
+    calib_p = tmp_path / "calib.pt"
+    calib_p.write_bytes(b"placeholder")
+
+    seen_calls: list[dict] = []
+
+    def _fake_bf(**kwargs) -> Path:
+        seen_calls.append(dict(kwargs))
+        p = Path(kwargs["out_dir"]) / "layer_sensitivity.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(
+            json.dumps(
+                {
+                    "method": "backward_fisher_weight_space_v42",
+                    "agg": kwargs["fisher_agg"],
+                    "layers": {"0": {"weight": 1.0}, "1": {"weight": 1.0}},
+                }
+            ),
+            encoding="utf-8",
+        )
+        return p
+
+    monkeypatch.setattr(
+        cli_mod, "compute_and_save_backward_fisher_sensitivity", _fake_bf
+    )
+
+    # 1) Default omits --fisher-agg -> forwards fisher_agg="token_median" (and works without --out)
+    rc_def = cli_main(
+        [
+            "bpw-survey",
+            "--model",
+            str(model_dir),
+            "--calib",
+            str(calib_p),
+            "--bpw",
+            "3.0",
+            "--json",
+        ]
+    )
+    assert rc_def == 0
+    _ = json.loads(capsys.readouterr().out)
+    assert seen_calls[-1]["fisher_agg"] == "token_median"
+
+    # 2) Explicit --fisher-agg mean with --out forwards fisher_agg="mean" into out_dir
+    out_dir = tmp_path / "out_mean"
+    rc_mean = cli_main(
+        [
+            "bpw-survey",
+            "--model",
+            str(model_dir),
+            "--calib",
+            str(calib_p),
+            "--fisher-agg",
+            "mean",
+            "--bpw",
+            "3.0",
+            "--out",
+            str(out_dir),
+            "--json",
+        ]
+    )
+    assert rc_mean == 0
+    _ = json.loads(capsys.readouterr().out)
+    assert seen_calls[-1]["fisher_agg"] == "mean"
+    assert seen_calls[-1]["out_dir"] == out_dir
+    assert (out_dir / "layer_sensitivity.json").is_file()

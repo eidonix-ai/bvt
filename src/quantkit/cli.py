@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -10,6 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
+from bvt.causal_sensitivity import VALID_BACKWARD_FISHER_AGGS
 from bvt.turbo_codec import load_bvt_v4_luts
 from quantkit import __version__
 from quantkit.adapters.base import get_adapter, list_adapters
@@ -248,27 +250,20 @@ def _cmd_bpw_survey(args: argparse.Namespace) -> int:
 
     if sens_path is None and args.calib:
         eff_dp = "backward_fisher" if dp_norm == "auto" else depth_profile
-        if out_dir is not None:
-            computed_sens = compute_and_save_backward_fisher_sensitivity(
-                model_spec=spec,
-                calib_path=Path(args.calib),
-                out_dir=out_dir,
-                model_dir=model_dir,
-                trust_remote_code=bool(args.trust_remote_code),
-                n_draws=int(args.n_draws),
-                batch_seqs=int(args.batch_seqs),
-                max_seqs=int(args.max_seqs) if args.max_seqs is not None else None,
-                seed=int(args.seed),
-            )
-            return _run_survey_with_sens(computed_sens, eff_dp)
         # Avoid side-effect writes into CWD when --out is omitted.
-        with tempfile.TemporaryDirectory(prefix="quantkit_bpw_survey_") as tmp_dir:
+        dir_ctx = (
+            contextlib.nullcontext(out_dir)
+            if out_dir is not None
+            else tempfile.TemporaryDirectory(prefix="quantkit_bpw_survey_")
+        )
+        with dir_ctx as sens_out_dir:
             computed_sens = compute_and_save_backward_fisher_sensitivity(
                 model_spec=spec,
                 calib_path=Path(args.calib),
-                out_dir=Path(tmp_dir),
+                out_dir=Path(sens_out_dir),
                 model_dir=model_dir,
                 trust_remote_code=bool(args.trust_remote_code),
+                fisher_agg=str(args.fisher_agg),
                 n_draws=int(args.n_draws),
                 batch_seqs=int(args.batch_seqs),
                 max_seqs=int(args.max_seqs) if args.max_seqs is not None else None,
@@ -357,6 +352,13 @@ def build_parser() -> argparse.ArgumentParser:
     ps.add_argument("--protocol-opt", action="append", default=[], help="Protocol option KEY=VAL (repeatable)")
     ps.add_argument("--adapter", type=str, default="auto", help="ModelAdapter name or 'auto'")
     ps.add_argument("--depth-profile", type=str, default="auto", help="Depth profile (auto|uniform|warped_hann|loaded_json|backward_fisher)")
+    ps.add_argument(
+        "--fisher-agg",
+        type=str,
+        choices=VALID_BACKWARD_FISHER_AGGS,
+        default="token_median",
+        help="Per-token aggregation for --calib Backward-Fisher sensitivity (default: token_median)",
+    )
     ps.add_argument("--max-seqs", type=int, default=None, help="Max calibration sequences for --calib Backward-Fisher pass")
     ps.add_argument("--batch-seqs", type=int, default=1, help="Microbatch size for --calib Backward-Fisher pass (default: 1)")
     ps.add_argument("--n-draws", type=int, default=1, help="Rademacher Fisher draws per batch for --calib (default: 1)")

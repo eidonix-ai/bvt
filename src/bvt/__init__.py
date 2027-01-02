@@ -25,6 +25,7 @@ from .causal_sensitivity import (
     DEFAULT_R300_CODE_MSE,
     DEFAULT_R300_NOISE_REL,
     StageSensitivitySummary,
+    VALID_BACKWARD_FISHER_AGGS,
     accumulate_linear_weight_fisher,
     accumulate_output_delta_fisher,
     add_calibrated_relative_noise,
@@ -37,6 +38,7 @@ from .causal_sensitivity import (
     partition_layer_blocks,
     sample_rademacher_fisher_grad,
     summarize_stage_sensitivity,
+    validate_backward_fisher_agg,
 )
 from .eb_moe_gauge import (
     EBMoEPriorConfig,
@@ -162,6 +164,7 @@ __all__ = [
     "SwiGLUFisherResult",
     "TILE_LAYOUT_N32K64",
     "TailGuardVerdict",
+    "VALID_BACKWARD_FISHER_AGGS",
     "VERNIER_RATE_IDS",
     "VERNIER_RATE_SPECS",
     "VernierRateSpec",
@@ -214,5 +217,6 @@ __all__ = [
     "stride_perm_before_h128",
     "summarize_stage_sensitivity",
     "unpack_n32k64_to_w_hat",
+    "validate_backward_fisher_agg",
     "verify_dyadic_int8_alignment",
 ]
