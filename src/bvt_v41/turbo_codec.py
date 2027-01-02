@@ -698,6 +698,27 @@ class BvtV4EncoderContext:
         }
 
 
+def precompute_ldlq_propagation_G(U_b: torch.Tensor) -> torch.Tensor:
+    """Precompute G_b [B, K-32, K] where G_b[:, b*32:(b+1)*32, (b+1)*32:] = U_bb^{-1} @ U_{b, b+1:}.
+
+    Replaces (K//32 - 1) inner-loop `solve_triangular` calls per scale iteration with a single
+    batched triangular inversion + batched GEMM before the column loop.
+    """
+    B, K, _ = U_b.shape
+    n_blk = K // 32
+    n_m1 = n_blk - 1
+    dev = U_b.device
+    U_blk = U_b[:, :-32, :].view(B, n_m1, 32, n_blk, 32)
+    idx_b = torch.arange(n_m1, device=dev)
+    U_diag = U_blk[:, idx_b, :, idx_b, :].transpose(0, 1).contiguous()
+    eye32 = torch.eye(32, device=dev, dtype=torch.float32).view(1, 1, 32, 32).expand(B, n_m1, 32, 32)
+    U_diag_inv = torch.linalg.solve_triangular(U_diag, eye32, upper=True)
+    return torch.bmm(
+        U_diag_inv.reshape(B * n_m1, 32, 32),
+        U_b[:, :-32, :].reshape(B * n_m1, 32, K),
+    ).reshape(B, K - 32, K)
+
+
 def encode_batch_matrices_n32k64(
     ctx: BvtV4EncoderContext,
     W_list: list[torch.Tensor],
@@ -709,6 +730,7 @@ def encode_batch_matrices_n32k64(
     mode_halo: int = 1,
     s_bits_map: Dict[int, int] = RATE_SBITS_FLAGSHIP,
     sign_xor_mode: str = SIGN_XOR_D2,
+    use_precomp_G: bool = True,
 ) -> list[Dict[str, Any]]:
     """Bit-exact batched same-rate (N32, K64) encoder using h_per_row=1 for 100% 188-SM saturation.
 
@@ -768,15 +790,18 @@ def encode_batch_matrices_n32k64(
     Q_r = torch.empty((n_rings_batch, 128), dtype=torch.float32, device=dev)
     stream = ctypes.c_void_p(torch.cuda.current_stream(dev).cuda_stream)
 
+    G_b = precompute_ldlq_propagation_G(U_b) if use_precomp_G else None
     n_rings_tot = n_blk * n_rings_batch
     for it in range(scale_iters):
         is_last = (it == scale_iters - 1)
         if is_last:
             ctx.cnt.zero_()
         W_work = W_h.clone()
+        s_u = s[:, :, None]
+        inv_s_u = 1.0 / s_u
         for b in range(n_blk):
             c0, c1 = b * 32, (b + 1) * 32
-            B_sc = W_work[:, :, c0:c1] / s[:, :, None]  # [B, N, 32]
+            B_sc = W_work[:, :, c0:c1] * inv_s_u  # [B, N, 32]
             R_in = (
                 B_sc[:, :, ctx.k32_perm_t]
                 .view(B, n_n32, 4, 8, 4, 8)
@@ -804,16 +829,19 @@ def encode_batch_matrices_n32k64(
                 .view(B, N, 32)[:, :, ctx.k32_inv_t]
             )
             Q_unit[:, :, c0:c1] = Qp
-            Q_blk = Qp * s[:, :, None]
+            Q_blk = Qp * s_u
             Q_scaled[:, :, c0:c1] = Q_blk
             if b + 1 < n_blk:
                 err = W_work[:, :, c0:c1] - Q_blk  # [B, N, 32]
-                err_u = torch.linalg.solve_triangular(
-                    U_b[:, c0:c1, c0:c1].transpose(-1, -2),
-                    err.transpose(-1, -2),
-                    upper=False,
-                ).transpose(-1, -2)
-                W_work[:, :, c1:] -= torch.bmm(err_u, U_b[:, c0:c1, c1:])
+                if G_b is not None:
+                    W_work[:, :, c1:].baddbmm_(err, G_b[:, c0:c1, c1:], beta=1.0, alpha=-1.0)
+                else:
+                    err_u = torch.linalg.solve_triangular(
+                        U_b[:, c0:c1, c0:c1].transpose(-1, -2),
+                        err.transpose(-1, -2),
+                        upper=False,
+                    ).transpose(-1, -2)
+                    W_work[:, :, c1:] -= torch.bmm(err_u, U_b[:, c0:c1, c1:])
         QH = torch.bmm(Q_scaled, Hr_b)
         ratio = ((W_h * QH).sum(dim=2) / (Q_scaled * QH).sum(dim=2).clamp_min(1e-12)).clamp(0.5, 2.0)
         s = s * ratio
