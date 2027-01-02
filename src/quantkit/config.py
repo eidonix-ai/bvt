@@ -60,7 +60,7 @@ class AllocatorPolicy:
     min_rate_loop_bpw: Optional[float] = None
     loop_pole_layers: Tuple[int, ...] = ()
     w2_mult: float = 0.80
-    layer_sens_power: float = 0.50
+    layer_sens_power: Optional[float] = None  # None -> 1.0 for backward_fisher, 0.50 for legacy loaded_json
     max_vernier_frac: float = 0.0
     max_dual_plane_param_frac: Optional[float] = None  # parameter-weighted cap across w13+w2 when set
     allow_w1_vernier_layers: Tuple[int, ...] = ()

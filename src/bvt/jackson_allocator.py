@@ -469,7 +469,8 @@ def solve_direct_rd_v41_allocation(
         if causal_norm is not None:
             kls = [causal_norm[l_idx] * m for m in mse_f]
         else:
-            assert layer_kl_curves is not None
+            if layer_kl_curves is None:
+                raise RuntimeError("layer_kl_curves must be provided when causal_layer_sens is None")
             kls = [float(v) for v in layer_kl_curves[l_idx]]
             if len(kls) != len(rate_bpw):
                 raise ValueError(f"Layer {l_idx} curve length {len(kls)} != {len(rate_bpw)}")
@@ -494,7 +495,8 @@ def solve_direct_rd_v41_allocation(
         if causal_norm is not None:
             c_rd = causal_norm
         else:
-            assert layer_kl_curves is not None
+            if layer_kl_curves is None:
+                raise RuntimeError("layer_kl_curves must be provided when causal_layer_sens is None")
             i_lo = min(range(len(bpw_f)), key=lambda i: bpw_f[i])
             i_hi = max(range(len(bpw_f)), key=lambda i: bpw_f[i])
             mse_span = max(mse_f[i_lo] - mse_f[i_hi], 1e-12)

@@ -116,6 +116,7 @@ from .turbo_codec import (
     pack_coupled_vernier_n32k64_gpu,
     pack_vsteps_to_n32k64_u8,
     pack_vsteps_to_n32k64_u8_gpu,
+    precompute_ldlq_propagation_G,
     unpack_n32k64_to_w_hat,
 )
 
@@ -147,9 +148,9 @@ __all__ = [
     "RATE_IDS",
     "RATE_KSTEP",
     "RATE_N01_MSE",
-    "RATE_SB_BYTES",
     "RATE_SBITS_FAST",
     "RATE_SBITS_FLAGSHIP",
+    "RATE_SB_BYTES",
     "RECOMMENDED_LW_ETA_W2",
     "RelativeCholeskyResult",
     "SHA256_P1_4K_D4",
@@ -205,6 +206,7 @@ __all__ = [
     "pack_vsteps_to_n32k64_u8",
     "pack_vsteps_to_n32k64_u8_gpu",
     "partition_layer_blocks",
+    "precompute_ldlq_propagation_G",
     "prepare_cholesky_fp64_rel",
     "sample_rademacher_fisher_grad",
     "solve_direct_rd_v41_allocation",

@@ -35,11 +35,11 @@ from quantkit.config import (
     compute_model_digest,
     compute_tokenizer_and_template_digest,
 )
-from .allocator import resolve_depth_profile, solve_joint_kkt_allocation
+from .allocator import solve_joint_kkt_allocation
 from .calib import CalibPacker, resolve_mix_recipe
 from .exporter import export_standalone_checkpoint
 from .gates import verify_gate0_matrix, verify_gate1_swiglu_perm, verify_gate2_layer
-from .jit_cache import default_cache_dir, detect_cuda_arch
+from .jit_cache import default_cache_dir
 from .protocol import QuantProtocol, get_protocol
 from .receipt import build_receipt, write_receipt
 from .transforms import HessianAndTransformEngine
@@ -363,7 +363,7 @@ class QuantKitRunner:
             if not pantry_dir.is_dir():
                 raise FileNotFoundError(
                     f"Calibration pantry {self.cfg.calib.dataset!r} is not a local directory. "
-                    "Pass a local EidoCal-PTQ v1.2.1 snapshot path to --calib."
+                    "Pass a local EidoCal-PTQ v1.2.2 snapshot path to --calib."
                 )
             CalibPacker.pack_in_subprocess(
                 model_dir=model_dir,

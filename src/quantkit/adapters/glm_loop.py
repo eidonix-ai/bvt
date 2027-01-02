@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Mapping, Optional, Sequence
 
 import torch
 import torch.nn.functional as F
@@ -25,7 +25,7 @@ from quantkit.core.types import (
     LayerBank,
     ModelSpec,
 )
-from .base import register_adapter, run_incremental_batch_parity
+from .base import register_adapter
 from .hf_moe import HFMoEAdapter
 
 

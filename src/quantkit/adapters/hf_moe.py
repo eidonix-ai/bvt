@@ -175,7 +175,9 @@ class HFMoEAdapter(ModelAdapter):
             except Exception:
                 pass
 
-        tp = max(int(tp_size), 1)
+        tp = int(tp_size)
+        if tp < 1:
+            raise ValueError(f"tp_size must be >= 1, got {tp_size!r}")
         if i_full > 0 and i_full % tp != 0:
             raise ValueError(f"i_full={i_full} is not divisible by tp_size={tp}")
 

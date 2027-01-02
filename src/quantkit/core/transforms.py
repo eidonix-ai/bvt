@@ -758,9 +758,14 @@ class HessianAndTransformEngine:
         gate0_checked = 0
         for e in range(n_experts):
             enc1 = w13_encoded[e]
-            assert enc1 is not None
+            if enc1 is None:
+                raise RuntimeError(f"Missing encoded w13 payload for expert {e} on layer {block.layer_idx}")
             enc2_ranks = [x for x in w2_encoded[e] if x is not None]
-            assert len(enc2_ranks) == tp_eff
+            if len(enc2_ranks) != tp_eff:
+                raise RuntimeError(
+                    f"Incomplete encoded w2 TP shards for expert {e} on layer {block.layer_idx}: "
+                    f"got {len(enc2_ranks)}, expected {tp_eff}"
+                )
 
             # Gate-0 pre-beta spot-check on first 2 experts
             if gate0_fn is not None and e < 2:

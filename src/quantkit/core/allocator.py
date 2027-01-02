@@ -137,21 +137,48 @@ class LoadedSensitivityJsonProfile(DepthSensitivityProfile):
         kl_curves: Dict[int, Dict[int, float]] = {}
         loop_set = set(model_spec.loop_layers)
 
+        is_bf = (
+            (policy.depth_profile or "").strip().lower() == "backward_fisher"
+            or data.get("method") == "backward_fisher_weight_space_v42"
+        )
+        sens_power = (
+            float(policy.layer_sens_power)
+            if policy.layer_sens_power is not None
+            else (1.0 if is_bf else 0.50)
+        )
+        if not math.isfinite(sens_power) or sens_power < 0.0:
+            raise ValueError(f"layer_sens_power must be finite and >= 0, got {sens_power!r}")
+
         for lay in layers:
             entry = layers_d.get(str(lay))
             if entry is None:
                 raise KeyError(f"Layer {lay} missing from sensitivity JSON {p}")
             w_val = float(entry["weight"] if isinstance(entry, dict) else entry)
-            raw_w[int(lay)] = max(w_val, 1e-6) ** float(policy.layer_sens_power)
+            if not math.isfinite(w_val) or w_val < 0.0:
+                raise ValueError(
+                    f"Layer {lay} sensitivity weight in {p} must be finite and >= 0, got {w_val!r}"
+                )
+            raw_w[int(lay)] = max(w_val, 1e-6) ** sens_power
             if isinstance(entry, dict):
                 pp = entry.get("per_pass") or {}
                 if int(lay) in loop_set and "loop_c0" in pp and "loop_c1" in pp:
-                    reld_map[int(lay)] = (
-                        float(pp["loop_c0"]["rel_delta"]),
-                        float(pp["loop_c1"]["rel_delta"]),
-                    )
+                    c0 = float(pp["loop_c0"]["rel_delta"])
+                    c1 = float(pp["loop_c1"]["rel_delta"])
+                    if not (math.isfinite(c0) and c0 >= 0.0 and math.isfinite(c1) and c1 >= 0.0):
+                        raise ValueError(
+                            f"Layer {lay} per_pass rel_delta in {p} must be finite and >= 0, got ({c0!r}, {c1!r})"
+                        )
+                    reld_map[int(lay)] = (c0, c1)
                 if "kl_by_rate_id" in entry and isinstance(entry["kl_by_rate_id"], dict):
-                    kl_curves[int(lay)] = {int(k): float(v) for k, v in entry["kl_by_rate_id"].items()}
+                    kl_d: Dict[int, float] = {}
+                    for k, v in entry["kl_by_rate_id"].items():
+                        fv = float(v)
+                        if not math.isfinite(fv) or fv < 0.0:
+                            raise ValueError(
+                                f"Layer {lay} kl_by_rate_id[{k!r}] in {p} must be finite and >= 0, got {fv!r}"
+                            )
+                        kl_d[int(k)] = fv
+                    kl_curves[int(lay)] = kl_d
 
         mean_w = sum(raw_w.values()) / max(len(raw_w), 1)
         norm_w = {l: v / max(mean_w, 1e-12) for l, v in raw_w.items()}
@@ -302,8 +329,18 @@ def solve_joint_kkt_allocation(
     # Degenerate single-rate fast path (FP8, MXFP4, NVFP4, etc.)
     if len(menu) == 1:
         only_rid = menu[0].rate_id
+        if float(policy.min_rate_bpw) > float(menu[0].code_bpw) + 1e-9:
+            raise ValueError(
+                f"min_rate_bpw={policy.min_rate_bpw} exceeds protocol {protocol.name!r} "
+                f"rate code_bpw={menu[0].code_bpw}"
+            )
         layer_plans: Dict[int, LayerPlan] = {}
-        for lay in list(main_layers) + list(mtp_layers):
+        active_layers = (
+            list(main_layers)
+            if policy.mtp_policy == "exclude_quant"
+            else list(main_layers) + list(mtp_layers)
+        )
+        for lay in active_layers:
             layer_plans[lay] = LayerPlan(
                 layer_idx=lay,
                 role_rates={"w13": [only_rid] * n_experts, "w2": [only_rid] * n_experts},
@@ -319,6 +356,10 @@ def solve_joint_kkt_allocation(
                 "w13_overhead_bpw": round(protocol.overhead_bpw(only_rid, w13_rows, w13_cols, protocol_options), 6),
                 "w2_overhead_bpw": round(protocol.overhead_bpw(only_rid, w2_rows, w2_cols, protocol_options), 6),
                 "realized_eff_bpw": round(realized, 6),
+                "dual_plane_param_frac": 0.0 if menu[0].group == "primary" else 1.0,
+                "saturated": bool(realized < float(target_bpw) - 1e-6),
+                "mtp_layers": mtp_layers,
+                "mtp_policy": policy.mtp_policy,
             },
         )
 
@@ -338,15 +379,27 @@ def solve_joint_kkt_allocation(
 
     primary_pts = sorted([rp for rp in menu if rp.group == "primary"], key=lambda r: r.code_bpw)
     vernier_pts = sorted([rp for rp in menu if rp.group != "primary"], key=lambda r: r.code_bpw)
+    if not primary_pts:
+        primary_pts = sorted(menu, key=lambda r: r.code_bpw)
+        vernier_pts = []
+    max_primary_bpw = float(primary_pts[-1].code_bpw)
+    if float(policy.min_rate_bpw) > max_primary_bpw + 1e-9:
+        raise ValueError(
+            f"min_rate_bpw={policy.min_rate_bpw} exceeds protocol {protocol.name!r} "
+            f"highest primary code_bpw={max_primary_bpw}"
+        )
 
     def _allowed_ladder(role: str, lay: int) -> List[Tuple[int, float, float]]:
         floor_bpw = float(policy.min_rate_bpw)
         if policy.min_rate_loop_bpw is not None and lay in loop_set:
             floor_bpw = max(floor_bpw, float(policy.min_rate_loop_bpw))
+            if floor_bpw > max_primary_bpw + 1e-9:
+                raise ValueError(
+                    f"min_rate_loop_bpw={policy.min_rate_loop_bpw} exceeds protocol {protocol.name!r} "
+                    f"highest primary code_bpw={max_primary_bpw}"
+                )
 
         cands = [rp for rp in primary_pts if rp.code_bpw >= floor_bpw - 1e-9]
-        if not cands:
-            cands = [primary_pts[-1]]
         if vernier_pts:
             if dp_param_cap is not None:
                 if dp_param_cap > 0.0:
@@ -414,9 +467,11 @@ def solve_joint_kkt_allocation(
             _push_next("w13", lay, e, 0)
             _push_next("w2", lay, e, 0)
 
+    budget_blocked = False
     while heap and cur_bit_units < budget_bit_units - 1e-9:
         _neg_g, role, lay, e, nxt_i, db = heapq.heappop(heap)
         if cur_bit_units + db > budget_bit_units + 1e-9:
+            budget_blocked = True
             continue
         lad = ladders[(lay, role)]
         r_prev, r_new = lad[nxt_i - 1][0], lad[nxt_i][0]
@@ -495,6 +550,7 @@ def solve_joint_kkt_allocation(
         "w2_mult": float(policy.w2_mult),
         "vernier_slots_used": vern_slots_used,
         "dual_plane_param_frac": round(dp_param_units_used / max(total_param_units, 1e-12), 6),
+        "saturated": bool((not budget_blocked) and (not heap) and (realized_eff_bpw < float(target_bpw) - 1e-6)),
         "w13_hist": dict(sorted(w13_hist.items())),
         "w2_hist": dict(sorted(w2_hist.items())),
         "mtp_layers": mtp_layers,

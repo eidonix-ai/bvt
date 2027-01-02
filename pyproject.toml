@@ -7,7 +7,8 @@ name = "bvt"
 version = "4.2.0"
 description = "QuantKit & BVT (Block-Scaled Vernier Trellis): Universal quantization workbench and mixed-rate register-native MoE CUDA kernels"
 readme = "README.md"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.10"
 authors = [{ name = "Derek Yates (Eidonix)" }]
 dependencies = [
@@ -64,3 +65,6 @@ include = [
 bvt = ["cuda/*.cu", "luts/*.npy"]
 eidocal_v12 = ["recipes/*.yaml"]
 trellis_residual = ["cuda/*.cu", "cuda/*.cuh"]
+
+[tool.pytest.ini_options]
+pythonpath = [".", "src"]

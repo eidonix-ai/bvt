@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Frozen BVT v4 / v4.1 Protocol Plugin (`--protocol=bvt`) for QuantKit.
+"""Frozen BVT v4 / v4.1 / v4.2 Protocol Plugin (`--protocol=bvt`) for QuantKit.
 
 Wraps `src/bvt/turbo_codec.py` + `src/bvt/cuda/bvt4_l16_turbo_prod.cu` + bundled canonical
 LUTs (`src/bvt/luts/*.npy`) with zero code duplication:
   - Presets via `--protocol-opt profile=flagship|fast` (default: `flagship`, `RATE_SBITS_FLAGSHIP` L=16,
     `mode_halo=1`, `scale_iters=1`).
   - Exact TP-shard `overhead_bpw(rate_id, rows, cols) = 16.0 / cols` (fixes 4x W2 overhead undercount).
-  - Per-layer `prepare_layer()` cleanly resolves `hash_msb_d2` vs `pair_msb_swap` (Vernier 4.5/5.0).
+  - Per-layer `prepare_layer()` cleanly resolves `hash_msb_d2` vs `pair_msb_swap` (Vernier 4.5/5.0/5.5/6.0).
   - Serving-exact `simulate_serving_linear()` applies `FWHT128 -> K32_PERM` BEFORE `MXFP8 bs=32`
     quantization, matching FLARE `PrepA` hardware order.
   - Mandatory Gate-0 bit-exact unpack oracle (`unpack_n32k64_to_w_hat`) verified pre- & post-`beta_fold`.

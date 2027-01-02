@@ -689,3 +689,658 @@ def test_fail_closed_validation_and_backward_fisher_no_silent_fallback(
             sensitivity_path=tmp_path / "missing.json",
         )
     assert math.isfinite(parse_bpw_grid("3.3,2.5,3.3")[0])  # sorted deduplicated sanity
+
+
+def test_b1_calib_packer_real_token_lengths_and_attention_mask(tmp_path: Path) -> None:
+    """B1 regression: CalibPacker `real_token_lengths` builds valid_mask and `_default_fwd` passes attention_mask."""
+    from quantkit.core.survey import _load_calib_batches
+
+    torch.manual_seed(11)
+    vocab, hidden, inter = 32, 16, 32
+    seen_masks: list[torch.Tensor] = []
+
+    class _MaskAwareLM(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.embed = nn.Embedding(vocab, hidden)
+            self.layers = nn.ModuleList(
+                [
+                    nn.Sequential(
+                        nn.Linear(hidden, inter, bias=False),
+                        nn.SiLU(),
+                        nn.Linear(inter, hidden, bias=False),
+                    )
+                    for _ in range(2)
+                ]
+            )
+            self.lm_head = nn.Linear(hidden, vocab, bias=False)
+
+        def forward(
+            self,
+            input_ids: torch.Tensor,
+            attention_mask: torch.Tensor | None = None,
+            use_cache: bool = False,
+        ) -> torch.Tensor:
+            assert attention_mask is not None
+            seen_masks.append(attention_mask.detach().clone())
+            h = self.embed(input_ids) * attention_mask.unsqueeze(-1).to(
+                dtype=torch.float32
+            )
+            for blk in self.layers:
+                h = h + blk(h)
+            return self.lm_head(h)
+
+    ids_a = torch.randint(1, vocab, (4, 8), dtype=torch.long)
+    lens = torch.tensor([8, 4, 6, 3], dtype=torch.long)
+    ids_b = ids_a.clone()
+    # Mutate ONLY trailing padded tokens — sensitivities must be bit-identical!
+    for r, rl in enumerate(lens.tolist()):
+        ids_b[r, rl:] = (ids_b[r, rl:] + 7) % vocab
+
+    p_a = tmp_path / "pack_a.pt"
+    p_b = tmp_path / "pack_b.pt"
+    torch.save({"input_ids": ids_a, "real_token_lengths": lens}, p_a)
+    torch.save({"input_ids": ids_b, "real_token_lengths": lens}, p_b)
+
+    batches = _load_calib_batches(p_a, batch_seqs=2)
+    assert len(batches) == 2
+    assert all(vm is not None for _, vm in batches)
+    assert int(batches[0][1].sum().item()) == 8 + 4
+    assert int(batches[1][1].sum().item()) == 6 + 3
+
+    model = _MaskAwareLM()
+    spec = _dense_spec(tp=1, n_layers=2, h_dim=128, i_full=128)
+    s_a = compute_and_save_backward_fisher_sensitivity(
+        model_spec=spec,
+        calib_path=p_a,
+        out_dir=tmp_path / "out_a",
+        model=model,
+        batch_seqs=2,
+        seed=42,
+    )
+    assert len(seen_masks) == 2
+    s_b = compute_and_save_backward_fisher_sensitivity(
+        model_spec=spec,
+        calib_path=p_b,
+        out_dir=tmp_path / "out_b",
+        model=model,
+        batch_seqs=2,
+        seed=42,
+    )
+    ja = json.loads(s_a.read_text(encoding="utf-8"))
+    jb = json.loads(s_b.read_text(encoding="utf-8"))
+    for lay in ("0", "1"):
+        assert (
+            abs(ja["layers"][lay]["raw_fisher"] - jb["layers"][lay]["raw_fisher"])
+            < 1e-6
+        )
+
+
+def test_b2_survey_and_quant_exact_allocation_parity_backward_fisher(
+    tmp_path: Path,
+) -> None:
+    """B2 regression: `bpw-survey` (with/without base_policy) and `quantkit quant` produce identical allocations."""
+    proto = get_protocol("bvt")
+    opts = proto.parse_options({})
+    spec = _dense_spec(tp=1, n_layers=4, h_dim=4096, i_full=8192)
+    sens_p = tmp_path / "layer_sensitivity.json"
+    sens_p.write_text(
+        json.dumps(
+            {
+                "method": "backward_fisher_weight_space_v42",
+                "layers": {
+                    "0": {"weight": 10.0},
+                    "1": {"weight": 1.0},
+                    "2": {"weight": 1.0},
+                    "3": {"weight": 0.1},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    survey = run_bpw_survey(
+        protocol=proto,
+        model_spec=spec,
+        protocol_options=opts,
+        bpw_grid=[3.0],
+        sensitivity_path=sens_p,
+        depth_profile="backward_fisher",
+        max_dual_plane_frac=0.10,
+    )
+    survey_with_base = run_bpw_survey(
+        protocol=proto,
+        model_spec=spec,
+        protocol_options=opts,
+        bpw_grid=[3.0],
+        sensitivity_path=sens_p,
+        depth_profile="backward_fisher",
+        max_dual_plane_frac=0.10,
+        base_policy=AllocatorPolicy(min_rate_loop_bpw=3.0),
+    )
+    quant_plan = solve_joint_kkt_allocation(
+        protocol=proto,
+        model_spec=spec,
+        route_counts={l: [1.0] for l in spec.quant_layers},
+        target_bpw=3.0,
+        policy=AllocatorPolicy(
+            depth_profile="backward_fisher",
+            sensitivity_path=str(sens_p),
+            max_dual_plane_param_frac=0.10,
+        ),
+        protocol_options=opts,
+    )
+
+    pt = survey.points[0]
+    pt_base = survey_with_base.points[0]
+    assert pt.w13_hist == pt_base.w13_hist == quant_plan.summary["w13_hist"]
+    assert pt.w2_hist == pt_base.w2_hist == quant_plan.summary["w2_hist"]
+    assert abs(pt.realized_eff_bpw - quant_plan.realized_eff_bpw) < 1e-6
+
+    # Legacy JSON without backward_fisher method still defaults to layer_sens_power=0.50
+    legacy_p = tmp_path / "legacy_sens.json"
+    legacy_p.write_text(
+        json.dumps({"layers": {"0": 16.0, "1": 1.0, "2": 1.0, "3": 1.0}}),
+        encoding="utf-8",
+    )
+    legacy_res = LoadedSensitivityJsonProfile().compute(
+        [0, 1, 2, 3],
+        spec,
+        AllocatorPolicy(depth_profile="loaded_json", sensitivity_path=str(legacy_p)),
+        [],
+    )
+    assert abs((legacy_res.layer_weights[0] / legacy_res.layer_weights[1]) - 4.0) < 1e-6
+
+
+def test_b3_backward_fisher_explicit_layer_modules_kwargs_and_moe_scoping(
+    tmp_path: Path,
+) -> None:
+    """B3 regression: explicit layer_modules, kwarg hidden_states=, unfused MoE scoping, and fused MoE fail-closed."""
+    torch.manual_seed(23)
+    vocab, hidden, inter = 24, 16, 24
+    calib_p = tmp_path / "calib.pt"
+    torch.save(
+        {
+            "input_ids": torch.randint(0, vocab, (2, 6), dtype=torch.long),
+            "real_token_lengths": torch.tensor([6, 4]),
+        },
+        calib_p,
+    )
+
+    # 1) Kwarg-only decoder block + custom blocks attr (no get_input_embeddings)
+    class _KwargBlock(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.mlp = nn.Module()
+            self.mlp.gate_proj = nn.Linear(hidden, inter, bias=False)
+            self.mlp.up_proj = nn.Linear(hidden, inter, bias=False)
+            self.mlp.down_proj = nn.Linear(inter, hidden, bias=False)
+            self.self_attn = nn.Linear(hidden, hidden, bias=False)
+
+        def forward(self, *, hidden_states: torch.Tensor) -> torch.Tensor:
+            h = hidden_states + self.self_attn(hidden_states)
+            return h + self.mlp.down_proj(
+                torch.nn.functional.silu(self.mlp.gate_proj(h)) * self.mlp.up_proj(h)
+            )
+
+    class _KwargLM(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.embed = nn.Embedding(vocab, hidden)
+            self.layers = nn.ModuleList([_KwargBlock(), _KwargBlock()])
+            self.lm_head = nn.Linear(hidden, vocab, bias=False)
+
+        def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+            h = self.embed(input_ids)
+            for blk in self.layers:
+                h = blk(hidden_states=h)
+            return self.lm_head(h)
+
+    km = _KwargLM()
+    spec_2l = _dense_spec(tp=1, n_layers=2, h_dim=128, i_full=128)
+    s_kw = compute_and_save_backward_fisher_sensitivity(
+        model_spec=spec_2l, calib_path=calib_p, out_dir=tmp_path / "kw_auto", model=km
+    )
+    kw_json = json.loads(s_kw.read_text(encoding="utf-8"))
+    # Must scope strictly to mlp.*, excluding self_attn!
+    assert all("self_attn" not in k for k in kw_json["layers"]["0"]["matrix_fisher"])
+    assert any("gate_proj" in k for k in kw_json["layers"]["0"]["matrix_fisher"])
+
+    # 2) Explicit layer_modules on a model with NO get_input_embeddings()
+    explicit_mods = {
+        0: {"down": km.layers[0].mlp.down_proj},
+        1: {"down": km.layers[1].mlp.down_proj},
+    }
+    s_exp = compute_and_save_backward_fisher_sensitivity(
+        model_spec=spec_2l,
+        calib_path=calib_p,
+        out_dir=tmp_path / "kw_explicit",
+        model=km,
+        layer_modules=explicit_mods,
+    )
+    exp_json = json.loads(s_exp.read_text(encoding="utf-8"))
+    assert list(exp_json["layers"]["0"]["matrix_fisher"].keys()) == ["down"]
+
+    # 3) Unfused MoE scopes strictly to mlp.experts.* (excluding self_attn, mlp.gate router, shared_expert)
+    class _UnfusedMoEBlock(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.self_attn = nn.Linear(hidden, hidden, bias=False)
+            self.mlp = nn.Module()
+            self.mlp.gate = nn.Linear(hidden, 2, bias=False)
+            self.mlp.shared_expert = nn.Linear(hidden, hidden, bias=False)
+            self.mlp.experts = nn.ModuleList(
+                [nn.Linear(hidden, hidden, bias=False) for _ in range(2)]
+            )
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            h = x + self.self_attn(x)
+            w = torch.softmax(self.mlp.gate(h), dim=-1)
+            y = w[..., 0:1] * self.mlp.experts[0](h) + w[..., 1:2] * self.mlp.experts[
+                1
+            ](h)
+            return h + self.mlp.shared_expert(h) + y
+
+    class _UnfusedMoELM(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.embed = nn.Embedding(vocab, hidden)
+            self.layers = nn.ModuleList([_UnfusedMoEBlock()])
+            self.lm_head = nn.Linear(hidden, vocab, bias=False)
+
+        def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+            return self.lm_head(self.layers[0](self.embed(input_ids)))
+
+    moe_spec_1l = _moe_spec(tp=1, n_layers=1, num_experts=2, h_dim=128, i_full=128)
+    s_moe = compute_and_save_backward_fisher_sensitivity(
+        model_spec=moe_spec_1l,
+        calib_path=calib_p,
+        out_dir=tmp_path / "moe_unfused",
+        model=_UnfusedMoELM(),
+    )
+    mf = json.loads(s_moe.read_text(encoding="utf-8"))["layers"]["0"]["matrix_fisher"]
+    assert set(mf.keys()) == {"mlp.experts.0", "mlp.experts.1"}
+
+    # 4) Fused 3D-parameter MoE (no nn.Linear under mlp.experts) MUST fail closed, never score self_attn!
+    class _FusedMoEBlock(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.self_attn = nn.Linear(hidden, hidden, bias=False)
+            self.mlp = nn.Module()
+            self.mlp.gate = nn.Linear(hidden, 2, bias=False)
+            self.mlp.experts = nn.Module()
+            self.mlp.experts.gate_up_proj = nn.Parameter(torch.randn(2, inter, hidden))
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return x + self.self_attn(x)
+
+    class _FusedMoELM(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.embed = nn.Embedding(vocab, hidden)
+            self.layers = nn.ModuleList([_FusedMoEBlock()])
+            self.lm_head = nn.Linear(hidden, vocab, bias=False)
+
+        def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+            return self.lm_head(self.layers[0](self.embed(input_ids)))
+
+    with pytest.raises(ValueError, match="3D nn.Parameter"):
+        compute_and_save_backward_fisher_sensitivity(
+            model_spec=moe_spec_1l,
+            calib_path=calib_p,
+            out_dir=tmp_path / "moe_fused",
+            model=_FusedMoELM(),
+        )
+
+
+def test_b4_loaded_sensitivity_json_rejects_nan_inf_negative(tmp_path: Path) -> None:
+    """B4 regression: NaN/Inf/negative sensitivity weights, kl_by_rate_id, and rel_delta fail closed."""
+    spec = _looped_spec(tp=1)
+    main_layers = [l for l in spec.quant_layers if l not in set(spec.mtp_layers)]
+    prof = LoadedSensitivityJsonProfile()
+
+    for bad_w in (float("nan"), float("inf"), -0.5):
+        p = tmp_path / f"bad_w_{bad_w}.json"
+        p.write_text(
+            json.dumps(
+                {
+                    "layers": {
+                        str(l): {"weight": bad_w if l == main_layers[0] else 1.0}
+                        for l in main_layers
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="finite and >= 0"):
+            prof.compute(
+                main_layers,
+                spec,
+                AllocatorPolicy(
+                    depth_profile="backward_fisher", sensitivity_path=str(p)
+                ),
+                [],
+            )
+
+    p_kl = tmp_path / "bad_kl.json"
+    p_kl.write_text(
+        json.dumps(
+            {
+                "layers": {
+                    str(l): {
+                        "weight": 1.0,
+                        "kl_by_rate_id": {
+                            "1": float("nan") if l == main_layers[0] else 0.1
+                        },
+                    }
+                    for l in main_layers
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="kl_by_rate_id"):
+        prof.compute(
+            main_layers,
+            spec,
+            AllocatorPolicy(depth_profile="loaded_json", sensitivity_path=str(p_kl)),
+            [],
+        )
+
+    p_reld = tmp_path / "bad_reld.json"
+    p_reld.write_text(
+        json.dumps(
+            {
+                "layers": {
+                    str(l): {
+                        "weight": 1.0,
+                        "per_pass": {
+                            "loop_c0": {"rel_delta": -0.1},
+                            "loop_c1": {"rel_delta": 0.2},
+                        },
+                    }
+                    for l in main_layers
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="rel_delta"):
+        prof.compute(
+            main_layers,
+            spec,
+            AllocatorPolicy(depth_profile="loaded_json", sensitivity_path=str(p_reld)),
+            [],
+        )
+
+
+def test_s1_dense_1l_and_32l_saturated_and_discrete_dp_bounds() -> None:
+    """S1 regression: realistic 32L dense models do not false-saturate; 1L quantizes DP bounds discretely."""
+    proto = get_protocol("bvt")
+    opts = proto.parse_options({})
+
+    # 32L dense model (Llama-8B-like): normal targets 2.5..4.10 must NOT be marked saturated!
+    spec_32l = _dense_spec(tp=1, n_layers=32, h_dim=4096, i_full=14336)
+    res_32l = run_bpw_survey(
+        protocol=proto,
+        model_spec=spec_32l,
+        protocol_options=opts,
+        bpw_grid=[2.5, 3.0, 3.5, 4.0, 4.10, 4.50],
+        max_dual_plane_frac=0.10,
+    )
+    by_t = {pt.target_bpw: pt for pt in res_32l.points}
+    for t in (2.5, 3.0, 3.5, 4.0, 4.10):
+        assert by_t[t].saturated is False, (
+            f"target={t} falsely flagged saturated on 32L dense"
+        )
+    assert by_t[4.50].saturated is True
+
+    # 1L dense model (total_units=3): max_dual_plane_frac=0.10 -> floor(0.3)=0 DP units -> max_feasible == primary ceiling
+    spec_1l = _dense_spec(tp=1, n_layers=1, h_dim=4096, i_full=8192)
+    grid_1l = build_auto_bpw_grid(
+        protocol=proto,
+        model_spec=spec_1l,
+        protocol_options=opts,
+        floor_bpw=2.0,
+        max_dual_plane_frac=0.10,
+    )
+    res_1l = run_bpw_survey(
+        protocol=proto,
+        model_spec=spec_1l,
+        protocol_options=opts,
+        bpw_grid=grid_1l,
+        max_dual_plane_frac=0.10,
+    )
+    assert res_1l.max_feasible_bpw < 4.01
+    # No duplicate realized_eff_bpw tail points generated by continuous DP overshoot
+    realized_vals = [pt.realized_eff_bpw for pt in res_1l.points]
+    assert len(realized_vals) == len(set(realized_vals))
+
+
+def test_s2_pareto_collinear_no_spurious_knee_and_order_independent_ties() -> None:
+    """S2 regression: collinear points fall back to frontier[-1] (no 1-ULP knee); tie-breaks are order-independent."""
+    from quantkit.core.survey import SurveyPoint, compute_pareto_recommendations
+
+    def _mk(t: float, eff: float, mse: float, fits: bool = True) -> SurveyPoint:
+        return SurveyPoint(
+            target_bpw=t,
+            realized_eff_bpw=eff,
+            saturated=False,
+            total_linear_gib=10.0,
+            per_gpu_gib=10.0,
+            kv_headroom_gib=86.0,
+            fits_vram=fits,
+            dual_plane_param_frac=0.0,
+            est_prefill_flop_mult=1.0,
+            est_decode_bytes_ratio=1.0,
+            predicted_weighted_mse=mse,
+            gap_closed_vs_baseline_pct=0.0,
+            marginal_gain_per_0p05_bpw=None,
+            w13_hist={},
+            w2_hist={},
+        )
+
+    # Exactly collinear in (bpw, log(wMSE)): log(0.04), log(0.02), log(0.01)
+    collinear = [_mk(2.0, 2.0, 0.04), _mk(3.0, 3.0, 0.02), _mk(4.0, 4.0, 0.01)]
+    recs = compute_pareto_recommendations(collinear, gpu_vram_gb=96.0)
+    assert recs["best_quality_speed_knee"]["target_bpw"] == 4.0
+
+    # Order-independent tie-break on saturated identical (mse, eff_bpw)
+    ties_fwd = [_mk(4.0, 4.0, 0.01), _mk(4.5, 4.0, 0.01)]
+    ties_rev = list(reversed(ties_fwd))
+    r_fwd = compute_pareto_recommendations(ties_fwd, gpu_vram_gb=96.0)
+    r_rev = compute_pareto_recommendations(ties_rev, gpu_vram_gb=96.0)
+    assert r_fwd == r_rev
+    assert r_fwd["best_single_plane"]["target_bpw"] == 4.0
+    assert r_fwd["best_vram_fit"]["target_bpw"] == 4.0
+
+
+def test_s3_single_rate_infeasible_empty_primary_and_floor_exceeds_max() -> None:
+    """S3 regression: single-rate skips infeasible targets & respects mtp_policy; non-primary-only & floor > max_primary."""
+    spec_mtp = _looped_spec(tp=1)
+    fp8 = _SingleRateDummyProtocol()
+
+    # Single-rate excludes MTP when mtp_policy="exclude_quant"
+    plan_excl = solve_joint_kkt_allocation(
+        protocol=fp8,
+        model_spec=spec_mtp,
+        route_counts={l: [1.0] * spec_mtp.num_experts for l in spec_mtp.quant_layers},
+        target_bpw=8.5,
+        policy=AllocatorPolicy(mtp_policy="exclude_quant"),
+        protocol_options={},
+    )
+    assert 10 not in plan_excl.layers
+
+    # Single-rate survey skips infeasible targets < 8.0+ov and marks 8.5 saturated
+    res_fp8 = run_bpw_survey(
+        protocol=fp8,
+        model_spec=_dense_spec(tp=1),
+        protocol_options={},
+        bpw_grid=[2.5, 4.0, 8.5],
+        max_dual_plane_frac=0.0,
+    )
+    assert [pt.target_bpw for pt in res_fp8.points] == [8.5]
+    assert res_fp8.points[0].saturated is True
+    assert [s["target_bpw"] for s in res_fp8.skipped_infeasible] == [2.5, 4.0]
+
+    # All infeasible single-rate grid fails closed
+    with pytest.raises(ValueError, match="No feasible"):
+        run_bpw_survey(
+            protocol=fp8,
+            model_spec=_dense_spec(tp=1),
+            protocol_options={},
+            bpw_grid=[2.5, 4.0],
+        )
+
+    # Non-primary-only multi-rate protocol must not crash with IndexError
+    class _VernierOnlyProto(_SingleRateDummyProtocol):
+        name = "vernier_only"
+
+        def rate_menu(self, options: Mapping[str, Any]) -> Sequence[RatePoint]:
+            return [
+                RatePoint(
+                    rate_id=1, label="V45", code_bpw=4.5, n01_mse=0.004, group="vernier"
+                ),
+                RatePoint(
+                    rate_id=2, label="V50", code_bpw=5.0, n01_mse=0.002, group="vernier"
+                ),
+            ]
+
+    res_vo = run_bpw_survey(
+        protocol=_VernierOnlyProto(),
+        model_spec=_dense_spec(tp=1),
+        protocol_options={},
+        bpw_grid=[4.6, 5.1],
+        floor_bpw=4.5,
+    )
+    assert len(res_vo.points) == 2
+
+    # floor_bpw > max_primary fails closed in both survey and allocator
+    bvt_proto = get_protocol("bvt")
+    bvt_opts = bvt_proto.parse_options({})
+    with pytest.raises(ValueError, match="exceeds"):
+        run_bpw_survey(
+            protocol=bvt_proto,
+            model_spec=_dense_spec(tp=1),
+            protocol_options=bvt_opts,
+            bpw_grid=[5.0],
+            floor_bpw=5.0,
+        )
+    with pytest.raises(ValueError, match="exceeds"):
+        solve_joint_kkt_allocation(
+            protocol=bvt_proto,
+            model_spec=_dense_spec(tp=1),
+            route_counts={l: [1.0] for l in range(8)},
+            target_bpw=5.0,
+            policy=AllocatorPolicy(min_rate_bpw=5.0),
+            protocol_options=bvt_opts,
+        )
+
+
+def test_s4_and_nits_cli_guards_sensitivity_path_and_bvt_exports(
+    tmp_path: Path,
+) -> None:
+    """S4 + Nits regression: tp<=0 fail-closed, --calib conflicts, sensitivity_path accuracy, CLI flags & bvt exports."""
+    import bvt
+    from quantkit.adapters.hf_moe import HFMoEAdapter
+    from quantkit.cli import build_parser
+
+    # Nit #3: precompute_ldlq_propagation_G exported & __all__ strictly sorted
+    assert hasattr(bvt, "precompute_ldlq_propagation_G")
+    assert "precompute_ldlq_propagation_G" in bvt.__all__
+    assert bvt.__all__ == sorted(bvt.__all__)
+
+    # Nit #5 & #6: CLI parsers expose new flags cleanly
+    ap = build_parser()
+    ns_s = ap.parse_args(
+        [
+            "bpw-survey",
+            "--model",
+            str(tmp_path),
+            "--max-seqs",
+            "16",
+            "--batch-seqs",
+            "4",
+            "--n-draws",
+            "2",
+            "--seed",
+            "9",
+        ]
+    )
+    assert (ns_s.max_seqs, ns_s.batch_seqs, ns_s.n_draws, ns_s.seed) == (16, 4, 2, 9)
+    ns_q = ap.parse_args(
+        ["quant", "--model", str(tmp_path), "--max-dual-plane-frac", "0.10"]
+    )
+    assert ns_q.max_dual_plane_frac == 0.10
+
+    # S4: tp_size < 1 fails closed in adapter & CLI
+    model_dir = tmp_path / "m"
+    model_dir.mkdir()
+    (model_dir / "config.json").write_text(
+        json.dumps(
+            {
+                "model_type": "llama",
+                "num_hidden_layers": 2,
+                "hidden_size": 256,
+                "intermediate_size": 512,
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="tp_size"):
+        HFMoEAdapter().inspect_model(model_dir, tp_size=0)
+    with pytest.raises(ValueError, match="--tp"):
+        cli_main(["bpw-survey", "--model", str(model_dir), "--tp", "0"])
+
+    # S4: conflicting --calib with uniform/warped_hann or --sensitivity fails closed
+    fake_calib = tmp_path / "c.pt"
+    fake_calib.write_bytes(b"x")
+    fake_sens = tmp_path / "s.json"
+    fake_sens.write_text(json.dumps({"layers": {"0": 1.0, "1": 1.0}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="Conflicting"):
+        cli_main(
+            [
+                "bpw-survey",
+                "--model",
+                str(model_dir),
+                "--calib",
+                str(fake_calib),
+                "--depth-profile",
+                "uniform",
+            ]
+        )
+    with pytest.raises(ValueError, match="not both"):
+        cli_main(
+            [
+                "bpw-survey",
+                "--model",
+                str(model_dir),
+                "--calib",
+                str(fake_calib),
+                "--sensitivity",
+                str(fake_sens),
+            ]
+        )
+
+    # S4: result.sensitivity_path tracks base_policy.sensitivity_path when loaded, None when warped_hann
+    proto = get_protocol("bvt")
+    opts = proto.parse_options({})
+    spec = _dense_spec(tp=1, n_layers=2, h_dim=256, i_full=512)
+    res_bp = run_bpw_survey(
+        protocol=proto,
+        model_spec=spec,
+        protocol_options=opts,
+        bpw_grid=[3.0],
+        base_policy=AllocatorPolicy(sensitivity_path=str(fake_sens)),
+        depth_profile="loaded_json",
+    )
+    assert res_bp.sensitivity_path == str(fake_sens)
+    res_wh = run_bpw_survey(
+        protocol=proto,
+        model_spec=spec,
+        protocol_options=opts,
+        bpw_grid=[3.0],
+        sensitivity_path=fake_sens,
+        depth_profile="warped_hann",
+    )
+    assert res_wh.sensitivity_path is None

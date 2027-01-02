@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence
 
 import torch
-from safetensors import safe_open
 
 from .protocol import QuantProtocol
 from .transforms import gated_activation_forward

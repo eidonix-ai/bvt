@@ -11,7 +11,7 @@ These five hardware- and silicon-verified proposals strengthen BVT across Blackw
 
 ### 1.1 Exact Dyadic INT8 Codebook Alignment (`σ = 16.0`, `max(LUT) ≤ 63.5`) — **`feat/v4.1` Easy Win**
 - **Observation (Nero):** `V4_P1_8K_D2` (`σ = 16.0`) already achieves `46.82 dB` INT8 LUT SQNR because `99.51%` of signal power sits on exact multiples of `0.5` in `[4.0, 60.0]` (`0.0` INT8 quantization error), with only a single codepoint clipping at `64.0`.
-- **v4.1 Implementation:** Explicitly cap `max(|LUT|) ≤ 63.5` in canonical v4.1 codebook generation (`src/bvt/v41/lut_dyadic.py`). Costs `0.000 dB` on Blackwell E4M3 (`mxf8f6f4`) while guaranteeing exact lossless dyadic INT8 tensor-core representation across Apple10 NAX, Hopper/Blackwell INT8, and NPUs.
+- **v4.1 Implementation:** Explicitly cap `max(|LUT|) ≤ 63.5` in canonical v4.1 codebook generation (`src/bvt/lut_dyadic.py`). Costs `0.000 dB` on Blackwell E4M3 (`mxf8f6f4`) while guaranteeing exact lossless dyadic INT8 tensor-core representation across Apple10 NAX, Hopper/Blackwell INT8, and NPUs.
 
 ### 1.2 Cross-Block Energy Equalization (`Stride-Perm + H128` and/or Native Block Scales) — **High Priority `v4.1`/`v5`**
 - **Root Cause (Nero):** `FWHT128` equalizes weight energy *within* each 128-column block, not *across* `K/128` blocks. Even `1/12` blocks at `3×` RMS collapses single-row-scale `R400` by `-7.41 dB` (`23.24 → 15.84 dB`), mirroring the multi-octave cross-block variance seen on high-dynamic-range MoE projections.

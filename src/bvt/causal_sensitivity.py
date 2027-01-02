@@ -888,7 +888,8 @@ def compute_block_causal_kl_sensitivity(
         for blk in blocks_norm:
             dkl_list.append(float(measure_block_kl(blk, float(noise_rel))))
     else:
-        assert run_forward_with_noise is not None
+        if run_forward_with_noise is None:
+            raise RuntimeError("run_forward_with_noise must be provided when no KL callback/values are supplied")
         ref = ref_logits if ref_logits is not None else run_forward_with_noise((), 0.0)
         for blk in blocks_norm:
             pert = run_forward_with_noise(blk, float(noise_rel))

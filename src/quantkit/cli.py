@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -186,55 +187,96 @@ def _cmd_pack(args: argparse.Namespace) -> int:
 
 
 def _cmd_bpw_survey(args: argparse.Namespace) -> int:
+    if int(args.tp) < 1:
+        raise ValueError(f"--tp must be >= 1, got {args.tp!r}")
     model_dir = Path(args.model)
     if not model_dir.is_dir():
         raise FileNotFoundError(f"Model directory not found: {model_dir}")
+    if args.calib and args.sensitivity:
+        raise ValueError("Pass either --calib or --sensitivity, not both")
+
+    depth_profile = str(args.depth_profile)
+    dp_norm = depth_profile.strip().lower()
+    if args.calib and dp_norm in ("uniform", "warped_hann"):
+        raise ValueError(
+            f"Conflicting arguments: --calib computes Backward-Fisher sensitivity, "
+            f"which is ignored under --depth-profile={depth_profile!r}. "
+            "Use --depth-profile=auto|backward_fisher or omit --calib."
+        )
+
     proto = get_protocol(args.protocol)
     proto_opts = proto.parse_options(parse_kv_options(args.protocol_opt or []))
     ad = get_adapter(args.adapter, model_dir=model_dir)
-    spec = ad.inspect_model(model_dir, tp_size=int(args.tp), trust_remote_code=bool(args.trust_remote_code))
+    spec = ad.inspect_model(
+        model_dir, tp_size=int(args.tp), trust_remote_code=bool(args.trust_remote_code)
+    )
     out_dir = Path(args.out) if args.out else None
 
     route_counts: Optional[Dict[int, List[float]]] = None
     if args.route_counts:
         rc_raw = json.loads(Path(args.route_counts).read_text(encoding="utf-8"))
-        rc_map = rc_raw.get("layers") if isinstance(rc_raw, dict) and "layers" in rc_raw else rc_raw
+        rc_map = (
+            rc_raw.get("layers")
+            if isinstance(rc_raw, dict) and "layers" in rc_raw
+            else rc_raw
+        )
         route_counts = {int(k): [float(x) for x in v] for k, v in rc_map.items()}
 
-    sens_path: Optional[Path] = Path(args.sensitivity) if args.sensitivity else None
-    depth_profile = str(args.depth_profile)
-    if sens_path is None and args.calib:
-        target_out = out_dir if out_dir is not None else Path("./bpw_survey_out")
-        sens_path = compute_and_save_backward_fisher_sensitivity(
-            model_spec=spec,
-            calib_path=Path(args.calib),
-            out_dir=target_out,
-            model_dir=model_dir,
-            trust_remote_code=bool(args.trust_remote_code),
-        )
-        if depth_profile == "auto":
-            depth_profile = "backward_fisher"
-
     bpw_grid = parse_bpw_grid(args.bpw)
-    res = run_bpw_survey(
-        protocol=proto,
-        model_spec=spec,
-        protocol_options=proto_opts,
-        bpw_grid=bpw_grid,
-        route_counts=route_counts,
-        sensitivity_path=sens_path,
-        depth_profile=depth_profile,
-        floor_bpw=float(args.floor_bpw),
-        max_dual_plane_frac=float(args.max_dual_plane_frac),
-        gpu_vram_gb=float(args.gpu_vram_gb) if args.gpu_vram_gb is not None else None,
-        vram_reserve_frac=float(args.vram_reserve_frac),
-        out_dir=out_dir,
-    )
-    if args.json:
-        print(json.dumps(res.to_dict(), indent=2))
-    else:
-        print(res.format_table())
-    return 0
+    sens_path: Optional[Path] = Path(args.sensitivity) if args.sensitivity else None
+
+    def _run_survey_with_sens(resolved_sens: Optional[Path], resolved_dp: str) -> int:
+        res = run_bpw_survey(
+            protocol=proto,
+            model_spec=spec,
+            protocol_options=proto_opts,
+            bpw_grid=bpw_grid,
+            route_counts=route_counts,
+            sensitivity_path=resolved_sens,
+            depth_profile=resolved_dp,
+            floor_bpw=float(args.floor_bpw),
+            max_dual_plane_frac=float(args.max_dual_plane_frac),
+            gpu_vram_gb=float(args.gpu_vram_gb) if args.gpu_vram_gb is not None else None,
+            vram_reserve_frac=float(args.vram_reserve_frac),
+            out_dir=out_dir,
+        )
+        if args.json:
+            print(json.dumps(res.to_dict(), indent=2))
+        else:
+            print(res.format_table())
+        return 0
+
+    if sens_path is None and args.calib:
+        eff_dp = "backward_fisher" if dp_norm == "auto" else depth_profile
+        if out_dir is not None:
+            computed_sens = compute_and_save_backward_fisher_sensitivity(
+                model_spec=spec,
+                calib_path=Path(args.calib),
+                out_dir=out_dir,
+                model_dir=model_dir,
+                trust_remote_code=bool(args.trust_remote_code),
+                n_draws=int(args.n_draws),
+                batch_seqs=int(args.batch_seqs),
+                max_seqs=int(args.max_seqs) if args.max_seqs is not None else None,
+                seed=int(args.seed),
+            )
+            return _run_survey_with_sens(computed_sens, eff_dp)
+        # Avoid side-effect writes into CWD when --out is omitted.
+        with tempfile.TemporaryDirectory(prefix="quantkit_bpw_survey_") as tmp_dir:
+            computed_sens = compute_and_save_backward_fisher_sensitivity(
+                model_spec=spec,
+                calib_path=Path(args.calib),
+                out_dir=Path(tmp_dir),
+                model_dir=model_dir,
+                trust_remote_code=bool(args.trust_remote_code),
+                n_draws=int(args.n_draws),
+                batch_seqs=int(args.batch_seqs),
+                max_seqs=int(args.max_seqs) if args.max_seqs is not None else None,
+                seed=int(args.seed),
+            )
+            return _run_survey_with_sens(computed_sens, eff_dp)
+
+    return _run_survey_with_sens(sens_path, depth_profile)
 
 
 def _cmd_quant(args: argparse.Namespace) -> int:
@@ -262,6 +304,7 @@ def _cmd_quant(args: argparse.Namespace) -> int:
         "transforms.beta_act_dtype": args.beta_act_dtype,
         "allocator.depth_profile": args.depth_profile,
         "allocator.sensitivity_path": args.sensitivity,
+        "allocator.max_dual_plane_param_frac": args.max_dual_plane_frac,
         "work_dir": args.work_dir,
         "out_dir": args.out,
         "resume": args.resume if args.resume else None,
@@ -314,6 +357,10 @@ def build_parser() -> argparse.ArgumentParser:
     ps.add_argument("--protocol-opt", action="append", default=[], help="Protocol option KEY=VAL (repeatable)")
     ps.add_argument("--adapter", type=str, default="auto", help="ModelAdapter name or 'auto'")
     ps.add_argument("--depth-profile", type=str, default="auto", help="Depth profile (auto|uniform|warped_hann|loaded_json|backward_fisher)")
+    ps.add_argument("--max-seqs", type=int, default=None, help="Max calibration sequences for --calib Backward-Fisher pass")
+    ps.add_argument("--batch-seqs", type=int, default=1, help="Microbatch size for --calib Backward-Fisher pass (default: 1)")
+    ps.add_argument("--n-draws", type=int, default=1, help="Rademacher Fisher draws per batch for --calib (default: 1)")
+    ps.add_argument("--seed", type=int, default=20261230, help="RNG seed for --calib Backward-Fisher draws")
     ps.add_argument("--trust-remote-code", action="store_true")
     ps.add_argument("--out", type=str, default=None, help="Output directory for bpw_survey.json (and layer_sensitivity.json if --calib)")
     ps.add_argument("--json", action="store_true", help="Emit machine-readable JSON to stdout")
@@ -343,6 +390,12 @@ def build_parser() -> argparse.ArgumentParser:
     pq.add_argument("--beta-act-dtype", type=str, default=None)
     pq.add_argument("--depth-profile", type=str, default=None)
     pq.add_argument("--sensitivity", type=str, default=None)
+    pq.add_argument(
+        "--max-dual-plane-frac",
+        type=float,
+        default=None,
+        help="Max dual-plane parameter fraction in [0, 1] (matches quantkit bpw-survey --max-dual-plane-frac)",
+    )
     pq.add_argument("--work-dir", type=str, default=None)
     pq.add_argument("--out", type=str, default=None)
     pq.add_argument("--resume", action="store_true")
