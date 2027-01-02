@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """CPU unit tests for BVT v4.2 upgrades:
-  1. Clean `bvt` top-level package alongside 100% backward-compatible `bvt_v41`.
+  1. Clean consolidated `bvt` top-level package (bundled LUTs, CUDA source, cycle-free imports).
   2. Exact block-perturbation causal logit-KL layer sensitivity & KKT Coda reallocation.
   3. Full 10-rate codec/packer/unpacker bit-exact (`0.0e+00`) roundtrip (`R150..R400` +
      `R450/R500` delta=2 + `R550/R600` delta=3).
@@ -26,7 +26,6 @@ from safetensors import safe_open
 from safetensors.torch import save_file as st_save_file
 
 import bvt
-import bvt_v41
 from bvt import (
     ALL_RATE_CODE_BPW,
     ALL_RATE_IDS,
@@ -65,7 +64,7 @@ from bvt import (
     summarize_stage_sensitivity,
     unpack_n32k64_to_w_hat,
 )
-from bvt_v41.turbo_codec import E4M3_F32, HYB_HADD, HYB_HMUL, K32_PERM_LIST
+from bvt.turbo_codec import E4M3_F32, HYB_HADD, HYB_HMUL, K32_PERM_LIST
 from quantkit.config import AllocatorPolicy
 from quantkit.core.allocator import solve_joint_kkt_allocation
 from quantkit.core.gates import GateFailureError, verify_gate0_matrix
@@ -75,29 +74,25 @@ from quantkit.core.types import EncodedMatrix, LayerPlan, ModelSpec, QuantBlock
 
 
 # ---------------------------------------------------------------------------
-# 1. Clean `bvt` Package + 100% Backward Compatibility with `bvt_v41`
+# 1. Clean Consolidated `bvt` Package & Cycle-Free Imports
 # ---------------------------------------------------------------------------
 
 def test_bvt_package_exports_and_cycle_free_import_orders() -> None:
     assert bvt.__version__ == "4.2.0"
-    assert bvt.compute_block_causal_kl_sensitivity is bvt_v41.compute_block_causal_kl_sensitivity
-    assert bvt.solve_direct_rd_v41_allocation is bvt_v41.solve_direct_rd_v41_allocation
-    assert bvt.pack_coupled_vernier_n32k64 is bvt_v41.pack_coupled_vernier_n32k64
-    assert bvt.build_within_tp_free_swiglu_perm is bvt_v41.build_within_tp_free_swiglu_perm
-
-    # Verify every symbol in bvt_v41.__all__ is also exported by top-level bvt
-    missing = set(bvt_v41.__all__) - set(bvt.__all__)
-    assert not missing, f"Missing bvt_v41 compat exports in bvt: {sorted(missing)}"
+    assert bvt.default_luts_dir().is_dir()
+    assert bvt.DEFAULT_TURBO_CU_PATH.is_file()
+    for sym in bvt.__all__:
+        assert hasattr(bvt, sym), f"Missing exported symbol {sym!r} on bvt"
 
     # Verify zero circular import issues in fresh Python processes across all import orders
     repo_root = Path(__file__).resolve().parents[1]
     env = dict(os.environ)
     env["PYTHONPATH"] = f"{repo_root}{os.pathsep}{repo_root / 'src'}"
     for snippet in (
-        "import bvt; import bvt_v41; assert bvt.VERNIER_RATE_IDS == (12, 8, 9, 10)",
-        "import bvt_v41; import bvt; assert bvt_v41.DEFAULT_R300_NOISE_REL == 0.133",
-        "from bvt.causal_sensitivity import compute_block_causal_kl_sensitivity; import bvt_v41",
-        "from src.bvt import compute_block_causal_kl_sensitivity; from src.bvt_v41 import pack_coupled_vernier_n32k64",
+        "import bvt; assert bvt.VERNIER_RATE_IDS == (12, 8, 9, 10)",
+        "from bvt.turbo_codec import load_bvt_v4_luts; assert load_bvt_v4_luts()['p1_8k_d2_sha256']",
+        "from bvt.causal_sensitivity import compute_block_causal_kl_sensitivity; import bvt",
+        "from src.bvt import compute_block_causal_kl_sensitivity, pack_coupled_vernier_n32k64",
     ):
         subprocess.run([sys.executable, "-c", snippet], check=True, env=env)
 
@@ -1111,7 +1106,7 @@ def test_normalize_causal_layer_sens_strict_keys_json_strings_and_kkt_nonuniform
     """Missing Test 3 (B2, S5): reject 78-key dict on n_layers=76, support explicit layer_indices &
     JSON string keys, reject duplicate int keys, and enforce budget on non-uniform hull steps.
     """
-    from bvt_v41.jackson_allocator import _normalize_causal_layer_sens
+    from bvt.jackson_allocator import _normalize_causal_layer_sens
 
     # 78-key dict with hot Coda L76..L77 passed for 76 MoE layers MUST fail closed!
     sens_78 = {i: (10.0 if i >= 76 else 1.0) for i in range(78)}
@@ -1611,7 +1606,7 @@ def test_turbo_codec_fail_closed_precomp_G_and_ldlq_coding_gain_scale_invariance
     parity across K in {64,128,256}, compute_ldlq_coding_gain scale-invariance down to 1e-18 & indefinite H,
     and unpack_n32k64_to_w_hat odd n_k32_valid guard.
     """
-    from bvt_v41.turbo_codec import (
+    from bvt.turbo_codec import (
         BvtV4EncoderContext,
         encode_batch_matrices_n32k64,
         precompute_ldlq_propagation_G,

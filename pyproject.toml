@@ -54,7 +54,6 @@ where = ["src"]
 include = [
     "bvt*",
     "quantkit*",
-    "bvt_v41*",
     "eidocal_v12*",
     "trellis_residual*",
     "flare_bvt_v3_moe*",
@@ -62,6 +61,6 @@ include = [
 ]
 
 [tool.setuptools.package-data]
-bvt_v41 = ["cuda/*.cu", "luts/*.npy"]
+bvt = ["cuda/*.cu", "luts/*.npy"]
 eidocal_v12 = ["recipes/*.yaml"]
 trellis_residual = ["cuda/*.cu", "cuda/*.cuh"]

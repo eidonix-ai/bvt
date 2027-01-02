@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from bvt_v41 import (
+from bvt import (
     EBMoEPriorConfig,
     FLARE_RS_MIN,
     RECOMMENDED_LW_ETA_W2,
@@ -447,7 +447,7 @@ def test_quantkit_mirrors_lw_eta_w2_and_cascade_fields() -> None:
 
 def test_turbo_codec_prep_ldlq_scale_invariance_sub_1e6() -> None:
     import torch
-    from bvt_v41.turbo_codec import BvtV4EncoderContext, get_k32_perm
+    from bvt.turbo_codec import BvtV4EncoderContext, get_k32_perm
 
     # Minimal dummy ctx without loading GPU .so to test CPU prep_ldlq / prep_ldlq_batch directly
     ctx = object.__new__(BvtV4EncoderContext)

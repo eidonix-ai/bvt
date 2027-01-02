@@ -2,8 +2,7 @@
 """BVT v4.2 canonical top-level package.
 
 Provides all frozen-ABI BVT v4 / v4.1 / v4.2 codec, allocator, transform, and causal
-logit-KL layer sensitivity primitives under the clean `bvt` namespace while keeping
-`bvt_v41` 100% backward compatible:
+logit-KL layer sensitivity primitives under the canonical `bvt` namespace:
   1. Exact 1-pass Weight-Space Backward-Fisher & block-perturbation causal logit-KL
      layer sensitivity (`bvt.causal_sensitivity`), wired cleanly into KKT water-filling
      (`solve_direct_rd_v41_allocation`, `solve_jackson_kkt_waterfill`).
@@ -16,8 +15,6 @@ logit-KL layer sensitivity primitives under the clean `bvt` namespace while keep
      `eb_moe_shrink_w2_hessian`, `FLARE_RS_MIN`), and Output-Fisher ring weighting.
 """
 from __future__ import annotations
-
-import importlib as _importlib
 
 from .causal_sensitivity import (
     BackwardFisherHookManager,
@@ -41,95 +38,86 @@ from .causal_sensitivity import (
     sample_rademacher_fisher_grad,
     summarize_stage_sensitivity,
 )
-
-_BVT_V41_PKG = "src.bvt_v41" if (__package__ and __package__.startswith("src.")) else "bvt_v41"
-_V41_REEXPORTS = {
-    "eb_moe_gauge": (
-        "EBMoEPriorConfig",
-        "FLARE_RS_MIN",
-        "RECOMMENDED_LW_ETA_W2",
-        "RelativeCholeskyResult",
-        "TailGuardVerdict",
-        "apply_swiglu_bilinear_gauge",
-        "compute_swiglu_bilinear_scales",
-        "eb_moe_shrink_hessian",
-        "eb_moe_shrink_w2_hessian",
-        "monotone_tail_guard",
-        "prepare_cholesky_fp64_rel",
-    ),
-    "jackson_allocator": (
-        "DirectRDAllocationResult",
-        "JacksonAllocationResult",
-        "WienerGainResult",
-        "compute_early_cascade_weights",
-        "compute_wiener_transfer_gain",
-        "hann_smooth_log",
-        "solve_direct_rd_v41_allocation",
-        "solve_jackson_kkt_waterfill",
-    ),
-    "lut_dyadic": (
-        "CANONICAL_HASH_MUL",
-        "DYADIC_MAX_MAG",
-        "DYADIC_SIGMA",
-        "FROZEN_V4_P1_8K_D2_SHA256",
-        "build_dyadic_lut_u16",
-        "clamp_frozen_lut_dyadic_int8",
-        "decode_e4m3fn_unsigned",
-        "encode_e4m3fn_unsigned",
-        "inverse_stride_perm_blocks",
-        "stride_perm_before_h128",
-        "verify_dyadic_int8_alignment",
-    ),
-    "swiglu_perm_fisher": (
-        "SwiGLUFisherResult",
-        "apply_within_tp_swiglu_perm",
-        "build_within_tp_free_swiglu_perm",
-        "compute_swiglu_output_fisher",
-        "normalize_fisher_row_weights",
-    ),
-    "turbo_codec": (
-        "ALL_RATE_CODE_BPW",
-        "ALL_RATE_IDS",
-        "ALL_RATE_SB_BYTES",
-        "BvtV4EncoderContext",
-        "DEFAULT_TURBO_CU_PATH",
-        "FROZEN_ABI_SPEC",
-        "RATE_CODE_BPW",
-        "RATE_IDS",
-        "RATE_KSTEP",
-        "RATE_N01_MSE",
-        "RATE_SB_BYTES",
-        "RATE_SBITS_FAST",
-        "RATE_SBITS_FLAGSHIP",
-        "SHA256_P1_4K_D4",
-        "SHA256_P1_8K_D2",
-        "SHA256_P2_4K_D4",
-        "SIGN_XOR_D2",
-        "SIGN_XOR_D4",
-        "TILE_LAYOUT_N32K64",
-        "VERNIER_RATE_IDS",
-        "VERNIER_RATE_SPECS",
-        "VernierRateSpec",
-        "compile_l16_turbo_so",
-        "default_luts_dir",
-        "encode_batch_matrices_n32k64",
-        "encode_coupled_vernier_n32k64",
-        "fwht128_k32perm_torch",
-        "inv_fwht128_k32perm_torch",
-        "load_bvt_v4_luts",
-        "load_p2_4k_d4_lut",
-        "pack_coupled_vernier_n32k64",
-        "pack_coupled_vernier_n32k64_gpu",
-        "pack_vsteps_to_n32k64_u8",
-        "pack_vsteps_to_n32k64_u8_gpu",
-        "unpack_n32k64_to_w_hat",
-    ),
-}
-
-for _mod_name, _syms in _V41_REEXPORTS.items():
-    _mod = _importlib.import_module(f"{_BVT_V41_PKG}.{_mod_name}")
-    for _sym in _syms:
-        globals()[_sym] = getattr(_mod, _sym)
+from .eb_moe_gauge import (
+    EBMoEPriorConfig,
+    FLARE_RS_MIN,
+    RECOMMENDED_LW_ETA_W2,
+    RelativeCholeskyResult,
+    TailGuardVerdict,
+    apply_swiglu_bilinear_gauge,
+    compute_swiglu_bilinear_scales,
+    eb_moe_shrink_hessian,
+    eb_moe_shrink_w2_hessian,
+    monotone_tail_guard,
+    prepare_cholesky_fp64_rel,
+)
+from .jackson_allocator import (
+    DirectRDAllocationResult,
+    JacksonAllocationResult,
+    WienerGainResult,
+    compute_early_cascade_weights,
+    compute_wiener_transfer_gain,
+    hann_smooth_log,
+    solve_direct_rd_v41_allocation,
+    solve_jackson_kkt_waterfill,
+)
+from .lut_dyadic import (
+    CANONICAL_HASH_MUL,
+    DYADIC_MAX_MAG,
+    DYADIC_SIGMA,
+    FROZEN_V4_P1_8K_D2_SHA256,
+    build_dyadic_lut_u16,
+    clamp_frozen_lut_dyadic_int8,
+    decode_e4m3fn_unsigned,
+    encode_e4m3fn_unsigned,
+    inverse_stride_perm_blocks,
+    stride_perm_before_h128,
+    verify_dyadic_int8_alignment,
+)
+from .swiglu_perm_fisher import (
+    SwiGLUFisherResult,
+    apply_within_tp_swiglu_perm,
+    build_within_tp_free_swiglu_perm,
+    compute_swiglu_output_fisher,
+    normalize_fisher_row_weights,
+)
+from .turbo_codec import (
+    ALL_RATE_CODE_BPW,
+    ALL_RATE_IDS,
+    ALL_RATE_SB_BYTES,
+    BvtV4EncoderContext,
+    DEFAULT_TURBO_CU_PATH,
+    FROZEN_ABI_SPEC,
+    RATE_CODE_BPW,
+    RATE_IDS,
+    RATE_KSTEP,
+    RATE_N01_MSE,
+    RATE_SB_BYTES,
+    RATE_SBITS_FAST,
+    RATE_SBITS_FLAGSHIP,
+    SHA256_P1_4K_D4,
+    SHA256_P1_8K_D2,
+    SHA256_P2_4K_D4,
+    SIGN_XOR_D2,
+    SIGN_XOR_D4,
+    TILE_LAYOUT_N32K64,
+    VERNIER_RATE_IDS,
+    VERNIER_RATE_SPECS,
+    VernierRateSpec,
+    compile_l16_turbo_so,
+    default_luts_dir,
+    encode_batch_matrices_n32k64,
+    encode_coupled_vernier_n32k64,
+    fwht128_k32perm_torch,
+    inv_fwht128_k32perm_torch,
+    load_bvt_v4_luts,
+    load_p2_4k_d4_lut,
+    pack_coupled_vernier_n32k64,
+    pack_coupled_vernier_n32k64_gpu,
+    pack_vsteps_to_n32k64_u8,
+    pack_vsteps_to_n32k64_u8_gpu,
+    unpack_n32k64_to_w_hat,
+)
 
 __version__ = "4.2.0"
 

@@ -1,7 +1,7 @@
 # QuantKit Architectural Specification (`v1.1-freeze-candidate`)
 
 **Status:** Revised Freeze Candidate (Addresses Adversarial Review C1–C4, H1–H5, M1–M4, L1–L4)  
-**Target Repository:** `eidonix-ai/bvt` (`src/quantkit/`, wrapping `src/bvt_v41/`, `src/eidocal_v12/`, and `src/trellis_residual/_cuda_jit.py`)  
+**Target Repository:** `local-inference-lab/bvt` (`src/quantkit/`, wrapping `src/bvt/`, `src/eidocal_v12/`, and `src/trellis_residual/_cuda_jit.py`)  
 **Scope:** Universal, protocol-agnostic quantization, calibration, capture, allocation, verification, and receipt workbench.
 
 > **Core Architectural Premise:** **BVT is a protocol plugin for QuantKit — NOT the other way around.**  
@@ -25,12 +25,12 @@ QuantKit wraps and unifies existing, silicon-verified modules in this repository
 
 | Existing Module | Silicon-Verified Capability Reused by QuantKit | Required Phase-1 Fix / Upgrade |
 |---|---|---|
-| `src/bvt_v41/turbo_codec.py` | Frozen `bvt_v4_n32k64` (`hyb_n32k64`) ABI constants, canonical LUT SHA-256 verification, `RATE_SBITS_FLAGSHIP` (`L=16`), single `FWHT128 -> K32_PERM`, FP32-first `prep_ldlq_batch()`, 21× GPU bit-packer `pack_vsteps_to_n32k64_u8_gpu()`, `h_per_row=1` batched `encode_batch_matrices_n32k64()`, coupled Vernier `encode_coupled_vernier_n32k64()`. | (1) Upgrade `prep_ldlq_batch()` to **per-index** FP64 fallback (only failing indices rerun in FP64). (2) Add `row_w_list` (`h_per_row=1`) support to `encode_coupled_vernier_n32k64()`. (3) Load bundled LUTs from `src/bvt_v41/luts/` via `importlib.resources` (zero external freeze-directory hardcoding). *(Phase 1.5: add hybrid `H128+H64` `fwht64` + `K32_PERM_64` for `K % 64 == 0, K % 128 != 0`.)* |
-| `src/bvt_v41/cuda/bvt4_l16_turbo_prod.cu` | 0-spill SM120 TURBO WAVA CUDA kernel (`half2` SMEM LUT, 4-way tiled `s_next` for `R300`/`R350`/`R400`, `mode_halo=1` 80+64 and `mode_halo=2` 16+16+64). | Query `multi_processor_count` dynamically instead of hardcoding `grid_ctas=188`. |
-| `src/bvt_v41/lut_dyadic.py` | Dyadic INT8 codebook alignment (`sigma=16.0`, `max(|LUT|) <= 63.5`). | **Fix corrupted 63-char SHA at `lut_dyadic.py:24`** to canonical 64-char `40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49`. |
-| `src/bvt_v41/swiglu_perm_fisher.py` | Reference math for `compute_swiglu_output_fisher`, `normalize_fisher_row_weights`, `build_within_tp_free_swiglu_perm`. | Used as numerical oracle (`< 1e-6`) for QuantKit's GPU-vectorized implementation. |
-| `src/bvt_v41/eb_moe_gauge.py` | `EBMoEPriorConfig(n0_w1=512, n0_w2=256, ledoit_wolf_eta=0.0)`, fail-closed bilinear `D^+` guard, `monotone_tail_guard`. | Reused directly by `HessianAndTransformEngine` and Gate 4. |
-| `src/bvt_v41/jackson_allocator.py` | Lower convex hull & 2-half dB-Wiener helpers (`compute_wiener_transfer_gain`). | Unified into QuantKit's single Joint Global KKT allocator (`quantkit/core/allocator.py`). |
+| `src/bvt/turbo_codec.py` | Frozen `bvt_v4_n32k64` (`hyb_n32k64`) ABI constants, canonical LUT SHA-256 verification, `RATE_SBITS_FLAGSHIP` (`L=16`), single `FWHT128 -> K32_PERM`, FP32-first `prep_ldlq_batch()`, 21× GPU bit-packer `pack_vsteps_to_n32k64_u8_gpu()`, `h_per_row=1` batched `encode_batch_matrices_n32k64()`, coupled Vernier `encode_coupled_vernier_n32k64()`. | (1) Upgrade `prep_ldlq_batch()` to **per-index** FP64 fallback (only failing indices rerun in FP64). (2) Add `row_w_list` (`h_per_row=1`) support to `encode_coupled_vernier_n32k64()`. (3) Load bundled LUTs from `src/bvt/luts/` via `importlib.resources` (zero external freeze-directory hardcoding). *(Phase 1.5: add hybrid `H128+H64` `fwht64` + `K32_PERM_64` for `K % 64 == 0, K % 128 != 0`.)* |
+| `src/bvt/cuda/bvt4_l16_turbo_prod.cu` | 0-spill SM120 TURBO WAVA CUDA kernel (`half2` SMEM LUT, 4-way tiled `s_next` for `R300`/`R350`/`R400`, `mode_halo=1` 80+64 and `mode_halo=2` 16+16+64). | Query `multi_processor_count` dynamically instead of hardcoding `grid_ctas=188`. |
+| `src/bvt/lut_dyadic.py` | Dyadic INT8 codebook alignment (`sigma=16.0`, `max(|LUT|) <= 63.5`). | **Fix corrupted 63-char SHA at `lut_dyadic.py:24`** to canonical 64-char `40a285275c54999379474637b900bf8081a1001f2f65405637095329caec1a49`. |
+| `src/bvt/swiglu_perm_fisher.py` | Reference math for `compute_swiglu_output_fisher`, `normalize_fisher_row_weights`, `build_within_tp_free_swiglu_perm`. | Used as numerical oracle (`< 1e-6`) for QuantKit's GPU-vectorized implementation. |
+| `src/bvt/eb_moe_gauge.py` | `EBMoEPriorConfig(n0_w1=512, n0_w2=256, ledoit_wolf_eta=0.0)`, fail-closed bilinear `D^+` guard, `monotone_tail_guard`. | Reused directly by `HessianAndTransformEngine` and Gate 4. |
+| `src/bvt/jackson_allocator.py` | Lower convex hull & 2-half dB-Wiener helpers (`compute_wiener_transfer_gain`). | Unified into QuantKit's single Joint Global KKT allocator (`quantkit/core/allocator.py`). |
 | `src/eidocal_v12/` | `eidocal_mix.py` (`run_mix`, `resolve_recipe`, IPF raking), `thinking_adapter.py` (`verify_clean_start_stop_tokens`, `isolate_thinking_and_answer_spans`), `eval_eidocal_kld.py` (metrics, `compute_protocol_hash`, `sample_span_exact_positions`), `eidocal_opd.py`, `recipes/*.yaml`, `eidonix/eidocal-ptq@v1.2.1`. | **Move module-level `os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")` inside `if __name__ == "__main__":`** in `eidocal_mix.py`, `eval_eidocal_kld.py`, and `eidocal_opd.py` (plus isolate `CalibPacker` in a CPU child process). |
 | `src/trellis_residual/_cuda_jit.py` | `find_nvcc()`, `find_cccl_includes()`, `find_host_cxx()` (CUDA 13 / `cu13` wheel / `-ccbin` discovery). | Reused directly inside `quantkit/core/jit_cache.py`. |
 | `scripts/pack_hf_bvt_checkpoint.py` | Byte-exact non-expert shard preservation & HF `index.json` packing. | Replaced by canonical `quantkit/core/exporter.py` (script delegates to it), removing legacy `"pair_msb"` fallbacks at `L444` and `L464`. |
@@ -44,7 +44,7 @@ Bespoke per-model scripts (`scripts/encode_bvt.py`, `scripts/glm54_v41/encode_gl
 | # | Observed Failure Mode | Concrete Evidence in Existing Code | QuantKit Structural Elimination |
 |---|---|---|---|
 | **FM-1** | **Cross-model transform drift** | `scripts/glm54_v41/encode_glm54_v41_streaming.py` omits Within-TP Free SwiGLU Perm, Output-Fisher (`row_w_list`), expert batching, serving-exact `MXFP8 bs=32` `beta_fold`, and even `valid_mask_cpu` on MTP `L78` (`L926`). | Single `HessianAndTransformEngine` driven by `ModelSpec` + `protocol.transform_constraints()`; `GlmLoopAdapter` enforces `valid_mask_cpu` across Prelude, Loop, Coda, and MTP `L78`. |
-| **FM-2** | **Accidental `RATE_SBITS_FAST` (`L<16`) & legacy `"pair_msb"` drift** | Stale `--ref-dir` imports downgrade `R250` to `s_bits=10` (`L=15`); `pack_hf_bvt_checkpoint.py` falls back to legacy `"pair_msb"` at `L444` & `L464`; `lut_dyadic.py:24` has a 63-char truncated SHA. | `BVTProtocol` defaults to `--protocol-opt profile=flagship` (`RATE_SBITS_FLAGSHIP` `L=16`), bundles verified LUTs in `src/bvt_v41/luts/`, bans `--ref-dir`, and **Gate 3** validates all ABI fields & SHAs fail-closed. |
+| **FM-2** | **Accidental `RATE_SBITS_FAST` (`L<16`) & legacy `"pair_msb"` drift** | Stale `--ref-dir` imports downgrade `R250` to `s_bits=10` (`L=15`); `pack_hf_bvt_checkpoint.py` falls back to legacy `"pair_msb"` at `L444` & `L464`; `lut_dyadic.py:24` has a 63-char truncated SHA. | `BVTProtocol` defaults to `--protocol-opt profile=flagship` (`RATE_SBITS_FLAGSHIP` `L=16`), bundles verified LUTs in `src/bvt/luts/`, bans `--ref-dir`, and **Gate 3** validates all ABI fields & SHAs fail-closed. |
 | **FM-3** | **FP64 Cholesky, CPU bit-packer, & sync-stall regressions** | Per-expert FP64 Cholesky (`~11.5×` slower on SM120), CPU NumPy packing (`~21×` slower), and `.item()`/`.tolist()` syncs stall GPU utilization. | Batched FP32-first `prep_ldlq_batch()` with per-index FP64 fallback, GPU-resident `h_per_row=1` expert batching, GPU bit-packing, and runtime GPU sync-counter regression test. |
 | **FM-4** | **Silent `B>1` microbatching corruption (`rel_l2 = 18.7%`)** | Custom capture harnesses with pad-bleed, mask broadcast, RoPE offset, or loop KV-cache bugs corrupt `H = X^T X` silently while exiting `0`. | **Mandatory per-layer incremental `B>1 vs B=1` parity gate** (including variable-length padded sequences and loop/gate/MTP layers) before capture, with automatic `B=1` fallback or `--strict-batch-parity` abort. |
 | **FM-5** | **Shadowed safetensors keys & orphaned scales on export** | `DEFAULT_ROUTED_EXPERT_REGEX` misses fused expert layouts (`gate_up_proj`/`w13_weight`) or leaves orphaned base `weight_scale_inv` keys shadowing quantized weights. | `ModelAdapter.is_replaced_weight_key()` predicate + `byte_ledger` in `quantkit/core/exporter.py`; **Gate 3** proves zero shadowed keys, zero unindexed shards, and exact byte-sum equality. |
@@ -62,6 +62,7 @@ Entry point: `quantkit = "quantkit.cli:main"` in `pyproject.toml`.
 
 | Command | Phase | Purpose | Key Flags |
 |---|---|---|---|
+| `quantkit bpw-survey` | **P1** | Zero-magic-number BPW Pareto frontier sweep, TP-exact VRAM/KV headroom estimator, and 1-pass Weight-Space Backward-Fisher (`rademacher_sqrt_p`) sensitivity exporter (`layer_sensitivity.json` reusable by `quantkit quant --sensitivity`). | `--model`, `--calib`, `--sensitivity`, `--route-counts`, `--tp`, `--bpw`, `--max-dual-plane-frac`, `--floor-bpw`, `--gpu-vram-gb`, `--vram-reserve-frac`, `--protocol`, `--protocol-opt KEY=VAL`, `--adapter`, `--depth-profile`, `--out`, `--json` |
 | `quantkit quant` | **P1** | End-to-end PTQ: `pack -> parity-check -> capture -> allocate -> transform+encode -> gate 0..3 -> export -> receipt` (optional `--eval` runs Gate 4 in P2). | `--protocol`, `--model`, `--revision`, `--trust-remote-code`, `--out`, `--work-dir`, `--config`, `--target-bpw`, `--tp`, `--gpus`, `--mix`, `--calib`, `--sidecar-dir`, `--seq-len`, `--target-seqs`, `--sensitivity`, `--depth-profile`, `--batch-seqs`, `--strict-batch-parity`, `--beta-act-dtype`, `--resume`, `--force-clean`, `--protocol-opt KEY=VAL`, `--adapter` |
 | `quantkit pack` | **P1** | Standalone CPU-isolated calibration pack builder wrapping `eidocal_v12.eidocal_mix.run_mix()` (BOS-clean, pad-masked, `chat_template.jinja`-aware, optional OPD join, zero-eval-overlap checked). | `--model`, `--revision`, `--trust-remote-code`, `--mix`, `--calib`, `--sidecar-dir`, `--effort`, `--seq-len`, `--target-seqs`, `--seed`, `--out` |
 | `quantkit doctor` | **P1** | Read-only preflight: CUDA/driver/`nvcc`/CCCL/SM-arch, NVML clocks & VF offsets (`== 0` or unified-memory GB10), HF auth/gated-repo & pre-download disk headroom, NVMe/RAM/VRAM budget vs adapter estimate, bundled LUT SHA-256s, cached `.so` health, adapter auto-detection. | `--protocol`, `--model`, `--revision`, `--tp`, `--gpus`, `--work-dir`, `--strict-tier2` |
@@ -74,7 +75,7 @@ Entry point: `quantkit = "quantkit.cli:main"` in `pyproject.toml`.
 - **Precedence:** `CLI flags` > `--config job.yaml|job.json` > `Protocol / Adapter defaults`.
 - **`--calib` default:** `eidonix/eidocal-ptq@v1.2.1` (local directory or pinned HF snapshot into `QUANTKIT_CACHE_DIR/datasets/`, preceded by disk-headroom & HF auth check).
 - **`--mix` resolution:** Local `.yaml`/`.json` path -> else built-in recipe under `src/eidocal_v12/recipes/` (with or without `.yaml`) -> else default `ptq_default_en80_multi20.yaml`.
-- **`--depth-profile` default:** `uniform` automatically when `len(protocol.rate_menu()) == 1`; else `loaded_json` if `--sensitivity` is passed; else **`warped_hann`** (zero-probe cold-start default).
+- **`--depth-profile` default:** `uniform` automatically when `len(protocol.rate_menu()) == 1`; else `loaded_json` if `--sensitivity` is passed; else **`warped_hann`** (zero-probe cold-start default). Passing `--depth-profile backward_fisher` resolves cleanly to `LoadedSensitivityJsonProfile` when `--sensitivity` is provided and fails closed with an actionable error if `--sensitivity` is omitted (never falling back silently to `warped_hann`).
 - **`--trust-remote-code`:** Defaults to `False`; must be explicitly enabled when loading models/tokenizers with custom remote Python code.
 - **`--protocol-opt KEY=VAL` (repeatable):** Validated strictly by `protocol.parse_options()`. For `bvt`, exposes clean presets:
   - `profile=flagship` *(default)*: `RATE_SBITS_FLAGSHIP` (`[11, 11, 11, 10, 9, 8]`, `L=16`), `mode_halo=1` (80+64 halo+fb), `scale_iters=1`.
@@ -122,7 +123,7 @@ transforms:
   beta_act_dtype: auto              # mxfp8_bs32 | fp8 | bf16 (via protocol.simulate_serving_linear)
   bilinear_d_plus: false            # fail-closed if enabled on swiglu_limit / non-swiglu
 allocator:
-  depth_profile: loaded_json        # warped_hann (default w/o sensitivity) | loaded_json | uniform | [P2: direct_rd | jackson_wiener]
+  depth_profile: backward_fisher    # backward_fisher (req. sensitivity_path) | loaded_json | warped_hann | uniform | [P2: direct_rd | jackson_wiener]
   sensitivity_path: ./layer_sensitivity.json
   route_exp: 0.50                   # sqrt(rc)
   c_min: 0.0                        # strictly zero floor
@@ -389,7 +390,7 @@ class QuantProtocol(Protocol):
 
 | Dimension | `BVTProtocol` (`bvt` / `bvt-v41`) | `MXFP4Protocol` (`mxfp4`, P2) | `NVFP4Protocol` (`nvfp4`, P2) | `FP8Protocol` (`fp8`, P2) |
 |---|---|---|---|---|
-| **Code & ABI** | Wraps `bvt_v41/turbo_codec.py` + `bvt4_l16_turbo_prod.cu`; bundled LUTs in `src/bvt_v41/luts/` | OCP MXFP4 (E2M1 + UE8M0/32) | Blackwell NVFP4 (E2M1 + E4M3/16 + FP32 global) | E4M3FN (`128×128` block or per-channel) |
+| **Code & ABI** | Wraps `bvt/turbo_codec.py` + `bvt4_l16_turbo_prod.cu`; bundled LUTs in `src/bvt/luts/` | OCP MXFP4 (E2M1 + UE8M0/32) | Blackwell NVFP4 (E2M1 + E4M3/16 + FP32 global) | E4M3FN (`128×128` block or per-channel) |
 | **`rate_menu()`** | 6 primary (`0..7`, `1.5..4.0`) + 2 Vernier (`12=4.5`, `8=5.0`, `group="vernier"`); default `profile=flagship` (`L=16`, `mode_halo=1`, `scale_iters=1`) | 1 point (`code_bpw=4.0`) | 1 point (`code_bpw=4.0`) | 1 point (`code_bpw=8.0`) |
 | **`overhead_bpw(r, N, K)`** | `16.0 / K` (actual TP-shard `K`, e.g. `16/6144` for W13, `16/512` for W2 at TP=4!) | `8.0 / 32 = 0.25` | `8.0 / 16 + 32 / (N*K)` | `32.0 / (128*128)` or `32.0 / K` |
 | **`transform_constraints()`** | **P1:** `fwht128_k32perm`, `k_mult=128`, `free_perm=(128,)`; **P1.5:** `fwht_hybrid_h128_h64_k32perm`, `k_mult=64`, `free_perm=(128, 64)`; `ldlq=True`, `row_fisher=True`, `beta_fold=True`, `tp_shard=True`, `native_act="mxfp8_bs32"` | `k_mult=32`, `free_perm=(32,)`, `ldlq=False`, `row_fisher=False`, `beta_fold=False`, `tp_shard=False`, `scale_group=32` | `k_mult=16`, `free_perm=(16,)`, `ldlq=False`, `row_fisher=False`, `beta_fold=True`, `tp_shard=False`, `scale_group=16` | `k_mult=128\|1`, `free_perm=()`, `ldlq=False`, `row_fisher=False`, `beta_fold=True`, `tp_shard=False`, `scale_group=128\|None` |
@@ -547,7 +548,7 @@ One unified solver (`quantkit/core/allocator.py::solve_joint_kkt_allocation`) ha
   2. Builds the lower convex hull of `(code_bpw, distortion)` for each `(layer, role)` — using `layer_kl_curves[l]` directly when provided (`EmpiricalDirectRDProfile`) or `layer_weights[l] * n01_mse[r]` otherwise.
   3. Applies pure `√rc` (`route_exp=0.50`, `c_min=0.0`, `0% R150` floor) and separate `w2_mult` (`0.80`) into one priority queue over all `(role, layer, expert)` marginal gains `(-Δdistortion / Δbits)`, respecting `group="vernier"` caps and `mtp_policy`.
 - **Pluggable `DepthSensitivityProfile`s:**
-  - **Phase 1:** `WarpedInvertedHannProfile` (`warped_hann`, default when `--sensitivity` is omitted), `LoadedSensitivityJsonProfile` (`loaded_json`, supports `loop_c0`/`loop_c1` `reld`), `UniformProfile` (`uniform`).
+  - **Phase 1:** `WarpedInvertedHannProfile` (`warped_hann`, default when `--sensitivity` is omitted), `LoadedSensitivityJsonProfile` (`loaded_json` and `backward_fisher` [requires `--sensitivity`], supports `loop_c0`/`loop_c1` `reld` and Backward-Fisher JSON), `UniformProfile` (`uniform`).
   - **Phase 2:** `EmpiricalDirectRDProfile` (`direct_rd`, live 5-pt routed-expert probe), `EmpiricalJacksonWienerProfile` (`jackson_wiener`, live 2-half probe).
 
 ---
@@ -605,18 +606,19 @@ The coordinator process (`quantkit quant`) **never initializes CUDA**. Every GPU
 
 ```text
 src/
-├── bvt_v41/                        # Silicon-verified BVT v4/v4.1 codec + bundled LUTs
-│   ├── luts/                       # NEW: bundled 16 KiB canonical .npy LUTs (P1_8K_D2, P1_4K_D4, P2_4K_D4)
+├── bvt/                            # Consolidated BVT v4 / v4.1 / v4.2 codec, causal sensitivity & bundled LUTs
+│   ├── luts/                       # Bundled canonical .npy LUTs (P1_8K_D2, P1_4K_D4, P2_4K_D4)
 │   ├── cuda/bvt4_l16_turbo_prod.cu
+│   ├── causal_sensitivity.py       # 1-pass Weight-Space Backward-Fisher (rademacher_sqrt_p) & block KL
 │   ├── turbo_codec.py              # + per-index FP64 fallback, + row_w_list on Vernier, + importlib.resources LUTs
-│   ├── lut_dyadic.py               # + fixed 64-char FROZEN_V4_P1_8K_D2_SHA256 at L24
+│   ├── lut_dyadic.py               # + fixed 64-char FROZEN_V4_P1_8K_D2_SHA256
 │   ├── swiglu_perm_fisher.py
 │   ├── eb_moe_gauge.py
 │   └── jackson_allocator.py
-├── eidocal_v12/                    # EidoCal-PTQ v1.2.1 (CUDA_VISIBLE_DEVICES="" moved inside __main__)
+├── eidocal_v12/                    # EidoCal-PTQ v1.2.2 (CUDA_VISIBLE_DEVICES="" inside __main__)
 └── quantkit/
     ├── __init__.py
-    ├── cli.py                      # quantkit {quant, pack, doctor, protocols, adapters, [P2: eval]}
+    ├── cli.py                      # quantkit {bpw-survey, quant, pack, doctor, protocols, adapters, [P2: eval]}
     ├── config.py                   # Job schema, CLI/YAML merge, RunFingerprint
     ├── registry.py                 # P1: simple dict registry; P2: + importlib.metadata entry_points
     ├── core/
@@ -652,8 +654,8 @@ src/
   - `calib`: `pyarrow>=15.0`, `datasets>=2.20`
   - `eval`: `httpx>=0.27`, `prometheus-client>=0.20`
   - `dev`: `pytest>=7.0`
-- `[tool.setuptools.packages.find]`: `include = ["quantkit*", "bvt_v41*", "eidocal_v12*", "trellis_residual*", "flare_bvt_v3_moe*", "flare_bvt_v32_moe*"]`.
-- `[tool.setuptools.package-data]`: `bvt_v41 = ["cuda/*.cu", "luts/*.npy"]`, `eidocal_v12 = ["recipes/*.yaml"]`, `trellis_residual = ["cuda/*.cu", "cuda/*.cuh"]`.
+- `[tool.setuptools.packages.find]`: `include = ["bvt*", "quantkit*", "eidocal_v12*", "trellis_residual*", "flare_bvt_v3_moe*", "flare_bvt_v32_moe*"]`.
+- `[tool.setuptools.package-data]`: `bvt = ["cuda/*.cu", "luts/*.npy"]`, `eidocal_v12 = ["recipes/*.yaml"]`, `trellis_residual = ["cuda/*.cu", "cuda/*.cuh"]`.
 - `[project.scripts]`: `quantkit = "quantkit.cli:main"`.
 
 ### 5.2 Unit & Silicon Verification Test Matrix
@@ -673,12 +675,12 @@ src/
 ### 5.3 Trimmed Phased Build Plan
 
 - **Phase 1 — Lean Production Core + `BVTProtocol` + `HFMoEAdapter` & `GlmLoopAdapter`:**
-  1. Upstream prerequisite fixes: bundle `src/bvt_v41/luts/*.npy`, fix `lut_dyadic.py:24` 64-char SHA, add per-index FP64 fallback to `prep_ldlq_batch()`, add `row_w_list` to `encode_coupled_vernier_n32k64()`, move `CUDA_VISIBLE_DEVICES=""` inside `__main__` in `eidocal_v12`.
+  1. Upstream prerequisite fixes: bundle `src/bvt/luts/*.npy`, fix `lut_dyadic.py:24` 64-char SHA, add per-index FP64 fallback to `prep_ldlq_batch()`, add `row_w_list` to `encode_coupled_vernier_n32k64()`, move `CUDA_VISIBLE_DEVICES=""` inside `__main__` in `eidocal_v12`.
   2. Core workbench: `blocks.py`, `config.py` (`RunFingerprint`), simple dict `registry.py`, `jit_cache.py` (reusing `_cuda_jit.py`), `exporter.py` (with `pack_hf_bvt_checkpoint.py` delegating), `receipt.py` (extending `spec/receipt.schema.json`), `cli.py` (`quant`, `pack`, `doctor`, `protocols`, `adapters`).
   3. `CalibPacker` (CPU subprocess + `run_mix()` + `ChatTemplateEffortAdapter` + zero-eval-overlap) + `HessianAndTransformEngine` + unified `RateAllocator` (`warped_hann` / `loaded_json` / `uniform`) + Gates 0–3.
   4. `BVTProtocol` (pure `H128`, `profile=flagship|fast`, `simulate_serving_linear`, Gate-0 oracle) + `HFMoEAdapter` + `GlmLoopAdapter` (subprocess isolation + incremental `B>1` parity gate + MTP `valid_mask_cpu`) + full CPU/SM120 test matrix.
 - **Phase 1.5 — Hybrid `H128+H64` & `DS41Adapter`:**
-  1. Implement and silicon-verify `fwht_hybrid_h128_h64_k32perm` (`fwht64` + `K32_PERM_64`) in `src/bvt_v41/turbo_codec.py` with Gate-0 `0.0e+00` and FLARE kernel parity.
+  1. Implement and silicon-verify `fwht_hybrid_h128_h64_k32perm` (`fwht64` + `K32_PERM_64`) in `src/bvt/turbo_codec.py` with Gate-0 `0.0e+00` and FLARE kernel parity.
   2. Ship `DS41Adapter` (`Engram` + `DSA`, `swiglu_limit=10.0`, `I_local=576 -> block_size=64`).
 - **Phase 2 — Multi-Protocol Generalization, Unified Eval & Ecosystem:**
   1. Ship `MXFP4Protocol`, `NVFP4Protocol`, `FP8Protocol`, and `BVTInt8Protocol`.

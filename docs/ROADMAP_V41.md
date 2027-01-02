@@ -48,7 +48,7 @@ Independent token/extension auditing of `EidoCal-PTQ v1.1` uncovered three calib
 
 ## 3. Locked BVT v4.1 Allocator: Direct Routed-Expert 5-Point RD + `√rc` (`α=0.50`) + `EB-MoE (W1+W2)` (`c_min=0`) — **SILICON-LOCKED on `feat/v4.1`**
 
-Replaces empirical U-shape piecewise schedules and artificial expert `c_min` floors with a zero-magic-constant, 2-stage principled allocator (`src/bvt_v41/jackson_allocator.py::solve_direct_rd_v41_allocation` + `src/bvt_v41/eb_moe_gauge.py::EBMoEPriorConfig`):
+Replaces empirical U-shape piecewise schedules and artificial expert `c_min` floors with a zero-magic-constant, 2-stage principled allocator (`src/bvt/jackson_allocator.py::solve_direct_rd_v41_allocation` + `src/bvt/eb_moe_gauge.py::EBMoEPriorConfig`):
 
 1. **Stage 1 — Direct 5-Point Routed-Expert-Only Layer RD Probe (`~3 min` on 4 GPUs):**
    - Measure exact FP64 KL across all $L$ layers when perturbing **only the quantized routed experts (`W1`, `W2`)** at the exact codec NMSE menu (`R200..R400`), excluding the unquantized shared expert and residual stream (eliminating the single-point whole-layer-output pole mirage at `L22`).
@@ -78,11 +78,11 @@ Replaces empirical U-shape piecewise schedules and artificial expert `c_min` flo
 
 Inspired by empirical findings and boundary laws documented in [`nagisanzenin/nagi-quant`](https://github.com/nagisanzenin/nagi-quant) (Pillars XV–XXIII, Boundary Laws #1–#34; verified across `Muse-Glimmer-1.5-30B` and `Qwen4-35B-A3B`):
 
-1. **Empirical-Bayes Cold-Expert Hessian Shrinkage (`EB-MoE` + Ledoit-Wolf) — `feat/v4.1` (`src/bvt_v41/eb_moe_gauge.py`):**
+1. **Empirical-Bayes Cold-Expert Hessian Shrinkage (`EB-MoE` + Ledoit-Wolf) — `feat/v4.1` (`src/bvt/eb_moe_gauge.py`):**
    - Rather than adding an artificial `c_min` bitrate floor (which fights calibration-mix steering), regularize rare/cold MoE expert Hessians directly toward the full-rank layer-pooled input Hessian $\bar{H}_{\text{layer}}$ (`nagi-quant` Pillar XXIII `T23d` / `E26`, where `EB-MoE` cut cold-expert OOD MSE by `-26.9%` and overall OOD MSE by `-40.3%` with `0` cold regressions):
      $$\tilde{H}_e = \frac{N_e}{N_e + N_0}\hat{H}_e + \frac{N_0}{N_e + N_0}\bar{H}_{\text{layer}}$$
      with optional Ledoit-Wolf diagonal shrinkage ($\eta \approx 0.28$). Zero wire-ABI change, zero runtime cost, zero `c_min` floor.
-2. **Monotone-Gated Zero-Cost Bilinear Gauge Transforms (`SwiGLU Up↔Down` `D^+` & `VO-gauge`) — `feat/v4.1` (`src/bvt_v41/eb_moe_gauge.py`):**
+2. **Monotone-Gated Zero-Cost Bilinear Gauge Transforms (`SwiGLU Up↔Down` `D^+` & `VO-gauge`) — `feat/v4.1` (`src/bvt/eb_moe_gauge.py`):**
    - Exploit exact homogeneity of `SiLU(W_gate x) ⊙ (W_up x)` in `W_up` (scaling `W_up` row $j$ by $s_j > 0$ and dividing `W_down` column $j$ by $s_j$) and exact `W_V ↔ W_O` gauge invariance in dense attention (`nagi-quant` `G_stock^eco`, `E22`, `52/52` `VO-gauge` and `48/52` `SwiGLU` accepts with `P_res = I`, preserving `mmproj`/`MTP`/`DFlash-2` bit-identically).
    - Complements Nero's Item #2 (`W_down` outlier equalization before `FWHT128`) at `0` extra bytes and `0` runtime FLOPs. Gate strictly monotonically per layer/expert so flat-spectrum layers stay untouched (`nagi-quant` Boundary Law #34).
 3. **Native Chat-Template Alignment, Long-Horizon Calibration & Multi-Domain `p99.9 / L_max` Guards:**

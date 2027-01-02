@@ -12,8 +12,8 @@ import numpy as np
 import pytest
 import torch
 
-from bvt_v41.lut_dyadic import FROZEN_V4_P1_8K_D2_SHA256
-from bvt_v41.turbo_codec import (
+from bvt.lut_dyadic import FROZEN_V4_P1_8K_D2_SHA256
+from bvt.turbo_codec import (
     BvtV4EncoderContext,
     RATE_IDS,
     RATE_KSTEP,
@@ -35,7 +35,7 @@ from quantkit.config import (
     RunFingerprint,
     WorkDirState,
 )
-from quantkit.core.allocator import LoadedSensitivityJsonProfile, solve_joint_kkt_allocation
+from quantkit.core.allocator import solve_joint_kkt_allocation
 from quantkit.core.gates import verify_gate0_matrix
 from quantkit.core.protocol import get_protocol
 from quantkit.core.types import EncodedMatrix, ModelSpec

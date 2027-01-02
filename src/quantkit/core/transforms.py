@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import torch
 import torch.nn.functional as F
 
-from bvt_v41.eb_moe_gauge import apply_swiglu_bilinear_gauge, compute_swiglu_bilinear_scales
+from bvt.eb_moe_gauge import apply_swiglu_bilinear_gauge, compute_swiglu_bilinear_scales
 from quantkit.config import TransformConfig
 from .protocol import QuantProtocol
 from .types import (
@@ -132,7 +132,7 @@ def compute_swiglu_output_fisher_gpu(
     swiglu_limit: Optional[float] = None,
     eps: float = 1e-12,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """100% GPU-vectorized Output-Fisher matching `bvt_v41.swiglu_perm_fisher.compute_swiglu_output_fisher`."""
+    """100% GPU-vectorized Output-Fisher matching `bvt.swiglu_perm_fisher.compute_swiglu_output_fisher`."""
     dg, du = gated_activation_and_derivs(z_gate, z_up, activation=activation, swiglu_limit=swiglu_limit)
     cf = w2_col_norm_sq.float().clamp_min(0.0)
     imp_gate = cf * dg.pow(2).mean(dim=0).clamp_min(eps)

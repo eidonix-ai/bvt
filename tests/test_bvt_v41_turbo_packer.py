@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Bit-exact parity tests for `bvt_v41.turbo_codec.pack_vsteps_to_n32k64_u8_gpu` vs CPU NumPy reference."""
+"""Bit-exact parity tests for `bvt.turbo_codec.pack_vsteps_to_n32k64_u8_gpu` vs CPU NumPy reference."""
 from __future__ import annotations
 
 import numpy as np
 import torch
 
-from bvt_v41.turbo_codec import (
+from bvt.turbo_codec import (
     DEFAULT_TURBO_CU_PATH,
     RATE_IDS,
     RATE_KSTEP,

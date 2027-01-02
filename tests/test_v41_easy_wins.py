@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import random
 
-from bvt_v41 import (
+from bvt import (
     DYADIC_MAX_MAG,
     EBMoEPriorConfig,
     apply_swiglu_bilinear_gauge,

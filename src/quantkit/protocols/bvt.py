@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Frozen BVT v4 / v4.1 Protocol Plugin (`--protocol=bvt`) for QuantKit.
 
-Wraps `src/bvt_v41/turbo_codec.py` + `src/bvt_v41/cuda/bvt4_l16_turbo_prod.cu` + bundled canonical
-LUTs (`src/bvt_v41/luts/*.npy`) with zero code duplication:
+Wraps `src/bvt/turbo_codec.py` + `src/bvt/cuda/bvt4_l16_turbo_prod.cu` + bundled canonical
+LUTs (`src/bvt/luts/*.npy`) with zero code duplication:
   - Presets via `--protocol-opt profile=flagship|fast` (default: `flagship`, `RATE_SBITS_FLAGSHIP` L=16,
     `mode_halo=1`, `scale_iters=1`).
   - Exact TP-shard `overhead_bpw(rate_id, rows, cols) = 16.0 / cols` (fixes 4x W2 overhead undercount).
@@ -26,7 +26,7 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import save_file as st_save_file_pt
 
-from bvt_v41.turbo_codec import (
+from bvt.turbo_codec import (
     ALL_RATE_IDS,
     BvtV4EncoderContext,
     DEFAULT_TURBO_CU_PATH,

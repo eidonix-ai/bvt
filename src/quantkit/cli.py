@@ -1,16 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
-"""QuantKit CLI (`quantkit quant | pack | doctor | protocols | adapters`)."""
+"""QuantKit CLI (`quantkit bpw-survey | quant | pack | doctor | protocols | adapters`)."""
 from __future__ import annotations
 
 import argparse
 import json
 import os
 import shutil
-import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
-from bvt_v41.turbo_codec import load_bvt_v4_luts
+from bvt.turbo_codec import load_bvt_v4_luts
 from quantkit import __version__
 from quantkit.adapters.base import get_adapter, list_adapters
 from quantkit.config import (
@@ -24,6 +23,12 @@ from quantkit.core.jit_cache import default_cache_dir, detect_cuda_arch
 from quantkit.core.protocol import get_protocol, list_protocols
 from quantkit.core.receipt import probe_hardware_telemetry
 from quantkit.core.runner import QuantKitRunner
+from quantkit.core.survey import (
+    DEFAULT_VRAM_RESERVE_FRAC,
+    compute_and_save_backward_fisher_sensitivity,
+    parse_bpw_grid,
+    run_bpw_survey,
+)
 from trellis_residual._cuda_jit import find_cccl_includes, find_host_cxx, find_nvcc
 
 
@@ -180,6 +185,58 @@ def _cmd_pack(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_bpw_survey(args: argparse.Namespace) -> int:
+    model_dir = Path(args.model)
+    if not model_dir.is_dir():
+        raise FileNotFoundError(f"Model directory not found: {model_dir}")
+    proto = get_protocol(args.protocol)
+    proto_opts = proto.parse_options(parse_kv_options(args.protocol_opt or []))
+    ad = get_adapter(args.adapter, model_dir=model_dir)
+    spec = ad.inspect_model(model_dir, tp_size=int(args.tp), trust_remote_code=bool(args.trust_remote_code))
+    out_dir = Path(args.out) if args.out else None
+
+    route_counts: Optional[Dict[int, List[float]]] = None
+    if args.route_counts:
+        rc_raw = json.loads(Path(args.route_counts).read_text(encoding="utf-8"))
+        rc_map = rc_raw.get("layers") if isinstance(rc_raw, dict) and "layers" in rc_raw else rc_raw
+        route_counts = {int(k): [float(x) for x in v] for k, v in rc_map.items()}
+
+    sens_path: Optional[Path] = Path(args.sensitivity) if args.sensitivity else None
+    depth_profile = str(args.depth_profile)
+    if sens_path is None and args.calib:
+        target_out = out_dir if out_dir is not None else Path("./bpw_survey_out")
+        sens_path = compute_and_save_backward_fisher_sensitivity(
+            model_spec=spec,
+            calib_path=Path(args.calib),
+            out_dir=target_out,
+            model_dir=model_dir,
+            trust_remote_code=bool(args.trust_remote_code),
+        )
+        if depth_profile == "auto":
+            depth_profile = "backward_fisher"
+
+    bpw_grid = parse_bpw_grid(args.bpw)
+    res = run_bpw_survey(
+        protocol=proto,
+        model_spec=spec,
+        protocol_options=proto_opts,
+        bpw_grid=bpw_grid,
+        route_counts=route_counts,
+        sensitivity_path=sens_path,
+        depth_profile=depth_profile,
+        floor_bpw=float(args.floor_bpw),
+        max_dual_plane_frac=float(args.max_dual_plane_frac),
+        gpu_vram_gb=float(args.gpu_vram_gb) if args.gpu_vram_gb is not None else None,
+        vram_reserve_frac=float(args.vram_reserve_frac),
+        out_dir=out_dir,
+    )
+    if args.json:
+        print(json.dumps(res.to_dict(), indent=2))
+    else:
+        print(res.format_table())
+    return 0
+
+
 def _cmd_quant(args: argparse.Namespace) -> int:
     proto_opts = parse_kv_options(args.protocol_opt or [])
     overrides: Dict[str, Any] = {
@@ -227,6 +284,39 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="quantkit", description="QuantKit universal quantization workbench")
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
+
+    # quantkit bpw-survey
+    ps = sub.add_parser(
+        "bpw-survey",
+        help="Zero-magic-number BPW Pareto frontier & VRAM/KV headroom sweep",
+    )
+    ps.add_argument("--model", type=str, required=True, help="Local model directory")
+    ps.add_argument("--calib", type=str, default=None, help="Calibration pack (.pt) to compute Backward-Fisher sensitivity")
+    ps.add_argument("--sensitivity", type=str, default=None, help="Cached layer_sensitivity.json (instant CPU re-sweep)")
+    ps.add_argument("--route-counts", type=str, default=None, help="Optional cached route_counts.json")
+    ps.add_argument("--tp", type=int, default=1, help="Tensor-parallel degree (default: 1)")
+    ps.add_argument("--bpw", type=str, default=None, help="Comma-separated BPW grid (auto-derived from protocol menu if omitted)")
+    ps.add_argument(
+        "--max-dual-plane-frac",
+        type=float,
+        default=0.10,
+        help="Max dual-plane parameter fraction in [0, 1] (0.0=SP-only, 0.05..0.10=<5-8%% prefill delta, 1.0=unconstrained)",
+    )
+    ps.add_argument("--floor-bpw", type=float, default=2.0, help="Minimum primary rate in bpw (default: 2.0)")
+    ps.add_argument("--gpu-vram-gb", type=float, default=None, help="Per-GPU VRAM in GiB for KV headroom & best_vram_fit")
+    ps.add_argument(
+        "--vram-reserve-frac",
+        type=float,
+        default=DEFAULT_VRAM_RESERVE_FRAC,
+        help="Fraction of --gpu-vram-gb reserved for runtime, non-quantized layers, and KV cache (default: 0.10)",
+    )
+    ps.add_argument("--protocol", type=str, default="bvt", help="Quantization protocol plugin (default: bvt)")
+    ps.add_argument("--protocol-opt", action="append", default=[], help="Protocol option KEY=VAL (repeatable)")
+    ps.add_argument("--adapter", type=str, default="auto", help="ModelAdapter name or 'auto'")
+    ps.add_argument("--depth-profile", type=str, default="auto", help="Depth profile (auto|uniform|warped_hann|loaded_json|backward_fisher)")
+    ps.add_argument("--trust-remote-code", action="store_true")
+    ps.add_argument("--out", type=str, default=None, help="Output directory for bpw_survey.json (and layer_sensitivity.json if --calib)")
+    ps.add_argument("--json", action="store_true", help="Emit machine-readable JSON to stdout")
 
     # quantkit quant
     pq = sub.add_parser("quant", help="Run end-to-end quantization pipeline")
@@ -307,6 +397,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return _cmd_doctor(args)
     if args.cmd == "pack":
         return _cmd_pack(args)
+    if args.cmd == "bpw-survey":
+        return _cmd_bpw_survey(args)
     if args.cmd == "quant":
         return _cmd_quant(args)
     return 1

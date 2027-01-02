@@ -238,9 +238,9 @@ DEFAULT_TURBO_CU_PATH = Path(__file__).resolve().parent / "cuda" / "bvt4_l16_tur
 
 
 def default_luts_dir() -> Path:
-    """Resolve bundled canonical BVT v4 LUT directory (`src/bvt_v41/luts/`)."""
+    """Resolve bundled canonical BVT v4 LUT directory (`src/bvt/luts/`)."""
     try:
-        res = importlib_resources.files("bvt_v41").joinpath("luts")
+        res = importlib_resources.files(__package__ or "bvt").joinpath("luts")
         p = Path(str(res))
         if p.is_dir():
             return p

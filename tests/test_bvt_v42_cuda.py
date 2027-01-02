@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 import torch
 
-from bvt_v41.turbo_codec import (
+from bvt.turbo_codec import (
     BvtV4EncoderContext,
     DEFAULT_TURBO_CU_PATH,
     RATE_IDS,

@@ -181,10 +181,61 @@ def resolve_depth_profile(
         return WarpedInvertedHannProfile()
     if name == "loaded_json":
         return LoadedSensitivityJsonProfile()
+    if name == "backward_fisher":
+        if not policy.sensitivity_path:
+            raise ValueError(
+                "depth_profile='backward_fisher' requires a precomputed Backward-Fisher "
+                "sensitivity JSON via --sensitivity (or allocator.sensitivity_path). "
+                "Run `quantkit bpw-survey --model <model> --calib <calib.pt> --out <dir>` "
+                "first to generate layer_sensitivity.json, then pass "
+                "--sensitivity <dir>/layer_sensitivity.json."
+            )
+        return LoadedSensitivityJsonProfile()
     raise ValueError(
-        f"Unsupported Phase-1 depth_profile={policy.depth_profile!r} "
-        "(valid: auto, uniform, warped_hann, loaded_json)"
+        f"Unsupported depth_profile={policy.depth_profile!r} "
+        "(valid: auto, uniform, warped_hann, loaded_json, backward_fisher)"
     )
+
+
+ROLE_PARAM_UNITS: Dict[str, float] = {"w13": 2.0, "w2": 1.0}
+
+
+def effective_shard_shapes(
+    protocol: QuantProtocol,
+    model_spec: ModelSpec,
+    protocol_options: Mapping[str, Any],
+) -> Tuple[int, Tuple[int, int], Tuple[int, int]]:
+    """Return `(tp_eff, (w13_rows, w13_cols), (w2_rows, w2_cols))` for actual stored shards."""
+    constraints = protocol.transform_constraints(protocol_options)
+    tp_eff = max(int(model_spec.tp_size), 1) if constraints.requires_tp_sharding else 1
+    i_local = int(model_spec.i_full) // tp_eff if model_spec.i_full > 0 else int(model_spec.i_local)
+    h_dim = int(model_spec.h_dim)
+    return tp_eff, (2 * i_local, h_dim), (h_dim, i_local)
+
+
+def compute_expert_sensitivities(
+    main_layers: Sequence[int],
+    n_experts: int,
+    route_counts: Mapping[int, Sequence[float]],
+    depth_result: DepthProfileResult,
+    policy: AllocatorPolicy,
+) -> Dict[int, List[float]]:
+    """Compute per-layer per-expert importance weights shared by KKT allocation and BPW survey."""
+    expert_sens: Dict[int, List[float]] = {}
+    for lay in main_layers:
+        lw = float(depth_result.layer_weights.get(lay, 1.0))
+        rc = [max(0.0, float(x)) for x in route_counts.get(lay, [1.0] * n_experts)]
+        if len(rc) != n_experts:
+            raise ValueError(f"Layer {lay} route_counts length {len(rc)} != num_experts {n_experts}")
+        rc_mean = max(sum(rc) / max(len(rc), 1), 1e-12)
+        if policy.route_exp == 0.0:
+            ex_w = [lw for _ in rc]
+        else:
+            ex_w = [lw * (max(c / rc_mean, float(policy.c_min)) ** float(policy.route_exp)) for c in rc]
+        if depth_result.layer_kl_curves is not None and lay in depth_result.layer_kl_curves:
+            ex_w = [w / max(lw, 1e-12) for w in ex_w]
+        expert_sens[lay] = ex_w
+    return expert_sens
 
 
 def _lower_convex_hull_points(
@@ -233,17 +284,12 @@ def solve_joint_kkt_allocation(
     mtp_layers = [int(l) for l in model_spec.quant_layers if int(l) in mtp_set]
     n_experts = max(int(model_spec.num_experts), 1)
 
-    constraints = protocol.transform_constraints(protocol_options)
-    tp_eff = max(int(model_spec.tp_size), 1) if constraints.requires_tp_sharding else 1
-    i_local = int(model_spec.i_full) // tp_eff if model_spec.i_full > 0 else int(model_spec.i_local)
-    h_dim = int(model_spec.h_dim)
-
-    # Actual stored matrix shapes per TP shard (fixing the 4x W2 overhead undercount!)
-    w13_rows, w13_cols = 2 * i_local, h_dim
-    w2_rows, w2_cols = h_dim, i_local
+    tp_eff, (w13_rows, w13_cols), (w2_rows, w2_cols) = effective_shard_shapes(
+        protocol, model_spec, protocol_options
+    )
 
     # Parameter weight of W13 (2 * I_full * H) vs W2 (I_full * H) -> exact 2:1 ratio
-    role_param_units = {"w13": 2.0, "w2": 1.0}
+    role_param_units = ROLE_PARAM_UNITS
 
     def _total_bpw(role: str, rid: int) -> float:
         rp = by_id[rid]
@@ -282,6 +328,13 @@ def solve_joint_kkt_allocation(
 
     loop_set = set(model_spec.loop_layers) | set(policy.loop_pole_layers)
     allow_w1_vern = set(policy.allow_w1_vernier_layers)
+    dp_param_cap = policy.max_dual_plane_param_frac
+    if dp_param_cap is not None:
+        dp_param_cap = float(dp_param_cap)
+        if not math.isfinite(dp_param_cap) or dp_param_cap < 0.0 or dp_param_cap > 1.0:
+            raise ValueError(
+                f"max_dual_plane_param_frac must be finite and in [0.0, 1.0], got {policy.max_dual_plane_param_frac!r}"
+            )
 
     primary_pts = sorted([rp for rp in menu if rp.group == "primary"], key=lambda r: r.code_bpw)
     vernier_pts = sorted([rp for rp in menu if rp.group != "primary"], key=lambda r: r.code_bpw)
@@ -294,8 +347,12 @@ def solve_joint_kkt_allocation(
         cands = [rp for rp in primary_pts if rp.code_bpw >= floor_bpw - 1e-9]
         if not cands:
             cands = [primary_pts[-1]]
-        if policy.max_vernier_frac > 0.0 and vernier_pts and (role == "w2" or lay in allow_w1_vern):
-            cands = cands + vernier_pts
+        if vernier_pts:
+            if dp_param_cap is not None:
+                if dp_param_cap > 0.0:
+                    cands = cands + vernier_pts
+            elif policy.max_vernier_frac > 0.0 and (role == "w2" or lay in allow_w1_vern):
+                cands = cands + vernier_pts
 
         kl_map = (depth_result.layer_kl_curves or {}).get(lay)
         pts: List[Tuple[int, float, float]] = []
@@ -311,28 +368,13 @@ def solve_joint_kkt_allocation(
     # Precompute per-(layer, role) ladders and expert importance weights
     ladders: Dict[Tuple[int, str], List[Tuple[int, float, float]]] = {}
     chosen_idx: Dict[Tuple[int, str], List[int]] = {}
-    expert_sens: Dict[int, List[float]] = {}
+    expert_sens = compute_expert_sensitivities(main_layers, n_experts, route_counts, depth_result, policy)
 
     cur_bit_units = 0.0
     total_param_units = 3.0 * len(main_layers) * n_experts
     budget_bit_units = float(target_bpw) * total_param_units
 
     for lay in main_layers:
-        lw = float(depth_result.layer_weights.get(lay, 1.0))
-        rc = [max(0.0, float(x)) for x in route_counts.get(lay, [1.0] * n_experts)]
-        if len(rc) != n_experts:
-            raise ValueError(f"Layer {lay} route_counts length {len(rc)} != num_experts {n_experts}")
-        rc_mean = max(sum(rc) / max(len(rc), 1), 1e-12)
-        # Locked v4.1 law: pure sqrt(rc) with strictly ZERO c_min floor when policy.c_min == 0.0
-        if policy.route_exp == 0.0:
-            ex_w = [lw for _ in rc]
-        else:
-            ex_w = [lw * (max(c / rc_mean, float(policy.c_min)) ** float(policy.route_exp)) for c in rc]
-        # If layer_kl_curves already embeds layer sensitivity, do not double-multiply lw
-        if depth_result.layer_kl_curves is not None and lay in depth_result.layer_kl_curves:
-            ex_w = [w / max(lw, 1e-12) for w in ex_w]
-        expert_sens[lay] = ex_w
-
         for role in ("w13", "w2"):
             lad = _allowed_ladder(role, lay)
             ladders[(lay, role)] = lad
@@ -348,7 +390,9 @@ def solve_joint_kkt_allocation(
 
     vernier_ids = {rp.rate_id for rp in vernier_pts}
     max_vern_slots = int(round(float(policy.max_vernier_frac) * len(main_layers) * n_experts))
+    max_dp_param_units = (dp_param_cap * total_param_units) if dp_param_cap is not None else None
     vern_slots_used = 0
+    dp_param_units_used = 0.0
 
     # Max-heap of (-marginal_gain_per_bit, role, lay, e, next_hull_idx, delta_bit_units)
     heap: List[Tuple[float, str, int, int, int, float]] = []
@@ -378,8 +422,14 @@ def solve_joint_kkt_allocation(
         r_prev, r_new = lad[nxt_i - 1][0], lad[nxt_i][0]
         entering_vern = (r_new in vernier_ids) and (r_prev not in vernier_ids)
         if entering_vern:
-            if vern_slots_used >= max_vern_slots:
-                continue
+            if max_dp_param_units is not None:
+                if dp_param_units_used + role_param_units[role] > max_dp_param_units + 1e-9:
+                    continue
+                dp_param_units_used += role_param_units[role]
+            else:
+                if vern_slots_used >= max_vern_slots:
+                    continue
+                dp_param_units_used += role_param_units[role]
             vern_slots_used += 1
         chosen_idx[(lay, role)][e] = nxt_i
         cur_bit_units += db
@@ -444,6 +494,7 @@ def solve_joint_kkt_allocation(
         "min_rate_bpw": float(policy.min_rate_bpw),
         "w2_mult": float(policy.w2_mult),
         "vernier_slots_used": vern_slots_used,
+        "dual_plane_param_frac": round(dp_param_units_used / max(total_param_units, 1e-12), 6),
         "w13_hist": dict(sorted(w13_hist.items())),
         "w2_hist": dict(sorted(w2_hist.items())),
         "mtp_layers": mtp_layers,

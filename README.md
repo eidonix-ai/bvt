@@ -2,83 +2,77 @@
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**BVT (Block-Scaled Vernier Trellis)** is a hardware-co-designed mixed-rate MoE weight quantizer and CUDA C++ inference kernel suite targeting block-scaled tensor cores on NVIDIA Blackwell GPUs (`sm_120a` and `sm_121a`).
+**BVT (Block-Scaled Vernier Trellis)** is a hardware-co-designed mixed-rate MoE & dense weight quantizer, `QuantKit` PTQ workbench, and CUDA C++ inference kernel suite targeting block-scaled tensor cores on NVIDIA Blackwell GPUs (`sm_120a` and `sm_121a`).
 
 - **Whitepaper:** [paper/bvt.pdf](paper/bvt.pdf) ([LaTeX source](paper/bvt.tex))
+- **Frozen v4 Wire ABI:** [spec/BVT_V4_ABI.md](spec/BVT_V4_ABI.md)
 - **Calibration Corpus:** [`local-inference-lab/eidocal-ptq`](https://huggingface.co/datasets/local-inference-lab/eidocal-ptq) (`v1.2.2`, strictly non-ShareAlike permissive-SPDX calibration pantry & OOD eval suite; Paper 1 `v1.1.1` permanently pinned via git tag `v1.1.1`)
 
-`BVT v4.2` (`src/bvt/`, `src/quantkit/`, `spec/BVT_V4_ABI.md`) delivers 10-rate single- and dual-plane Vernier `HYB-E4M3` (`1.50–6.00 bpw`), 1-pass Weight-Space Backward-Fisher sensitivity (`rademacher_sqrt_p`) + Cholesky-LDLQ coding gain + unified Joint Global KKT allocation, `256`-block universal online TP-splitting (`tp_degree=1 -> 2/4/8`), and a `0`-spill CTA-cooperative CUDA WAVA encoder (`1.8×–3.0×` faster). Legacy `BVT v3.2` (`bvt_v32`) and `v3.1` modules remain included for backwards compatibility.
+## `BVT v4.2` Design Summary
 
-`BVT v3.2` combines a zero-shared-memory, single-plane (`1× e2m1`) circular trellis across `1.75–3.50 bpw` with a zero-scale-overhead **Vernier dual-plane (`R400_DUAL2`)** superposition (`W_hi + 2⁻² W_lo` at `4.00 bpw`) for the most sensitive experts, executing inside a single **Uniform W4A8** (`mxf8f6f4`, `e4m3 × e2m1`) kernel pipeline with **0 bytes of SMEM lookup tables** and **0 register spills**. *(The `v3.1` single-plane modules remain included under `bvt_v3*` / `flare_bvt_v3_moe` for backwards compatibility.)*
+- **10-Rate Single- & Dual-Plane Vernier `HYB-E4M3` (`1.50–6.00 bpw`):** Frozen `(N=32, K=64)` tile ABI combining 6 single-plane `E4M3` trellis rates (`R150..R400`) with 4 coupled Vernier dual-plane rates (`R450`/`R500` at `delta=2`, `R550`/`R600` at `delta=3`), bundled SHA-256-verified canonical LUTs (`src/bvt/luts/`), and bit-exact (`0.0e+00`) Gate-0 unpack oracle verification.
+- **1-Pass Weight-Space Backward-Fisher Sensitivity (`bvt.causal_sensitivity`):** Computes exact 1st-order Taylor weight-quantization logit-KL sensitivity (`rademacher_sqrt_p`) in a single frozen-weight pass (`0 B` weight gradients, `use_reentrant=False` checkpointing compatible) with optional Cholesky-LDLQ coding-gain refinement — replacing empirical U-shape depth curves.
+- **Zero-Magic-Number `quantkit bpw-survey` & Unified Joint Global KKT Allocator:** Evaluates exact TP-sharded scale overhead (`16 / cols`), per-GPU linear GiB & KV-cache headroom, single-plane vs. dual-plane compute/bandwidth tradeoffs, and geometric Pareto knee recommendations (`best_single_plane`, `best_quality_speed_knee`, `best_vram_fit`), exporting `layer_sensitivity.json` for zero-waste reuse by `quantkit quant`.
+- **Universal Online TP-Splitting (`tp_degree=1 → 2/4/8`):** `256`-block-aligned `within_tp_perm` commutes bit-exactly (`0.0e+00`) with online tensor-parallel slicing, paired with EB-MoE cold-expert Hessian shrinkage (`eb_moe_gauge.py`), strict FP64 relative Cholesky (`FLARE_RS_MIN`), and Output-Fisher ring weighting.
+- **Zero-Spill CTA-Cooperative CUDA WAVA Encoder (`src/bvt/cuda/bvt4_l16_turbo_prod.cu`):** Precomputed 14-bit signed error table `L=16` TURBO WAVA kernel (`0 B` stack / `0 B` local spills across all 14 template instantiations, `1.8×–3.0×` faster end-to-end) + GPU bit-packer and `precompute_ldlq_propagation_G`.
+- **EidoCal-PTQ `v1.2.2` (`src/eidocal_v12/`):** Balanced 6-language coding coverage, strict per-sub-domain token budgeting, chat-template-aware BOS-clean/pad-masked calibration packing, and fail-closed NUL-byte hygiene.
 
-## Design Summary
-
-- **Zero-SMEM register decode (`2 IMAD + 2 PRMT`):** Maps each `L`-bit trellis window (`L ∈ [12, 16]`) to 4 signed `e2m1` nibbles using a standard 32-bit 1-MAD linear congruential integer hash (`IMAD`), two `PRMT.B32` gathers from a 16-entry Gaussian-shaped magnitude palette pinned in two constant registers, and a sign-scatter `IMAD` (`0 B` SMEM LUT, `0` `LDS`, `0` `SHFL`, `0` `POPC`).
-- **32-weight tail-biting lane tiles:** Weights are pre-permuted offline into Blackwell `m16n8k32` B-fragment order so each warp lane owns two self-contained 32-weight tail-biting trellis tiles (`D = 8` steps) across `K = 128`.
-- **9 mixed bitrates, zero padding:** `1.75 / 2.00 / 2.25 / 2.50 / 2.75 / 3.00 / 3.50 / 4.00 (raw) / 4.00 (Vernier dual-plane) bpw` packed into 64B-aligned `(N=16, K=128)` super-blocks (`0 B` pad, `0%` mixed-rate bandwidth penalty).
-- **Vernier dual-plane at `4.00 bpw` (`R400_DUAL2`):** Superposes two `2.00 bpw` trellis planes inside the same FP32 Tensor Core accumulator using hardware `UE8M0` scales `127` (`1.0`) and `125` (`0.25`) with zero extra scale storage, nearly halving 4-bit MSE (`1.98×` reduction on DeepSeek-V4.1 routed experts).
-- **Uniform W4A8 across all batch sizes:** Applies identical online `MXFP8` (`e4m3` + per-32 `UE8M0`) activation quantization across both low-batch direct decode (`R = M · k_top <= 24`) and grouped `mxf8f6f4` Tensor Core MMA (`R > 24`), tightening decode-to-prefill numerical parity by `5.5×–7.3×` (`cos >= 0.999990`).
-- **Static PTQ calibration:** GPU all-state circular Viterbi (`BVT v3.2` zero-SMEM warp-LUT exact at **`2.1M–12.6M blk/s`** on `sm_120a`, plus `BVT v3.3 PAIR8K` `LDS.128` `O(S)` WAVA by **Martin Vit (`@voipmonitor`)** at **`1.0M–4.8M blk/s`**) + Block-32 LDLQ with batched Cholesky reuse (`96×` faster `H` prep), single-pass `scale_iters=1` + closed-form `H`-scale refit, uncoupled post-activation `H_mid` `W2` calibration, activation-aware `W1/W2` bit allocation, `eff_rank`-adaptive damping, and optional per-32 2-bit scales for un-rotated models. See [docs/CLOUD_PTQ_SUB1HR_STRATEGY.md](docs/CLOUD_PTQ_SUB1HR_STRATEGY.md) for the measured `< 1 hour` frontier-MoE cloud PTQ recipe.
-- **QAD-ready tooling:** Includes the native `0`-spill CUDA circular Viterbi re-encoder (`k_bvt32_viterbi_encode_blk32`), continuous pre-snap `W_ldlq` warm-start export (`--save-w-ldlq-dir`, bit-exact Step-0 parity without Voronoi dead-zone), and documented changed-sub-block flip hysteresis (`τ = 0.05`) for downstream QAD loops.
-
-## Quick Start
+## Quick Start (`BVT v4.2` + `QuantKit`)
 
 ```bash
 # 1. Install editable (or pinned from GitHub: pip install git+https://github.com/local-inference-lab/bvt.git@main)
 pip install -e .
 
-# 2. Verify bit-exact encode/pack/unpack across all bitrates (CPU or GPU)
-python3 examples/quickstart_bvt3.py
+# 2. Verify environment, CUDA/nvcc, bundled LUT SHA-256s, and model adapter auto-detection
+quantkit doctor --model /path/to/base_hf --tp 4 --gpus 0,1,2,3
 
-# 3. Run standalone test suite
-PYTHONPATH=. pytest -v tests/
+# 3. Sweep BPW operating points, VRAM/KV headroom, and Pareto knees (CPU < 1s with cached --sensitivity,
+#    or compute 1-pass Backward-Fisher layer_sensitivity.json from --calib)
+quantkit bpw-survey \
+  --model /path/to/base_hf \
+  --calib /path/to/calib_pack.pt \
+  --tp 4 --gpu-vram-gb 96 \
+  --max-dual-plane-frac 0.10 \
+  --out ./survey_out
 
-# 4. List available codebooks (RECOMMENDED vs. LEGACY + contributor attribution)
-python3 scripts/encode_bvt.py --list-codebooks
-
-# 5. Unified multi-GPU PTQ safetensors encode (defaults: --codebook e4m3_pair8k, --quality balanced)
-python3 scripts/encode_bvt.py \
-  --model-dir /path/to/base_hf \
-  --calib-dir /path/to/phase1_banks \
-  --out-dir /path/to/bvt_shards \
+# 4. Run end-to-end QuantKit PTQ reusing the cached Backward-Fisher sensitivity JSON
+quantkit quant \
+  --protocol bvt \
+  --model /path/to/base_hf \
+  --sensitivity ./survey_out/layer_sensitivity.json \
+  --depth-profile backward_fisher \
   --target-bpw 3.30 --tp 4 --gpus 0,1,2,3 \
-  --pack-hf-dir /path/to/standalone_hf_out
+  --out ./model-bvt-v42-3.30bpw
 
-# 6. Compile libbvt_v32.so for Blackwell (sm_120a or sm_121a)
-nvcc -O3 -std=c++17 -shared -Xcompiler -fPIC \
-  --ptxas-options=-v,-warn-spills \
-  -gencode=arch=compute_120a,code=sm_120a \
-  src/trellis_residual/cuda/bvt_v32_kernels.cu -o libbvt_v32_sm120a.so
+# 5. Run standalone test suite
+PYTHONPATH=.:src pytest -q tests/
 ```
 
-> **Requirements:** Standalone CUDA C++ (`.cu`) for PyTorch and FLARE (`CuTeDSL` wrapper planned). On **`sm_121a` (DGX Spark)**, compile with **CUDA 13.2+** to avoid a CUDA 13.0 SwiGLU codegen issue at `M >= 32`.
+> **Requirements:** Standalone CUDA C++ (`.cu`) for PyTorch and FLARE (`sm_120a` / `sm_121a`). On **`sm_121a` (DGX Spark)**, compile with **CUDA 13.2+** for FLARE SwiGLU runtime kernels (`M >= 32`).
 
 ## Repository Layout
 
 | Path | Description |
 |---|---|
+| `src/bvt/` | Consolidated `BVT v4 / v4.1 / v4.2` package: `turbo_codec.py`, `causal_sensitivity.py` (1-pass Weight-Space Backward-Fisher), `jackson_allocator.py`, `eb_moe_gauge.py`, `swiglu_perm_fisher.py`, `lut_dyadic.py`, `cuda/bvt4_l16_turbo_prod.cu`, and bundled SHA-256-verified `luts/*.npy` |
+| `src/quantkit/` | Universal protocol-agnostic quantization workbench (`quantkit bpw-survey \| quant \| pack \| doctor \| protocols \| adapters`): `core/{survey,allocator,transforms,gates,calib,exporter,jit_cache,receipt,runner}.py`, `protocols/bvt.py`, `adapters/{hf_moe,glm_loop}.py` |
+| `src/eidocal_v12/` | `EidoCal-PTQ v1.2.2` permissive-SPDX calibration mixer, thinking/chat-template adapter, OOD KLD evaluator, OPD sidecars, and recipes |
+| `spec/BVT_V4_ABI.md` | Frozen `BVT v4` (`bvt_v4_n32k64` / `HYB-E4M3`) wire ABI, LUT SHA-256s, and receipt schemas (`spec/receipt.schema.json`, `spec/EIDOCAL_PTQ_V12_SPEC.md`) |
+| `docs/QUANTKIT_SPEC.md` | `QuantKit` architectural specification, fail-closed Gates 0–4, `RunFingerprint`, and `bpw-survey` / `backward_fisher` contract |
+| `docs/ROADMAP_V41.md` | `BVT v4.1` / `v4.2` allocator, EB-MoE shrinkage, relative FP64 Cholesky, and `EidoCal-PTQ v1.2.2` validation notes |
 | `paper/bvt.pdf` (`paper/bvt.tex`) | BVT technical whitepaper (architecture, PTQ calibration, serving telemetry, EidoCal-PTQ) |
-| `src/trellis_residual/cuda/bvt_v32_kernels.cu` | Production `BVT v3.2` `sm_120a`/`sm_121a` CUDA kernels (Uniform W4A8, Vernier `R400_DUAL2`, `0`-spill) |
-| `src/trellis_residual/bvt_v32.py` | `BVT v3.2` PyTorch/GPU circular Viterbi + Block-32 LDLQ + Vernier dual-plane codec |
-| `src/trellis_residual/bvt_v32_cuda.py` | `BVT v3.2` `nvcc` JIT wrapper, `(N16, K128)` super-block packer, benchmark harness |
-| `src/trellis_residual/bvt_v33_pair8k.py` | `BVT v3.3 PAIR8K` single-plane `E4M3 × E4M3` 8 KiB Pair-LUT codec + `O(S)` circular WAVA + Block-32 LDLQ |
-| `src/trellis_residual/bvt_v33_pair8k_cuda.py` | `BVT v3.3 PAIR8K` `nvcc` JIT wrapper for `sm_120a`/`sm_121a` `O(S)` WAVA encoder, GPU unpacker & C host decoder |
-| `src/trellis_residual/cuda/bvt_v33_pair8k_kernels.cu` | Zero-spill `sm_120a`/`sm_121a` `O(S)` circular tail-biting WAVA encoder & super-block unpacker (`h_per_row` + hysteresis) |
-| `src/trellis_residual/qad_io.py` | Stage-2 QAD safetensors I/O (`load_bvt_layer_for_qad` / `export_bvt_layer_from_qad` for `e4m3_pair8k` & `e2m1`) |
-| `src/trellis_residual/calibration_qc.py` | Zero-overhead Phase-1 `LayerSensitivityRecorder`, routing-health audit & pre-encode `allocation_qc.json` gate |
-| `src/flare_bvt_v32_moe/` | `BVT v3.2` FLARE MoE runtime bindings & 3-stage decode megakernel |
-| `scripts/encode_bvt.py` | **Unified multi-GPU BVT PTQ safetensors encoder** (`--list-codebooks`, sane default `e4m3_pair8k` `2.00–4.00 bpw` + legacy `e2m1`, `--quality {fast,balanced,max}`, auto-detect BF16/FP8/MXFP4, async prefetch, direct `--pack-hf-dir`) |
-| `scripts/pack_hf_bvt_checkpoint.py` | Standalone Hugging Face safetensors pack/unpack tool (`quant_method: "bvt"`, zero-copy pure non-expert shards, embeds validated `8 KiB` `pair8k_lut_u16` by default) |
-| `src/trellis_residual/cuda/bvt_v3_kernels.cu` | `BVT v3.1` single-plane CUDA kernels & runtime (`src/flare_bvt_v3_moe/`, backwards compatible) |
-| `flare_patch/` | `hyperflare-recipes` integration patch & shard extractor |
-| `examples/quickstart_bvt3.py` | 1-command encode/decode verification across bitrates (`quickstart_pair8k.py` for `BVT v3.3 PAIR8K`) |
-| `docs/BVT_V33_PAIR8K.md` | `BVT v3.3 PAIR8K` format spec, 8 KiB `E4M3` Pair-LUT, `O(S)` WAVA algorithm (by Martin Vit `@voipmonitor`) & Blackwell `e4m3×e4m3` unpack contract |
-| `docs/PIPELINE_ARCHITECTURE.md` | Canonical 3-stage pipeline guide (Stage 1 PTQ → Stage 2 QAD → Stage 3 Runtime Cores + slow-uplink deployment notes) |
-| `docs/CLOUD_PTQ_SUB1HR_STRATEGY.md` | Measured `sm_120a` benchmarks & sub-1-hour cloud PTQ pipeline strategy for frontier MoE models |
-| `docs/PTQ_CALIBRATION_GUIDE.md` | Standard `Phase 1 → QC → Encode` contract, token-budgeted `EidoCal-PTQ` mixing & steering guide |
-| `docs/BVT_V31_PTQ_NOTES.md` | PTQ methodology, negative results, and PDL barrier notes |
-| `docs/ROADMAP_V32.md` | `BVT v3.2` & post-v3.2 roadmap (`FP8` alphabets, `prepacked_a`, portable kernels) |
-| `tests/` | Standalone codec, kernel & calibration QC verification tests |
+| `tests/` | Unit & Blackwell CUDA verification tests (`test_bvt_v42.py`, `test_bvt_v42_cuda.py`, `test_quantkit_bpw_survey.py`, `test_quantkit_*.py`, `test_bvt_v41_turbo_packer.py`, `test_v41_*.py`) |
+
+### Legacy Compatibility Modules (`BVT v3.1 / v3.2 / v3.3`)
+
+Legacy `BVT v3.1`, `v3.2` (zero-SMEM `e2m1` Uniform W4A8 + `R400_DUAL2`), and `v3.3 PAIR8K` modules remain included for backward compatibility with Paper 1 checkpoints and existing FLARE v3 runtimes:
+
+| Path | Description |
+|---|---|
+| `src/trellis_residual/` | `BVT v3.1/v3.2` (`bvt_v32*.py`, `cuda/bvt_v32_kernels.cu`, `cuda/bvt_v3_kernels.cu`), `BVT v3.3 PAIR8K` (`bvt_v33_pair8k*.py`, `cuda/bvt_v33_pair8k_kernels.cu`), `qad_io.py`, `calibration_qc.py`, and shared `_cuda_jit.py` |
+| `src/flare_bvt_v32_moe/`, `src/flare_bvt_v3_moe/` | Legacy `BVT v3.2` / `v3.1` FLARE MoE runtime bindings & decode megakernels (`flare_patch/` for legacy `hyperflare-recipes` patches) |
+| `scripts/encode_bvt.py`, `scripts/pack_hf_bvt_checkpoint.py` | Legacy multi-GPU `v3.x` PTQ encoder & HF safetensors packer (`examples/quickstart_bvt3.py`, `examples/quickstart_pair8k.py`) |
+| `docs/BVT_V33_PAIR8K.md`, `docs/PIPELINE_ARCHITECTURE.md`, `docs/CLOUD_PTQ_SUB1HR_STRATEGY.md`, `docs/PTQ_CALIBRATION_GUIDE.md`, `docs/BVT_V31_PTQ_NOTES.md`, `docs/ROADMAP_V32.md` | Legacy `v3.x` format specs, calibration guides, and cloud PTQ notes |
 
 ## Pre-Built Checkpoints, FLARE Cores & Calibration Data
 

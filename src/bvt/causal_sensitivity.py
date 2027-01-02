@@ -35,7 +35,6 @@ Provides two complementary causal sensitivity estimators that replace the broken
 """
 from __future__ import annotations
 
-import importlib
 import math
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
@@ -44,9 +43,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-_BVT_V41_PKG = "src.bvt_v41" if (__package__ and __package__.startswith("src.")) else "bvt_v41"
-_hann_smooth_log = importlib.import_module(f"{_BVT_V41_PKG}.jackson_allocator").hann_smooth_log
-_RATE_N01_MSE: Dict[int, float] = importlib.import_module(f"{_BVT_V41_PKG}.turbo_codec").RATE_N01_MSE
+from .jackson_allocator import hann_smooth_log as _hann_smooth_log
+from .turbo_codec import RATE_N01_MSE as _RATE_N01_MSE
 
 DEFAULT_R300_NOISE_REL: float = 0.133  # 17.5 dB SNR: 10**(-17.5/20) ~= 0.13335, sigma^2 ~= 0.0177
 DEFAULT_R300_CODE_MSE: float = float(_RATE_N01_MSE[5])  # BVT v4.1/v4.2 L=16 R300 N(0,1) MSE (~17.51 dB SNR)

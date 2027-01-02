@@ -10,12 +10,12 @@ import pytest
 import torch
 from safetensors.torch import save_file as st_save_file
 
-from bvt_v41.swiglu_perm_fisher import (
+from bvt.swiglu_perm_fisher import (
     build_within_tp_free_swiglu_perm,
     compute_swiglu_output_fisher,
     normalize_fisher_row_weights,
 )
-from bvt_v41.turbo_codec import RATE_SBITS_FAST, RATE_SBITS_FLAGSHIP, SIGN_XOR_D2, SIGN_XOR_D4, load_bvt_v4_luts
+from bvt.turbo_codec import RATE_SBITS_FAST, RATE_SBITS_FLAGSHIP, SIGN_XOR_D2, load_bvt_v4_luts
 from quantkit.adapters.base import run_incremental_batch_parity
 from quantkit.adapters.hf_moe import HFMoEAdapter
 from quantkit.config import TransformConfig
@@ -38,12 +38,12 @@ from quantkit.core.transforms import (
     gated_activation_forward,
     normalize_fisher_row_weights_gpu,
 )
-from quantkit.core.types import CaptureStrategy, EncodedMatrix, LayerContext, LayerPlan, ModelSpec, QuantizedLayerArtifact
+from quantkit.core.types import CaptureStrategy, EncodedMatrix, LayerContext, LayerPlan, QuantizedLayerArtifact
 
 
 def test_vectorized_output_fisher_and_free_swiglu_perm_match_reference() -> None:
     torch.manual_seed(17)
-    M, I_loc, H = 32, 256, 128
+    M, I_loc = 32, 256
     zg = torch.randn(M, I_loc) * 3.0
     zu = torch.randn(M, I_loc) * 3.0
     w2_nsq = torch.rand(I_loc) + 0.1

@@ -52,7 +52,7 @@ class TransformConfig:
 
 @dataclass
 class AllocatorPolicy:
-    depth_profile: str = "auto"  # auto -> uniform (1-rate) | loaded_json (if sensitivity) | warped_hann
+    depth_profile: str = "auto"  # auto -> uniform (1-rate) | loaded_json (if sensitivity) | warped_hann; also backward_fisher
     sensitivity_path: Optional[str] = None
     route_exp: float = 0.50  # sqrt(rc)
     c_min: float = 0.0  # strictly zero artificial bitrate floor
@@ -62,6 +62,7 @@ class AllocatorPolicy:
     w2_mult: float = 0.80
     layer_sens_power: float = 0.50
     max_vernier_frac: float = 0.0
+    max_dual_plane_param_frac: Optional[float] = None  # parameter-weighted cap across w13+w2 when set
     allow_w1_vernier_layers: Tuple[int, ...] = ()
     mtp_policy: str = "pin_r250"  # pin_r250 | match_mean | exclude_quant
     warped_hann_gamma: float = 1.0
